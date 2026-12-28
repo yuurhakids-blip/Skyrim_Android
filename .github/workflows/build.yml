@@ -124,9 +124,7 @@ jobs:
           LOCAL_PROPERTIES_FILE="local.properties"
           echo "ndk.dir=${ANDROID_NDK}" > "$LOCAL_PROPERTIES_FILE"
           ./gradlew assembleRelease \
-            -PndkVersion=${ANDROID_NDK_VERSION} \
-            -Dorg.gradle.jvmargs="-Xmx4g" \
-            -Dandroid.ndkVersion=${ANDROID_NDK_VERSION}
+            -Dorg.gradle.jvmargs="-Xmx4g"
 
       - name: Sign APK
         run: |
