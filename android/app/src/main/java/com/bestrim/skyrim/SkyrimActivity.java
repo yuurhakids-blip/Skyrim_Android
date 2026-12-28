@@ -44,7 +44,7 @@ import org.libsdl.app.SDLActivity;
  * com.tj.skyrim.SkyrimActivity exactly (fields: cfg:n, look:a, overlay:c,
  * panel:h, shaders:i, viewW:I, viewH:I, fixedW:I, fixedH:I).
  */
-public class SkyrimActivity extends SDLActivity implements SensorEventListener {
+public class SkyrimActivity extends SDLActivity implements SensorEventListener, g {
 
     /* ---- instance fields (mirror reference smali exactly) ---- */
     public n cfg;
@@ -565,5 +565,15 @@ public class SkyrimActivity extends SDLActivity implements SensorEventListener {
 
     private void windowTweaks() {
         installCrashLog();
+    }
+
+    @Override
+    public void onClosed() {
+        /* gfx callback: view closed */
+    }
+
+    @Override
+    public void onSettingsChanged() {
+        /* gfx callback: settings changed */
     }
 }

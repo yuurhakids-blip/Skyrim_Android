@@ -24,7 +24,7 @@ import java.util.ArrayList;
  * Overlay: touch controls view with dynamic icons.
  * Reference smali: com.tj.skyrim.c (extends View, implements InputManager.InputDeviceListener)
  */
-public final class c extends View implements InputManager.InputDeviceListener {
+public final class c extends View implements InputManager.InputDeviceListener, p {
     public static final String[] E0 = new String[0];
     public static final int[] F0 = new int[0];
 
@@ -302,4 +302,25 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public final float x() { return 0.0f; }
     public final float y() { return 0.0f; }
     public final void z(a bind) {}
+
+    /* p interface: settings callbacks */
+    @Override
+    public void onFpsToggled(boolean on) {
+        /* FPS toggle callback */
+    }
+
+    @Override
+    public void openSettings() {
+        /* Open settings callback */
+    }
+
+    @Override
+    public void setGamePaused(boolean paused) {
+        /* Set game paused callback */
+    }
+
+    @Override
+    public void toggleKeyboard() {
+        /* Toggle keyboard callback */
+    }
 }

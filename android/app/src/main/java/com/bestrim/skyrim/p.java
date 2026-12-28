@@ -1,16 +1,12 @@
 package com.bestrim.skyrim;
 
 /**
- * Stub for com.tj.skyrim.p (referenced by Overlay field c:La/p).
- * Reference smali fields unknown; kept minimal.
+ * Interface: settings callbacks.
+ * Reference smali: La/p (interface)
  */
-public final class p {
-    public int a;
-    public int b;
-    public int c;
-    public int d;
-    public float e;
-    public float f;
-    public boolean g;
-    public boolean h;
+public interface p {
+    void onFpsToggled(boolean on);
+    void openSettings();
+    void setGamePaused(boolean paused);
+    void toggleKeyboard();
 }
