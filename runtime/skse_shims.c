@@ -26,6 +26,97 @@
 
 extern uint8_t *MEM;
 
+/* =========================================================================
+ * Forward declarations (all shim/register functions must be declared before
+ * use in static initializer arrays, since they are static functions)
+ * ---------------------------------------------------------------- */
+
+/* SKSE shims */
+static void shim_skse_plugin_query(void *c);
+static void shim_skse_plugin_load(void *c);
+static void shim_skse_plugin_version(void *c);
+static void shim_skse_get_runtime_version(void *c);
+static void shim_skse_get_editor_version(void *c);
+static void shim_skse_alloc_trampoline(void *c);
+static void shim_skse_write_rel_jump(void *c);
+static void shim_skse_write_rel_call(void *c);
+static void shim_skse_get_caller(void *c);
+
+/* VERSION.dll shims */
+static void ver_get_size(void *c);
+static void ver_get_info(void *c);
+static void ver_query_value(void *c);
+
+/* KHAOS input shims */
+static void shim_get_async_key_state(void *c);
+static void shim_get_key_state(void *c);
+static void shim_get_keyboard_state(void *c);
+
+/* Misc import shims */
+static void shim_ms_acos(void *c);
+static void shim_ms_atan2(void *c);
+static void shim_ms_log(void *c);
+static void shim_ms_fmod(void *c);
+static void shim_ms_pow(void *c);
+static void shim_ms_memchr(void *c);
+static void shim_ms_strncpy(void *c);
+static void shim_ms_strtol(void *c);
+static void shim_ms_strtoul(void *c);
+static void shim_dwm_is_comp_enabled(void *c);
+static void shim_dwm_get_colorization(void *c);
+static void shim_dwm_enable_blur(void *c);
+static void shim_u32_set_process_dpi_aware(void *c);
+static void shim_u32_monitor_from_window(void *c);
+static void shim_u32_get_monitor_info(void *c);
+static void shim_gdi_create_rect_rgn(void *c);
+static void shim_adv_open_process_token(void *c);
+static void shim_adv_lookup_priv_value(void *c);
+static void shim_adv_adjust_token_privs(void *c);
+
+/* Register functions */
+static void register_version_shims(void);
+static void register_misc_shims(void);
+
+/* Direct touch */
+extern unsigned dt_state;
+extern int dt_screen[2];
+extern int dt_bbwh[2];
+extern int dt_cursor[2];
+extern unsigned dt_qmutex, dt_qhead, dt_qtail;
+extern unsigned dt_qring[768];
+
+static int dt_flag_on(void);
+static void dt_push_msg(unsigned msg, unsigned wp, unsigned lp);
+static void dt_log_begin(void);
+static void dt_log_evt(unsigned type, const unsigned char *e,
+                       int px, int py, int gx, int gy,
+                       int sw, int sh, int on);
+static void dt_finger_to_mouse(void *evt);
+int dt_poll_wrapper(void *evt);
+
+/* Graphics API selector */
+static void gfx_log_begin(void);
+static void gfx_log(const char *msg);
+static void gfx_read_driver(void);
+static void gfx_rescan_drivers(void);
+static void gfx_write_driver_file(void);
+static int gfx_download_dir(char *out, size_t outsz);
+static void gfx_scan_download_imports(void);
+static void gfx_load_catalog(void);
+static int gfx_window_flags_impl(void);
+static void gfx_write_status(void);
+void *gfx_d3d9_create(unsigned sdk);
+static void gfx_ui_init(void);
+static int gfx_jni_invoke(const char *method, const char *sig,
+                          const char *a0, const char *a1, int has_args);
+static void gfx_start_job(int type, const char *slug, const char *arg);
+static void gfx_apply_pending(void);
+static void gfx_commit_driver_choice(void);
+static void gfx_load_import(void);
+static int gfx_driver_name_ok(const char *name);
+static int gfx_delete_tree(const char *path);
+static void gfx_apply_delete(void);
+
 /* ----------------------------------------------------------------
  * Guest memory helpers
  * ---------------------------------------------------------------- */
@@ -56,7 +147,7 @@ typedef struct {
     void (*fn)(void *);
 } shim_entry_t;
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * SKSE Plugin Preloader
  * ---------------------------------------------------------------- */
 
@@ -181,7 +272,7 @@ void preload_scan(void) {
     plus_guards_init();
 }
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * VERSION.dll shims
  * ---------------------------------------------------------------- */
 
@@ -257,7 +348,7 @@ static void register_version_shims(void) {
     rt_register_shims((const ShimDef *)t);
 }
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * KHAOS input shims
  * ---------------------------------------------------------------- */
 
@@ -306,7 +397,6 @@ void shim_get_async_key_state(void *c) {
     int nk = 0;
     /* VK_LBUTTON (0x01): touch-button state set by dt_finger_to_mouse */
     if (vk == 0x01) {
-        extern unsigned dt_state;
         SHIM_RET(c, (dt_state & 1u) ? 0x8001u : 0u);
         SHIM_ADV(c, 1);
         return;
@@ -339,7 +429,7 @@ void shim_get_keyboard_state(void *c) {
     SHIM_ADV(c, 1);
 }
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * Misc import shims
  * ---------------------------------------------------------------- */
 
@@ -495,7 +585,6 @@ void shim_u32_get_monitor_info(void *c) {
     uint8_t *gm = guest_mem();
     uint32_t esp = sh_esp(c);
     uint32_t info = rd32(gm + esp + 8);
-    extern int dt_screen[2];
     if (info) {
         uint32_t sw = dt_screen[0] > 0 ? (uint32_t)dt_screen[0] : 1280;
         uint32_t sh = dt_screen[1] > 0 ? (uint32_t)dt_screen[1] : 720;
@@ -535,43 +624,36 @@ void shim_adv_adjust_token_privs(void *c) {
 }
 
 static void register_misc_shims(void) {
-    ShimDef t[20];
+    shim_entry_t t[20];
     memset(t, 0, sizeof(t));
 
     int i = 0;
-    t[i] = (ShimDef){ "msvcrt.dll", "acos",    (ShimFn)shim_ms_acos };    i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "atan2",   (ShimFn)shim_ms_atan2 };   i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "fmod",    (ShimFn)shim_ms_fmod };    i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "log",     (ShimFn)shim_ms_log };     i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "pow",     (ShimFn)shim_ms_pow };     i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "memchr",  (ShimFn)shim_ms_memchr };  i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "strncpy", (ShimFn)shim_ms_strncpy }; i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "strtol",  (ShimFn)shim_ms_strtol };  i++;
-    t[i] = (ShimDef){ "msvcrt.dll", "strtoul", (ShimFn)shim_ms_strtoul }; i++;
-    t[i] = (ShimDef){ "dwmapi.dll", "DwmIsCompositionEnabled", (ShimFn)shim_dwm_is_comp_enabled }; i++;
-    t[i] = (ShimDef){ "dwmapi.dll", "DwmGetColorizationColor", (ShimFn)shim_dwm_get_colorization }; i++;
-    t[i] = (ShimDef){ "dwmapi.dll", "DwmEnableBlurBehindWindow", (ShimFn)shim_dwm_enable_blur }; i++;
-    t[i] = (ShimDef){ "USER32.dll", "SetProcessDPIAware", (ShimFn)shim_u32_set_process_dpi_aware }; i++;
-    t[i] = (ShimDef){ "USER32.dll", "MonitorFromWindow", (ShimFn)shim_u32_monitor_from_window }; i++;
-    t[i] = (ShimDef){ "USER32.dll", "GetMonitorInfoA", (ShimFn)shim_u32_get_monitor_info }; i++;
-    t[i] = (ShimDef){ "GDI32.dll",  "CreateRectRgn", (ShimFn)shim_gdi_create_rect_rgn }; i++;
-    t[i] = (ShimDef){ "ADVAPI32.dll", "OpenProcessToken", (ShimFn)shim_adv_open_process_token }; i++;
-    t[i] = (ShimDef){ "ADVAPI32.dll", "LookupPrivilegeValueA", (ShimFn)shim_adv_lookup_priv_value }; i++;
-    t[i] = (ShimDef){ "ADVAPI32.dll", "AdjustTokenPrivileges", (ShimFn)shim_adv_adjust_token_privs }; i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "acos",    (void (*)(void *))shim_ms_acos };    i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "atan2",   (void (*)(void *))shim_ms_atan2 };   i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "fmod",    (void (*)(void *))shim_ms_fmod };    i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "log",     (void (*)(void *))shim_ms_log };     i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "pow",     (void (*)(void *))shim_ms_pow };     i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "memchr",  (void (*)(void *))shim_ms_memchr };  i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "strncpy", (void (*)(void *))shim_ms_strncpy }; i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "strtol",  (void (*)(void *))shim_ms_strtol };  i++;
+    t[i] = (shim_entry_t){ "msvcrt.dll", "strtoul", (void (*)(void *))shim_ms_strtoul }; i++;
+    t[i] = (shim_entry_t){ "dwmapi.dll", "DwmIsCompositionEnabled", (void (*)(void *))shim_dwm_is_comp_enabled }; i++;
+    t[i] = (shim_entry_t){ "dwmapi.dll", "DwmGetColorizationColor", (void (*)(void *))shim_dwm_get_colorization }; i++;
+    t[i] = (shim_entry_t){ "dwmapi.dll", "DwmEnableBlurBehindWindow", (void (*)(void *))shim_dwm_enable_blur }; i++;
+    t[i] = (shim_entry_t){ "USER32.dll", "SetProcessDPIAware", (void (*)(void *))shim_u32_set_process_dpi_aware }; i++;
+    t[i] = (shim_entry_t){ "USER32.dll", "MonitorFromWindow", (void (*)(void *))shim_u32_monitor_from_window }; i++;
+    t[i] = (shim_entry_t){ "USER32.dll", "GetMonitorInfoA", (void (*)(void *))shim_u32_get_monitor_info }; i++;
+    t[i] = (shim_entry_t){ "GDI32.dll",  "CreateRectRgn", (void (*)(void *))shim_gdi_create_rect_rgn }; i++;
+    t[i] = (shim_entry_t){ "ADVAPI32.dll", "OpenProcessToken", (void (*)(void *))shim_adv_open_process_token }; i++;
+    t[i] = (shim_entry_t){ "ADVAPI32.dll", "LookupPrivilegeValueA", (void (*)(void *))shim_adv_lookup_priv_value }; i++;
+    t[i] = (shim_entry_t){ "ADVAPI32.dll", "AdjustTokenPrivileges", (void (*)(void *))shim_adv_adjust_token_privs }; i++;
 
-    rt_register_shims(t);
+    rt_register_shims((const ShimDef *)t);
 }
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * Direct touch support
  * ---------------------------------------------------------------- */
-
-unsigned dt_state = 0;
-int dt_screen[2] = { 0, 0 };
-int dt_bbwh[2] = { 0, 0 };
-int dt_cursor[2] = { 0, 0 };
-unsigned dt_qmutex = 0, dt_qhead = 0, dt_qtail = 0;
-unsigned dt_qring[768] = { 0 };
 
 static int dt_flag_on(void) {
     char path[512], buf[8192];
@@ -616,13 +698,13 @@ int dt_poll_wrapper(void *evt) {
     return 0;
 }
 
-/* ----------------------------------------------------------------
+/* =========================================================================
  * Shim definition table
  * ---------------------------------------------------------------- */
 
-#define SKSE_SHIM(name) { "skse_1_9_32", #name, (ShimFn)shim_##name }
+#define SKSE_SHIM(name) { "skse_1_9_32", #name, (void (*)(void *))shim_##name }
 
-static const ShimDef g_skse_defs[] = {
+static const shim_entry_t g_skse_defs[] = {
     SKSE_SHIM(skse_plugin_query),
     SKSE_SHIM(skse_plugin_load),
     SKSE_SHIM(skse_plugin_version),
@@ -635,17 +717,17 @@ static const ShimDef g_skse_defs[] = {
     { NULL, NULL, NULL },
 };
 
-static const ShimDef g_version_defs[] = {
-    { "VERSION.dll", "GetFileVersionInfoSizeA", (ShimFn)ver_get_size },
-    { "VERSION.dll", "GetFileVersionInfoA",     (ShimFn)ver_get_info },
-    { "VERSION.dll", "VerQueryValueA",          (ShimFn)ver_query_value },
+static const shim_entry_t g_version_defs[] = {
+    { "VERSION.dll", "GetFileVersionInfoSizeA", (void (*)(void *))ver_get_size },
+    { "VERSION.dll", "GetFileVersionInfoA",     (void (*)(void *))ver_get_info },
+    { "VERSION.dll", "VerQueryValueA",          (void (*)(void *))ver_query_value },
     { NULL, NULL, NULL },
 };
 
-static const ShimDef g_khaos_defs[] = {
-    { "USER32.dll", "GetAsyncKeyState",   (ShimFn)shim_get_async_key_state },
-    { "USER32.dll", "GetKeyState",        (ShimFn)shim_get_key_state },
-    { "USER32.dll", "GetKeyboardState",   (ShimFn)shim_get_keyboard_state },
+static const shim_entry_t g_khaos_defs[] = {
+    { "USER32.dll", "GetAsyncKeyState",   (void (*)(void *))shim_get_async_key_state },
+    { "USER32.dll", "GetKeyState",        (void (*)(void *))shim_get_key_state },
+    { "USER32.dll", "GetKeyboardState",   (void (*)(void *))shim_get_keyboard_state },
     { NULL, NULL, NULL },
 };
 
