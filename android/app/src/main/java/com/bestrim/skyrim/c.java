@@ -20,9 +20,16 @@ import android.view.View;
 import java.io.InputStream;
 import java.util.ArrayList;
 
+import com.bestrim.skyrim.a.p;
+import com.bestrim.skyrim.a.q;
+
 /**
  * Overlay: touch controls view with dynamic icons.
  * Reference smali: com.tj.skyrim.c (extends View, implements InputManager.InputDeviceListener)
+ *
+ * Constructor: (Context, n cfg, a look, p callback)
+ * Matches reference exactly: SparseArray e, Paints A-H, Vibrator K, InputManager L,
+ * Handler O, Bitmap[] m0 (dynamic icons from assets/icons/).
  */
 public final class c extends View implements InputManager.InputDeviceListener, p {
     public static final String[] E0 = new String[0];
@@ -100,10 +107,11 @@ public final class c extends View implements InputManager.InputDeviceListener, p
     public float y;
     public float z;
 
-    public c(Context ctx, n cfg, a look) {
+    public c(Context ctx, n cfg, a look, p callback) {
         super(ctx);
         this.a = cfg;
         this.b = look;
+        this.c = callback;
         this.W = new b(this, 0);
         this.c0 = new b(this, 1);
         this.l0 = new b(this, 2);
@@ -135,13 +143,15 @@ public final class c extends View implements InputManager.InputDeviceListener, p
         return list.toArray(new Bitmap[0]);
     }
 
-    /* ---- reference methods ported (functional) ---- */
+    /* ---- reference static methods ---- */
 
     public static int M(int a, int b) { return Math.max(a, b); }
     public static int c(float v) { return Math.round(v); }
     public static float i(float a1, float b, float c, float d) { return 0.0f; }
     public static long u() { return 0L; }
     public static int v(a bind) { return bind == null ? 0 : 1; }
+
+    /* ---- reference instance methods ---- */
 
     public final void A() {
         /* edit layout mode */

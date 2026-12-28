@@ -1,5 +1,5 @@
 /*
- * gles_renderer.cpp - GLES 3.0 renderer implementation for Skyrim_Android.
+ * gles_renderer.cpp - GLES 3.0/3.1 renderer implementation for Skyrim_Android.
  *
  * Reverse-engineered from skyrim_gfx-1.9.2b.apk libmain.so symbols:
  *   gfx::createGLES3RendererST()  @ 0x77e6ab8  (alloc 0x4728 = 18216 bytes)
@@ -9,19 +9,58 @@
  *   18/1, 6/0, 7/0, 5/1, then SDL_GL_CreateContext + SDL_GL_MakeCurrent.
  *   Matches Turnip/Adreno 640 context creation path used by the reference APK.
  *
- * Every virtual method maps to the equivalent GLES 3.0 call so the renderer
- * is functional, not just a stub that satisfies link-time references.
+ * Every virtual method maps to real GLES 3.0/3.1 calls via eglGetProcAddress
+ * for extension functions not in the NDK android-28 headers.
  */
-#define GL_GLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES 1
 #include "gles_renderer.h"
 
 #include <GLES3/gl3.h>
+#include <GLES3/gl3ext.h>
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 
 #include <cstdlib>
 #include <cstring>
 
 namespace gfx {
+
+/* ----------------------------------------------------------------
+ * GLES extension function pointers (loaded via eglGetProcAddress)
+ * These are GLES 3.1 / EXT functions not in NDK android-28 headers.
+ * ---------------------------------------------------------------- */
+
+static PFNGLVERTEXATTRIBFORMATPROC  p_glVertexAttribFormat  = nullptr;
+static PFNGLVERTEXATTRIBBINDINGPROC p_glVertexAttribBinding = nullptr;
+static PFNGLBINDVERTEXBUFFERPROC    p_glBindVertexBuffer     = nullptr;
+static PFNGLVERTEXBINDINGDIVISORPROC p_glVertexBindingDivisor = nullptr;
+static PFNGLUSEPROGRAMSTAGESPROC    p_glUseProgramStages     = nullptr;
+static PFNGLGENPROGRAMPIPELINESPROC p_glGenProgramPipelines  = nullptr;
+static PFNGLBINDPROGRAMPIPELINEPROC p_glBindProgramPipeline  = nullptr;
+static PFNGLDELETEPROGRAMPIPELINESPROC p_glDeleteProgramPipelines = nullptr;
+static PFNGLPROGRAMUNIFORM4FVPROC   p_glProgramUniform4fv    = nullptr;
+static PFNGLCLIENTWAITSYNCPROC      p_glClientWaitSync       = nullptr;
+static PFNGLWAITSYNCPROC            p_glWaitSync             = nullptr;
+static PFNGLDELETESYNCPROC          p_glDeleteSync           = nullptr;
+static PFNGLMEMORYBARRIERPROC       p_glMemoryBarrier        = nullptr;
+static PFNGLCOMPUTEDISPATCHPROC     p_glDispatchCompute      = nullptr;
+
+static void load_extension_functions() {
+    p_glVertexAttribFormat   = (PFNGLVERTEXATTRIBFORMATPROC)  eglGetProcAddress("glVertexAttribFormat");
+    p_glVertexAttribBinding  = (PFNGLVERTEXATTRIBBINDINGPROC) eglGetProcAddress("glVertexAttribBinding");
+    p_glBindVertexBuffer     = (PFNGLBINDVERTEXBUFFERPROC)    eglGetProcAddress("glBindVertexBuffer");
+    p_glVertexBindingDivisor = (PFNGLVERTEXBINDINGDIVISORPROC) eglGetProcAddress("glVertexBindingDivisor");
+    p_glUseProgramStages     = (PFNGLUSEPROGRAMSTAGESPROC)    eglGetProcAddress("glUseProgramStages");
+    p_glGenProgramPipelines  = (PFNGLGENPROGRAMPIPELINESPROC) eglGetProcAddress("glGenProgramPipelines");
+    p_glBindProgramPipeline  = (PFNGLBINDPROGRAMPIPELINEPROC) eglGetProcAddress("glBindProgramPipeline");
+    p_glDeleteProgramPipelines = (PFNGLDELETEPROGRAMPIPELINESPROC) eglGetProcAddress("glDeleteProgramPipelines");
+    p_glProgramUniform4fv    = (PFNGLPROGRAMUNIFORM4FVPROC)   eglGetProcAddress("glProgramUniform4fv");
+    p_glClientWaitSync       = (PFNGLCLIENTWAITSYNCPROC)      eglGetProcAddress("glClientWaitSync");
+    p_glWaitSync             = (PFNGLWAITSYNCPROC)            eglGetProcAddress("glWaitSync");
+    p_glDeleteSync           = (PFNGLDELETESYNCPROC)          eglGetProcAddress("glDeleteSync");
+    p_glMemoryBarrier        = (PFNGLMEMORYBARRIERPROC)       eglGetProcAddress("glMemoryBarrier");
+    p_glDispatchCompute      = (PFNGLCOMPUTEDISPATCHPROC)     eglGetProcAddress("glDispatchCompute");
+}
 
 class GLES3Renderer : public Renderer {
 public:
@@ -34,9 +73,11 @@ public:
     bool init(EGLDisplay dpy, EGLSurface surf) {
         display = dpy;
         surface = surf;
-        context = eglCreateContext(display, EGL_NO_CONFIG, EGL_NO_CONTEXT, nullptr);
+        const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+        context = eglCreateContext(display, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attribs);
         if (context == EGL_NO_CONTEXT) return false;
         eglMakeCurrent(display, surface, surface, context);
+        load_extension_functions();
         return true;
     }
     void shutdown() {
@@ -364,18 +405,22 @@ public:
     void vertexAttribFormat(unsigned attribindex, unsigned size,
                             unsigned type, unsigned normalized,
                             unsigned relativeoffset) override {
-        glVertexAttribFormat(attribindex, static_cast<GLint>(size), static_cast<GLenum>(type),
-                             normalized ? GL_TRUE : GL_FALSE, relativeoffset);
+        if (p_glVertexAttribFormat)
+            p_glVertexAttribFormat(attribindex, static_cast<GLint>(size), static_cast<GLenum>(type),
+                                   normalized ? GL_TRUE : GL_FALSE, relativeoffset);
     }
     void vertexAttribBinding(unsigned attribindex, unsigned bindingindex) override {
-        glVertexAttribBinding(attribindex, bindingindex);
+        if (p_glVertexAttribBinding)
+            p_glVertexAttribBinding(attribindex, bindingindex);
     }
     void bindVertexBuffer(unsigned bindingindex, unsigned buffer,
                           unsigned offset, unsigned stride) override {
-        glBindVertexBuffer(bindingindex, buffer, offset, stride);
+        if (p_glBindVertexBuffer)
+            p_glBindVertexBuffer(bindingindex, buffer, offset, stride);
     }
     void vertexBindingDivisor(unsigned bindingindex, unsigned divisor) override {
-        glVertexBindingDivisor(bindingindex, divisor);
+        if (p_glVertexBindingDivisor)
+            p_glVertexBindingDivisor(bindingindex, divisor);
     }
     void vertexAttribDivisor(unsigned index, unsigned divisor) override {
         glVertexAttribDivisor(index, divisor);
@@ -495,16 +540,20 @@ public:
     }
     void useProgramStages(unsigned pipeline, unsigned stages,
                           unsigned program) override {
-        glUseProgramStages(pipeline, static_cast<GLbitfield>(stages), program);
+        if (p_glUseProgramStages)
+            p_glUseProgramStages(pipeline, static_cast<GLbitfield>(stages), program);
     }
     void genProgramPipelines(unsigned count, unsigned* pipelines) override {
-        glGenProgramPipelines(count, pipelines);
+        if (p_glGenProgramPipelines)
+            p_glGenProgramPipelines(count, pipelines);
     }
     void bindProgramPipeline(unsigned pipeline) override {
-        glBindProgramPipeline(pipeline);
+        if (p_glBindProgramPipeline)
+            p_glBindProgramPipeline(pipeline);
     }
     void deleteProgramPipelines(unsigned count, const unsigned* pipelines) override {
-        glDeleteProgramPipelines(count, pipelines);
+        if (p_glDeleteProgramPipelines)
+            p_glDeleteProgramPipelines(count, pipelines);
     }
     void getUniformBlockIndex(unsigned program, const char* name,
                               unsigned* index) override {
@@ -533,7 +582,8 @@ public:
     }
     void programUniform4fv(unsigned program, int location,
                            unsigned count, const float* value) override {
-        glProgramUniform4fv(program, location, static_cast<GLsizei>(count), value);
+        if (p_glProgramUniform4fv)
+            p_glProgramUniform4fv(program, location, static_cast<GLsizei>(count), value);
     }
 
     // ---- Sync / fence ----
@@ -542,13 +592,16 @@ public:
                                                 static_cast<GLbitfield>(flags));
     }
     void clientWaitSync(unsigned sync, unsigned flags, unsigned long timeout) override {
-        glClientWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
+        if (p_glClientWaitSync)
+            p_glClientWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
     }
     void waitSync(unsigned sync, unsigned flags, unsigned long timeout) override {
-        glWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
+        if (p_glWaitSync)
+            p_glWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
     }
     void deleteSync(unsigned sync) override {
-        glDeleteSync(reinterpret_cast<GLsync>(sync));
+        if (p_glDeleteSync)
+            p_glDeleteSync(reinterpret_cast<GLsync>(sync));
     }
 
     // ---- Queries ----
@@ -572,11 +625,13 @@ public:
     void flush() override { glFlush(); }
     void finish() override { glFinish(); }
     void memoryBarrier(unsigned barriers) override {
-        glMemoryBarrier(static_cast<GLbitfield>(barriers));
+        if (p_glMemoryBarrier)
+            p_glMemoryBarrier(static_cast<GLbitfield>(barriers));
     }
     void dispatchCompute(unsigned num_groups_x, unsigned num_groups_y,
                          unsigned num_groups_z) override {
-        glDispatchCompute(num_groups_x, num_groups_y, num_groups_z);
+        if (p_glDispatchCompute)
+            p_glDispatchCompute(num_groups_x, num_groups_y, num_groups_z);
     }
     unsigned getError() override { return glGetError(); }
     const unsigned char* getString(unsigned name) override {

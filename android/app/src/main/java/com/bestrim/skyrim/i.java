@@ -10,6 +10,8 @@ import android.view.View;
 /**
  * Shaders: shader compile progress view.
  * Reference smali: com.tj.skyrim.i (extends View)
+ *   fields: a:F, b:Paint, c:Paint, d:Paint, e:Paint, f:Handler,
+ *           g:boolean, h:boolean, i:boolean, j:boolean, k:int, l:int
  */
 public final class i extends View {
     public final Handler f = new Handler();

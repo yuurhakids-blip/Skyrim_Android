@@ -44,7 +44,7 @@ import org.libsdl.app.SDLActivity;
  * com.tj.skyrim.SkyrimActivity exactly (fields: cfg:n, look:a, overlay:c,
  * panel:h, shaders:i, viewW:I, viewH:I, fixedW:I, fixedH:I).
  */
-public class SkyrimActivity extends SDLActivity implements SensorEventListener, g {
+public class SkyrimActivity extends SDLActivity implements SensorEventListener, com.bestrim.skyrim.a.g, p {
 
     /* ---- instance fields (mirror reference smali exactly) ---- */
     public n cfg;
@@ -112,7 +112,7 @@ public class SkyrimActivity extends SDLActivity implements SensorEventListener, 
 
         cfg = new n();
         look = new a(this, cfg);
-        overlay = new c(this, cfg, look);
+        overlay = new c(this, cfg, look, this);
         panel = new h(this);
         shaders = new i(this);
 
@@ -123,6 +123,9 @@ public class SkyrimActivity extends SDLActivity implements SensorEventListener, 
         ViewGroup layout = SDLActivity.mLayout;
         layout.addView(shaders, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        layout.addView(panel, new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panel.setVisibility(View.GONE);
 
         if (SDLActivity.mSurface != null) {
             SDLActivity.mSurface.setLayoutParams(
@@ -319,8 +322,9 @@ public class SkyrimActivity extends SDLActivity implements SensorEventListener, 
 
     public void openSettings() {
         if (panel != null) {
+            panel.buildSettingsUI();
             panel.a();
-            panel.setVisibility(View.GONE);
+            panel.setVisibility(View.VISIBLE);
         }
     }
 
