@@ -37,6 +37,7 @@ jobs:
             glslang-tools file \
             python3 curl unzip git ca-certificates \
             wget zip
+          pip3 install capstone
 
       - name: Cache Android NDK
         id: cache-ndk
