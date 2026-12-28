@@ -16,9 +16,7 @@
 #include "gles_renderer.h"
 
 #include <GLES3/gl3.h>
-#include <GLES3/gl3ext.h>
 #include <EGL/egl.h>
-#include <EGL/eglext.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -28,7 +26,24 @@ namespace gfx {
 /* ----------------------------------------------------------------
  * GLES extension function pointers (loaded via eglGetProcAddress)
  * These are GLES 3.1 / EXT functions not in NDK android-28 headers.
+ * Define function pointer types manually since NDK headers may not
+ * declare PFNGL* types.
  * ---------------------------------------------------------------- */
+
+typedef void (APIENTRY *PFNGLVERTEXATTRIBFORMATPROC)(GLuint, GLint, GLenum, GLboolean, GLuint);
+typedef void (APIENTRY *PFNGLVERTEXATTRIBBINDINGPROC)(GLuint, GLuint);
+typedef void (APIENTRY *PFNGLBINDVERTEXBUFFERPROC)(GLuint, GLuint, GLintptr, GLsizei);
+typedef void (APIENTRY *PFNGLVERTEXBINDINGDIVISORPROC)(GLuint, GLuint);
+typedef void (APIENTRY *PFNGLUSEPROGRAMSTAGESPROC)(GLuint, GLbitfield, GLuint);
+typedef void (APIENTRY *PFNGLGENPROGRAMPIPELINESPROC)(GLsizei, GLuint*);
+typedef void (APIENTRY *PFNGLBINDPROGRAMPIPELINEPROC)(GLuint);
+typedef void (APIENTRY *PFNGLDELETEPROGRAMPIPELINESPROC)(GLsizei, const GLuint*);
+typedef void (APIENTRY *PFNGLPROGRAMUNIFORM4FVPROC)(GLuint, GLint, GLsizei, const GLfloat*);
+typedef GLsync (APIENTRY *PFNGLCLIENTWAITSYNCPROC)(GLsync, GLbitfield, GLuint64);
+typedef void (APIENTRY *PFNGLWAITSYNCPROC)(GLsync, GLbitfield, GLuint64);
+typedef void (APIENTRY *PFNGLDELETESYNCPROC)(GLsync);
+typedef void (APIENTRY *PFNGLMEMORYBARRIERPROC)(GLbitfield);
+typedef void (APIENTRY *PFNGLCOMPUTEDISPATCHPROC)(GLuint, GLuint, GLuint);
 
 static PFNGLVERTEXATTRIBFORMATPROC  p_glVertexAttribFormat  = nullptr;
 static PFNGLVERTEXATTRIBBINDINGPROC p_glVertexAttribBinding = nullptr;
