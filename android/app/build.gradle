@@ -1,22 +1,16 @@
 apply plugin: 'com.android.application'
 
-// -Pdual=true builds "Skyrim Dual" (com.bestrim.skyrim.dual): the HUD and
-// favourites go to the second display. It installs next to the normal app;
-// the native code is the same, so both builds share the CMake outputs.
-def dual = project.hasProperty('dual') && project.property('dual') == 'true'
-
 android {
     namespace "com.bestrim.skyrim"
     compileSdkVersion 34
     ndkVersion project.hasProperty('ndkVersion') ? project.property('ndkVersion') : null
     defaultConfig {
-        applicationId dual ? "com.bestrim.skyrim.dual" : "com.bestrim.skyrim"
-        resValue "string", "app_name", dual ? "Skyrim Dual" : "Skyrim"
-        buildConfigField "boolean", "DUAL", dual ? "true" : "false"
-        minSdkVersion 28
+        applicationId "com.bestrim.skyrim"
+        resValue "string", "app_name", "Skyrim"
+        minSdkVersion 29
         targetSdkVersion 29  // legacy storage: plain file access with the normal storage prompt
-        versionCode 23
-        versionName dual ? "0.21-dual" : "0.21"
+        versionCode 191
+        versionName "0.60.4"
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_shared", "-DANDROID_PLATFORM=android-28", "-DGAME_SKYRIM=ON"

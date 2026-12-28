@@ -3,29 +3,27 @@
  * Reverse-engineered from skyrim_gfx-1.9.2b.apk libmain.so.
  * Package: com.bestrim.skyrim
  *
- * These stubs mirror functions that exist in the reference APK's libmain.so
- * but are not (yet) in the Skyrim_Android source tree. They are linked
- * against the dxvk_d3d9 and runtime libraries.
+ * These stubs mirror the native methods exposed by the reference APK's
+ * libmain.so, matched 1:1 to com.bestrim.skyrim.Native / com.bestrim.skyrim.Pad
+ * Java declarations so JNI registration resolves by name/signature.
  *
  * JNI function addresses (from libmain.so symbol table):
- *   Java_com_tj_skyrim_Native_nInit          0x07670a3c (1072 bytes)
- *   Java_com_tj_skyrim_Native_nSetPaused     0x07670f88 (20 bytes)
- *   Java_com_tj_skyrim_Native_nLookIdleMs    0x076710f0 (~56 bytes)
- *   Java_com_tj_skyrim_Native_nLookPush      0x07670ff0 (256 bytes)
- *   Java_com_tj_skyrim_Native_nMenuFit       0x07670f54 (52 bytes)
- *   Java_com_tj_skyrim_Native_nLookConfig    0x07670f9c (84 bytes)
- *   Java_com_tj_skyrim_Native_nFrameMs       0x0767119c (184 bytes)
- *   Java_com_tj_skyrim_Native_nShaderProgress 0x07670e6c (56 bytes)
- *   Java_com_tj_skyrim_Native_nStatus        0x076712f8 (28 bytes)
- *   Java_com_tj_skyrim_Native_nNote          0x07670ea4 (~80 bytes)
- *   Java_com_tj_skyrim_Native_nToggleKeyboard 0x07671160 (~40 bytes)
- *   Java_com_tj_skyrim_Native_nIconState     0x07671254 (~40 bytes)
- *   Java_com_tj_skyrim_Native_nVerifySig     0x0767050c (~80 bytes)
- *   Java_com_tj_skyrim_Native_nPresentCounts 0x07671174 (~40 bytes)
- *   Java_com_tj_skyrim_Pad_nSet              0x07671314 (~44 bytes)
- *   Java_com_tj_skyrim_Pad_nKey              0x07671384 (~28 bytes)
- *   Java_com_tj_skyrim_Pad_nAxes             0x07671398 (~28 bytes)
- *   Java_com_tj_skyrim_Pad_nVersion          0x076713c4 (~16 bytes)
+ *   Java_com_bestrim_skyrim_Native_nInit          0x07670a3c (1072 bytes)
+ *   Java_com_bestrim_skyrim_Native_nSetPaused     0x07670f88 (20 bytes)
+ *   Java_com_bestrim_skyrim_Native_nLookIdleMs    0x076710f0 (~56 bytes)
+ *   Java_com_bestrim_skyrim_Native_nLookPush      0x07670ff0 (256 bytes)
+ *   Java_com_bestrim_skyrim_Native_nMenuFit       0x07670f54 (52 bytes)
+ *   Java_com_bestrim_skyrim_Native_nLookConfig    0x07670f9c (84 bytes)
+ *   Java_com_bestrim_skyrim_Native_nFrameMs       0x0767119c (184 bytes)
+ *   Java_com_bestrim_skyrim_Native_nShaderProgress 0x07670e6c (56 bytes)
+ *   Java_com_bestrim_skyrim_Native_nNote          0x07670ea4 (~80 bytes)
+ *   Java_com_bestrim_skyrim_Native_nToggleKeyboard 0x07671160 (~40 bytes)
+ *   Java_com_bestrim_skyrim_Native_nIconState     0x07671254 (~40 bytes)
+ *   Java_com_bestrim_skyrim_Native_nPresentCounts 0x07671174 (~40 bytes)
+ *   Java_com_bestrim_skyrim_Pad_nSet              0x07671314 (~44 bytes)
+ *   Java_com_bestrim_skyrim_Pad_nKey              0x07671384 (~28 bytes)
+ *   Java_com_bestrim_skyrim_Pad_nAxes             0x07671398 (~28 bytes)
+ *   Java_com_bestrim_skyrim_Pad_nVersion          0x076713c4 (~16 bytes)
  */
 
 #include <jni.h>
@@ -61,10 +59,11 @@ static int g_look_mode = 0;
  * Disassembly: calls SDL_AndroidGetActivity, gets JNIEnv,
  * calls Java methods to set up touch/look state, then
  * initializes runtime shims.
+ * Signature: (Ljava/lang/String;I)I
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nInit(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
+JNIEXPORT jint JNICALL
+Java_com_bestrim_skyrim_Native_nInit(JNIEnv *env, jclass clazz, jstring logFile, jint flags) {
+    (void)env; (void)clazz; (void)logFile; (void)flags;
     rt_init_shims();
     g_look_dx = 0.0;
     g_look_dy = 0.0;
@@ -72,13 +71,15 @@ Java_com_bestrim_skyrim_Native_nInit(JNIEnv *env, jclass clazz) {
     g_touch_ring_head = 0;
     g_touch_ring_count = 0;
     memset(g_touch_ring, 0, sizeof(g_touch_ring));
+    return 0;
 }
 
 /*
  * nSetPaused: Set pause state (20 bytes - minimal).
+ * Signature: (I)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nSetPaused(JNIEnv *env, jclass clazz, jboolean paused) {
+Java_com_bestrim_skyrim_Native_nSetPaused(JNIEnv *env, jclass clazz, jint paused) {
     (void)env; (void)clazz;
     (void)paused;
     /* Pause state handled by runtime/platform */
@@ -86,12 +87,13 @@ Java_com_bestrim_skyrim_Native_nSetPaused(JNIEnv *env, jclass clazz, jboolean pa
 
 /*
  * nLookIdleMs: Report idle time in ms (~56 bytes).
+ * Signature: ()J
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nLookIdleMs(JNIEnv *env, jclass clazz, jint ms) {
+JNIEXPORT jlong JNICALL
+Java_com_bestrim_skyrim_Native_nLookIdleMs(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)ms;
     /* Idle time tracking */
+    return 0L;
 }
 
 /*
@@ -99,10 +101,11 @@ Java_com_bestrim_skyrim_Native_nLookIdleMs(JNIEnv *env, jclass clazz, jint ms) {
  * Disassembly shows: mutex lock, accumulate dx/dy doubles,
  * write touch point to ring buffer (24 bytes/entry, 512 entries),
  * update look mode counter at +0x610.
+ * Signature: (JFF)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nLookPush(JNIEnv *env, jclass clazz, jfloat x, jfloat y) {
-    (void)env; (void)clazz;
+Java_com_bestrim_skyrim_Native_nLookPush(JNIEnv *env, jclass clazz, jlong t, jfloat x, jfloat y) {
+    (void)env; (void)clazz; (void)t;
 
     pthread_mutex_lock(&g_look_lock);
 
@@ -141,209 +144,135 @@ Java_com_bestrim_skyrim_Native_nLookPush(JNIEnv *env, jclass clazz, jfloat x, jf
 
 /*
  * nMenuFit: Adjust menu fit (52 bytes - minimal).
+ * Signature: (III)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nMenuFit(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
+Java_com_bestrim_skyrim_Native_nMenuFit(JNIEnv *env, jclass clazz, jint a, jint b, jint c) {
+    (void)env; (void)clazz; (void)a; (void)b; (void)c;
     /* Menu fit adjustment */
 }
 
 /*
  * nLookConfig: Look configuration (84 bytes).
+ * Signature: (IFFF)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nLookConfig(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
+Java_com_bestrim_skyrim_Native_nLookConfig(JNIEnv *env, jclass clazz, jint flag, jfloat x, jfloat y, jfloat z) {
+    (void)env; (void)clazz; (void)flag; (void)x; (void)y; (void)z;
     /* Look configuration */
 }
 
 /*
  * nFrameMs: Report frame timing in ms (184 bytes).
+ * Signature: ()F
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nFrameMs(JNIEnv *env, jclass clazz, jint ms) {
+JNIEXPORT jfloat JNICALL
+Java_com_bestrim_skyrim_Native_nFrameMs(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)ms;
     /* Frame timing - updates plus_present_tick counter */
     extern void plus_present_tick(void);
     plus_present_tick();
+    return 0.0f;
 }
 
 /*
  * nShaderProgress: Shader compilation progress (56 bytes).
  * Calls gfx_shader_progress(), returns combined u64.
+ * Signature: ()J
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nShaderProgress(JNIEnv *env, jclass clazz, jint current, jint total) {
+JNIEXPORT jlong JNICALL
+Java_com_bestrim_skyrim_Native_nShaderProgress(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)current;
-    (void)total;
     extern void gfx_shader_progress(int *current, int *total);
-    int c = (int)current;
-    int t = (int)total;
+    int c = 0, t = 0;
     gfx_shader_progress(&c, &t);
-}
-
-/*
- * nStatus: Status message (28 bytes).
- */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nStatus(JNIEnv *env, jclass clazz, jstring status) {
-    (void)env; (void)clazz;
-    (void)status;
-    /* Status message display */
+    return ((jlong)t << 32) | (unsigned int)c;
 }
 
 /*
  * nNote: Note message (~80 bytes).
  * Disassembly: calls Java String.length() via JNI, checks log level.
+ * Signature: (Ljava/lang/String;)V
  */
 JNIEXPORT void JNICALL
 Java_com_bestrim_skyrim_Native_nNote(JNIEnv *env, jclass clazz, jstring note) {
-    (void)env; (void)clazz;
-    (void)note;
+    (void)env; (void)clazz; (void)note;
     /* Note message */
 }
 
 /*
  * nToggleKeyboard: Toggle on-screen keyboard (~40 bytes).
+ * Signature: ()V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nToggleKeyboard(JNIEnv *env, jclass clazz, jboolean show) {
+Java_com_bestrim_skyrim_Native_nToggleKeyboard(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)show;
     /* Toggle keyboard */
 }
 
 /*
  * nIconState: Icon state change (~40 bytes).
+ * Signature: ()J
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nIconState(JNIEnv *env, jclass clazz, jint state) {
+JNIEXPORT jlong JNICALL
+Java_com_bestrim_skyrim_Native_nIconState(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)state;
     /* Icon state */
-}
-
-/*
- * nVerifySig: Verify signature (~80 bytes).
- */
-JNIEXPORT jboolean JNICALL
-Java_com_bestrim_skyrim_Native_nVerifySig(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
-    return JNI_TRUE;
+    return 0L;
 }
 
 /*
  * nPresentCounts: Present/frame counts for HUD (~40 bytes).
+ * Signature: ()J
  */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nPresentCounts(JNIEnv *env, jclass clazz, jint presents, jint frames) {
+JNIEXPORT jlong JNICALL
+Java_com_bestrim_skyrim_Native_nPresentCounts(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
-    (void)presents;
-    (void)frames;
     /* Present/frame counts */
-}
-
-/*
- * nativeRunMain: Run the main entry point with arguments.
- */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nativeRunMain(JNIEnv *env, jclass clazz, jobjectArray args) {
-    (void)env; (void)clazz;
-    (void)args;
-    /* Called by SDLActivity to start SDL_main */
-}
-
-/*
- * nativeSetScreenResolution: Set screen resolution.
- */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nativeSetScreenResolution(JNIEnv *env, jclass clazz, jint w, jint h) {
-    (void)env; (void)clazz;
-    (void)w; (void)h;
-    /* Screen resolution - maintained centered fullscreen (no change per requirements) */
-}
-
-/*
- * nativeSetenv: Set environment variable.
- */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nativeSetenv(JNIEnv *env, jclass clazz, jstring key, jstring value) {
-    (void)env; (void)clazz;
-    (void)key; (void)value;
-    /* Set environment variable */
-}
-
-/*
- * nativeSetupJNI: Setup JNI references.
- */
-JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Native_nativeSetupJNI(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
-    /* Setup JNI */
-}
-
-/*
- * nativeGetHint: Get hint string.
- */
-JNIEXPORT jstring JNICALL
-Java_com_bestrim_skyrim_Native_nativeGetHint(JNIEnv *env, jclass clazz, jstring key) {
-    (void)env; (void)clazz;
-    (void)key;
-    return (*env)->NewStringUTF(env, "");
-}
-
-/*
- * nativeGetHintBoolean: Get hint boolean.
- */
-JNIEXPORT jboolean JNICALL
-Java_com_bestrim_skyrim_Native_nativeGetHintBoolean(JNIEnv *env, jclass clazz, jstring key) {
-    (void)env; (void)clazz;
-    (void)key;
-    return JNI_FALSE;
-}
-
-/*
- * nativeGetVersion: Get version string.
- */
-JNIEXPORT jstring JNICALL
-Java_com_bestrim_skyrim_Native_nativeGetVersion(JNIEnv *env, jclass clazz) {
-    (void)env; (void)clazz;
-    return (*env)->NewStringUTF(env, "0.21");
+    return 0L;
 }
 
 /* ---- Pad class JNI exports ---- */
 
 /*
  * Pad_nSet: Pad state change (~44 bytes).
+ * Signature: (IIIIIII)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Pad_nSet(JNIEnv *env, jclass clazz, jint padId, jint state) {
+Java_com_bestrim_skyrim_Pad_nSet(JNIEnv *env, jclass clazz,
+                                 jint a1, jint a2, jint a3, jint a4,
+                                 jint a5, jint a6, jint a7) {
     (void)env; (void)clazz;
-    (void)padId; (void)state;
+    (void)a1; (void)a2; (void)a3; (void)a4;
+    (void)a5; (void)a6; (void)a7;
 }
 
 /*
  * Pad_nKey: Pad key press (~28 bytes).
+ * Signature: (II)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Pad_nKey(JNIEnv *env, jclass clazz, jint padId, jint key, jboolean down) {
+Java_com_bestrim_skyrim_Pad_nKey(JNIEnv *env, jclass clazz, jint key, jint down) {
     (void)env; (void)clazz;
-    (void)padId; (void)key; (void)down;
+    (void)key; (void)down;
 }
 
 /*
  * Pad_nAxes: Pad axes (~28 bytes).
+ * Signature: (IIIIIIII)V
  */
 JNIEXPORT void JNICALL
-Java_com_bestrim_skyrim_Pad_nAxes(JNIEnv *env, jclass clazz, jint padId, jint axisX, jint axisY) {
+Java_com_bestrim_skyrim_Pad_nAxes(JNIEnv *env, jclass clazz,
+                                  jint a1, jint a2, jint a3, jint a4,
+                                  jint a5, jint a6, jint a7, jint a8) {
     (void)env; (void)clazz;
-    (void)padId; (void)axisX; (void)axisY;
+    (void)a1; (void)a2; (void)a3; (void)a4;
+    (void)a5; (void)a6; (void)a7; (void)a8;
 }
 
 /*
  * Pad_nVersion: Pad API version (~16 bytes).
+ * Signature: ()I
  */
 JNIEXPORT jint JNICALL
 Java_com_bestrim_skyrim_Pad_nVersion(JNIEnv *env, jclass clazz) {

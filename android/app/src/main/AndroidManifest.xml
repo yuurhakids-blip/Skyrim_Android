@@ -1,31 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="1" android:versionName="0.1" android:installLocation="auto">
-    <uses-feature android:glEsVersion="0x00020000" />
-    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
-    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
-        android:allowBackup="false" android:requestLegacyExternalStorage="true" android:hardwareAccelerated="true"
-        android:largeHeap="true" android:extractNativeLibs="true"
+    android:compileSdkVersion="34"
+    android:compileSdkVersionCodename="14"
+    android:installLocation="auto"
+    package="com.bestrim.skyrim"
+    platformBuildVersionCode="34"
+    platformBuildVersionName="14">
+    <uses-feature android:glEsVersion="0x30000" android:required="true"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+    <application android:allowBackup="false"
+        android:appCategory="game"
+        android:extractNativeLibs="true"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:isGame="true"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:memtagMode="off"
+        android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
-        <activity android:name="SkyrimActivity" android:label="@string/app_name"
-            android:alwaysRetainTaskState="true" android:launchMode="singleInstance"
+        <activity android:alwaysRetainTaskState="true"
+            android:configChanges="locale|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|layoutDirection"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:name="com.bestrim.skyrim.SkyrimActivity"
+            android:preferMinimalPostProcessing="true"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true" android:exported="false">
+            android:windowSoftInputMode="adjustNothing|stateHidden">
         </activity>
-        <activity android:name="LauncherActivity" android:label="@string/app_name"
-            android:screenOrientation="sensorLandscape" android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:name="com.bestrim.skyrim.LauncherActivity"
+            android:screenOrientation="fullSensor"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+            <meta-data android:name="android.app.lib_name" android:value="main"/>
+        </activity>
+        <activity-alias android:exported="true"
+            android:label="@string/app_name"
+            android:name="android.app.NativeActivity"
+            android:targetActivity="com.bestrim.skyrim.LauncherActivity">
+            <meta-data android:name="android.app.lib_name" android:value="main"/>
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 </manifest>

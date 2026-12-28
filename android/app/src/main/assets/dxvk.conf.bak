@@ -1,0 +1,18 @@
+[vk]
+disable_extension = VK_KHR_win32_surface
+
+[dxgi]
+numBackBuffers = 2
+maxFrameLatency = 1
+
+[d3d9]
+maxAnisotropy = 2
+limitResourceMemory = 0
+allowDiscard = False
+
+[d3d11]
+maxAnisotropy = 2
+
+[dxvk]
+numCompilerThreads = 1
+enableStateCache = true
