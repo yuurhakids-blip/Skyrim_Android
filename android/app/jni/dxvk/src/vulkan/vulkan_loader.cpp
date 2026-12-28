@@ -1,8 +1,31 @@
 #include "vulkan_loader.h"
 
+#include <dlfcn.h>
+
+// Port hook: libadrenotools returns a dlopen handle to the system Vulkan loader
+// loaded inside an isolated linker namespace whose driver was replaced by a
+// custom Turnip driver. The port hands us that handle before Direct3DCreate9
+// so all Vulkan calls go through the isolated loader instead of the process's
+// system libvulkan. When no custom driver is used this stays null and the
+// normal statically-linked vkGetInstanceProcAddr is used.
+namespace {
+  PFN_vkGetInstanceProcAddr g_portGetInstanceProcAddr = nullptr;
+}
+
+extern "C" __attribute__((visibility("default")))
+void dxvk_set_vulkan_handle(void* handle) {
+  g_portGetInstanceProcAddr = handle
+    ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(handle, "vkGetInstanceProcAddr"))
+    : nullptr;
+}
+
 namespace dxvk::vk {
 
-  static const PFN_vkGetInstanceProcAddr GetInstanceProcAddr = vkGetInstanceProcAddr;
+  static PFN_vkVoidFunction GetInstanceProcAddr(VkInstance instance, const char* name) {
+    if (g_portGetInstanceProcAddr)
+      return g_portGetInstanceProcAddr(instance, name);
+    return vkGetInstanceProcAddr(instance, name);
+  }
 
   PFN_vkVoidFunction LibraryLoader::sym(const char* name) const {
     return dxvk::vk::GetInstanceProcAddr(nullptr, name);

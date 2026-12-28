@@ -40,8 +40,26 @@ namespace dxvk {
     info.pQueueFamilyIndices   = nullptr;
     info.initialLayout         = createInfo.initialLayout;
     
-    if (m_vkd->vkCreateImage(m_vkd->device(),
-          &info, nullptr, &m_image.image) != VK_SUCCESS) {
+    VkFormat fallbackFormat = VK_FORMAT_UNDEFINED;
+    if (info.format != VK_FORMAT_R8G8B8A8_UNORM)
+      fallbackFormat = VK_FORMAT_R8G8B8A8_UNORM;
+
+    VkResult result = m_vkd->vkCreateImage(m_vkd->device(),
+          &info, nullptr, &m_image.image);
+
+    // Adreno 640/Turnip: some formats (e.g. R16G16_SFLOAT) are not
+    // supported by Gralloc. Fall back to R8G8B8A8_UNORM which is
+    // universally supported, to avoid broken textures (snow, fire, lights).
+    if (result != VK_SUCCESS && fallbackFormat != VK_FORMAT_UNDEFINED) {
+      Logger::warn(str::format(
+        "DxvkImage: vkCreateImage failed for format ", info.format,
+        ", falling back to R8G8B8A8_UNORM"));
+      info.format = fallbackFormat;
+      result = m_vkd->vkCreateImage(m_vkd->device(),
+            &info, nullptr, &m_image.image);
+    }
+
+    if (result != VK_SUCCESS) {
       throw DxvkError(str::format(
         "DxvkImage: Failed to create image:",
         "\n  Type:            ", info.imageType,

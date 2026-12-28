@@ -474,7 +474,7 @@ void hud_screen_present(IDirect3DDevice9 *d) {
 
 // ---------------------------------------------------------------- Java
 #ifdef __ANDROID__
-extern "C" JNIEXPORT void JNICALL Java_com_tj_skyrim_SkyrimActivity_nativeHudSurface(JNIEnv *env, jclass,
+extern "C" JNIEXPORT void JNICALL Java_com_bestrim_skyrim_SkyrimActivity_nativeHudSurface(JNIEnv *env, jclass,
                                                                                  jobject surface) {
     ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     pthread_mutex_lock(&g_lock);

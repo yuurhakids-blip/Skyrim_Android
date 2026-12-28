@@ -8,7 +8,7 @@
 #define GAME_WIN_DIR   "C:\\Skyrim"
 #define GAME_WIN_PREFIX "\\skyrim\\"
 #define GAME_TITLE     "Skyrim"
-#define GAME_PKG_DIR   "com.tj.skyrim"
+#define GAME_PKG_DIR   "com.bestrim.skyrim"
 #elif defined(GAME_MARVEL)
 #define GAME_EXE       "LEGOMARVEL.exe"
 #define DLL_D3DX9      "d3dx9_43.dll"

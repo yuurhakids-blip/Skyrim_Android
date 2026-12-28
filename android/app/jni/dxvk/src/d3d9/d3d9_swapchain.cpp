@@ -811,7 +811,12 @@ namespace dxvk {
     // Bump our frame id.
     ++m_frameId;
 
-    for (uint32_t i = 0; i < SyncInterval || i < 1; i++) {
+    // Ensure SyncInterval >= 1 to prevent frame mixing between frames.
+    // SyncInterval = 0 (immediate present) causes screen tearing and
+    // frame reuse on Android/Turnip drivers.
+    UINT syncInterval = std::max(SyncInterval, 1u);
+
+    for (uint32_t i = 0; i < syncInterval || i < 1; i++) {
       SynchronizePresent();
 
       // Presentation semaphores and WSI swap chain image
@@ -1127,8 +1132,10 @@ namespace dxvk {
 
       case D3D9Format::A2R10G10B10:
       case D3D9Format::A2B10G10R10: {
-        pDstFormats[n++] = { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-        pDstFormats[n++] = { VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+        // Adreno 640 / Turnip: PACK32 causes vertex explosion on 10-bit formats.
+        // Use PACK16-compatible fallbacks to avoid polygon stretching.
+        pDstFormats[n++] = { VK_FORMAT_R10X6_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+        pDstFormats[n++] = { VK_FORMAT_R10X6G10X6_UNORM_2PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
       } break;
 
       case D3D9Format::X1R5G5B5:
@@ -1136,12 +1143,12 @@ namespace dxvk {
         pDstFormats[n++] = { VK_FORMAT_B5G5R5A1_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_R5G5B5A1_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_A1R5G5B5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-      }
+      } break;
 
       case D3D9Format::R5G6B5: {
         pDstFormats[n++] = { VK_FORMAT_B5G6R5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
         pDstFormats[n++] = { VK_FORMAT_R5G6B5_UNORM_PACK16, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-      }
+      } break;
     }
 
     return n;
@@ -1158,9 +1165,12 @@ namespace dxvk {
         pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
       pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
     } else {
+      // On Android/Turnip, always prefer FIFO/FIFO_RELAXED to avoid
+      // screen tearing and frame mixing during UI transitions.
+      // IMMEDIATE causes visible tearing; MAILBOX causes flicker on Adreno.
       if (m_parent->GetOptions()->tearFree != Tristate::True)
-        pDstModes[n++] = VK_PRESENT_MODE_IMMEDIATE_KHR;
-      pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
+        pDstModes[n++] = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+      pDstModes[n++] = VK_PRESENT_MODE_FIFO_KHR;
     }
 
     return n;

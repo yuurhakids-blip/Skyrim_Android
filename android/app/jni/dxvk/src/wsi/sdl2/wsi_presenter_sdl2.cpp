@@ -2,6 +2,7 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
+#include <SDL2/SDL_syswm.h>
 
 #include <wsi/native_wsi.h>
 
@@ -40,6 +41,28 @@ namespace dxvk::wsi {
     }
 #endif
     SDL_Window* window = fromHwnd(hWindow);
+
+#ifdef __ANDROID__
+    // Port: create the main window's VkSurfaceKHR ourselves instead of
+    // SDL_Vulkan_CreateSurface, because SDL would call the system libvulkan's
+    // vkGetInstanceProcAddr with an instance created by the custom Turnip
+    // driver in libadrenotools' isolated namespace.
+    if (window) {
+      SDL_SysWMinfo wmInfo;
+      SDL_VERSION(&wmInfo.version);
+      if (SDL_GetWindowWMInfo(window, &wmInfo) &&
+          wmInfo.subsystem == SDL_SYSWM_ANDROID &&
+          wmInfo.info.android.window) {
+        auto create = reinterpret_cast<PFN_CreateAndroidSurface>(
+          vki->sym("vkCreateAndroidSurfaceKHR"));
+        if (!create)
+          return VK_ERROR_EXTENSION_NOT_PRESENT;
+        AndroidSurfaceCreateInfo info = { VkStructureType(1000008000), nullptr, 0,
+          static_cast<void*>(wmInfo.info.android.window) };
+        return create(vki->instance(), &info, nullptr, pSurface);
+      }
+    }
+#endif
 
     return SDL_Vulkan_CreateSurface(window, vki->instance(), pSurface)
          ? VK_SUCCESS

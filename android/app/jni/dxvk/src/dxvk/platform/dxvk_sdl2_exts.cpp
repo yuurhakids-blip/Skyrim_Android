@@ -13,6 +13,16 @@ namespace dxvk {
 
 
   DxvkNameSet DxvkPlatformExts::getInstanceExtensions() {
+#ifdef __ANDROID__
+    // Port: don't route through SDL_Vulkan_GetInstanceExtensions. SDL loads
+    // the system libvulkan into the main linker namespace, while the custom
+    // Turnip driver lives in libadrenotools' isolated namespace. Android
+    // always needs exactly these two surface extensions.
+    DxvkNameSet names;
+    names.add("VK_KHR_surface");
+    names.add("VK_KHR_android_surface");
+    return names;
+#else
     // No dummy window: Android allows only one SDL window, and SDL >= 2.0.8
     // accepts a null window here.
     uint32_t extensionCount = 0;
@@ -28,6 +38,7 @@ namespace dxvk {
       names.add(name);
 
     return names;
+#endif
   }
 
 

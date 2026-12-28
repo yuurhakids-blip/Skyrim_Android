@@ -1,5 +1,6 @@
 # Generated from the game's executable: never commit (see README.md)
-/gen/
+/gen/*
+!gen/jni.c
 /analysis/
 # Game files
 *.esm

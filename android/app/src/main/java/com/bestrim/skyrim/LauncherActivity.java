@@ -1,4 +1,4 @@
-package com.tj.skyrim;
+package com.bestrim.skyrim;
 
 import android.app.Activity;
 import android.content.Intent;
