@@ -17,7 +17,7 @@ target_include_directories(hook_impl PRIVATE
 )
 target_compile_definitions(hook_impl PRIVATE __ANDROID__)
 target_compile_options(hook_impl PRIVATE -O2 -fPIC -Wno-everything)
-target_link_libraries(hook_impl PRIVATE log android dl)
+target_link_libraries(hook_impl PRIVATE log android dl adrenotools)
 
 # Adreno GPU tools library
 add_library(adrenotools SHARED
