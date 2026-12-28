@@ -12,7 +12,6 @@
  * Every virtual method maps to real GLES 3.0/3.1 calls via eglGetProcAddress
  * for extension functions not in the NDK android-28 headers.
  */
-#define GL_GLEXT_PROTOTYPES 1
 #include "gles_renderer.h"
 
 #include <GLES3/gl3.h>
