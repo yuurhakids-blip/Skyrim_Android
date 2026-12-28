@@ -1,16 +1,25 @@
 package com.bestrim.skyrim;
 
 import android.content.Context;
+import android.content.ContextThemeWrapper;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 /**
  * Panel: settings panel view.
- * Reference smali: com.tj.skyrim.h (extends View)
+ * Reference smali: La/h (extends FrameLayout)
+ *   fields: a:La/n (Cfg), b:La/g (callback), c:LinearLayout, d:ScrollView
+ *   static: e:[String] tabs {"Gyro","Controls","Layout","Look"}, f:int tab index
  */
-public final class h extends View {
+public final class h extends FrameLayout {
+    public static final String[] e = { "Gyro", "Controls", "Layout", "Look" };
+    public static int f = 0;
+
     public Paint A = new Paint();
     public Paint B = new Paint();
     public Paint C = new Paint();
@@ -38,8 +47,8 @@ public final class h extends View {
     public int b;
     public int c;
     public int d;
-    public int e;
-    public int f;
+    public int ee;
+    public int f2;
     public int g;
     public boolean h;
     public boolean i;
@@ -61,10 +70,34 @@ public final class h extends View {
     public boolean y;
     public boolean z;
 
-    public h(Context ctx) { super(ctx); }
+    public final n a_cfg;
+    public final g b_cb;
+    public final LinearLayout c_layout;
+    public ScrollView d_scroll;
+
+    public h(Context context) {
+        this(context, null, null);
+    }
+
+    public h(ContextThemeWrapper context, n cfg, g callback) {
+        super(context);
+        this.a_cfg = cfg;
+        this.b_cb = callback;
+        this.c_layout = new LinearLayout(context);
+        this.c_layout.setOrientation(LinearLayout.VERTICAL);
+        this.c_layout.setClickable(false);
+        this.d_scroll = new ScrollView(context);
+        this.d_scroll.setVerticalScrollBarEnabled(false);
+        this.d_scroll.setClipToPadding(false);
+        addView(this.d_scroll);
+        this.d_scroll.addView(this.c_layout);
+        setVisibility(View.INVISIBLE);
+        setClickable(false);
+    }
 
     /**
      * Open settings panel (called by SkyrimActivity.openSettings).
+     * Reference: builds full settings UI with gyro, look sensitivity, FPS, etc.
      */
     public void a() {
         setVisibility(VISIBLE);
