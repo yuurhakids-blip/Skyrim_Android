@@ -1,21 +1,30 @@
 package com.bestrim.skyrim;
 
+import java.io.File;
 import java.util.ArrayList;
 
 /**
  * Cfg: persistent UI/touch settings.
- * Reference smali: com.tj.skyrim.n (fields: c:F d:F E0:[Ljava/lang/String; F0:[I g:I h:I)
+ * Reference smali: La/n (many fields A through z plus directTouch)
  */
 public final class n {
-    public float c = 0.0f;
-    public float d = 0.0f;
-    public float g = 0.0f;
-    public int h = 0;
-    public String[] E0 = new String[0];
-    public int[] F0 = new int[0];
+    public boolean A, B, C, D, E, F, G;
+    public int H, L, M;
+    public boolean I, J, K;
+    public final ArrayList<a> N = new ArrayList<>();
+    public final File O;
+    public org.json.JSONObject P;
 
-    public String[] a() { return E0; }
-    public int[] b() { return F0; }
+    public float a, b, c, d, e, i, n, o, q, r, s, w;
+    public int f, g, l, m;
+    public boolean directTouch, f2, j, k, p, t, u, v, x, y, z;
+
+    public n() {
+        this.O = new File("");
+    }
+
+    public String[] a() { return new String[0]; }
+    public int[] b() { return new int[0]; }
     public void c() {
         /* persist config to storage */
     }
