@@ -32,6 +32,10 @@ static void (*gsl_memory_free_pure_sym)(void *) = NULL;
 /* KGSL device fd */
 static int kgsl_fd = -1;
 
+/* Forward declarations for functions defined later in this file */
+void *hook_android_load_sphal_library(void);
+void *linkernsbypass_namespace_dlopen(void *ns);
+
 /* ---------------------------------------------------------------- */
 /* init_hook_param - initialize hook parameters                     */
 /* ---------------------------------------------------------------- */
