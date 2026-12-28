@@ -45,6 +45,7 @@ uint32_t rt_import(const char *dll, const char *name);
 uint32_t rt_import_opt(const char *dll, const char *name);
 void rt_register_data(const char *dll, const char *name, uint32_t addr);
 void rt_register_shims(const ShimDef *defs);
+void rt_code_written(uint32_t addr, uint32_t size);
 
 /* Call a guest function from the host with stdcall/cdecl args already chosen. */
 uint32_t rt_invoke(CPU *c, uint32_t fn, int nargs, const uint32_t *args);
