@@ -24,56 +24,42 @@ namespace gfx {
 
 /* ----------------------------------------------------------------
  * GLES extension function pointers (loaded via eglGetProcAddress)
- * These are GLES 3.1 / EXT functions not in NDK android-28 headers.
- * Define function pointer types manually since NDK headers may not
- * declare PFNGL* types.
+ * These are GLES 3.1 / EXT functions not declared in NDK android-28
+ * headers. Use void function pointers and cast at each call site to
+ * avoid typedef conflicts with NDK headers that may declare some
+ * PFNGL* types already.
  * ---------------------------------------------------------------- */
 
-typedef void (APIENTRY *PFNGLVERTEXATTRIBFORMATPROC)(GLuint, GLint, GLenum, GLboolean, GLuint);
-typedef void (APIENTRY *PFNGLVERTEXATTRIBBINDINGPROC)(GLuint, GLuint);
-typedef void (APIENTRY *PFNGLBINDVERTEXBUFFERPROC)(GLuint, GLuint, GLintptr, GLsizei);
-typedef void (APIENTRY *PFNGLVERTEXBINDINGDIVISORPROC)(GLuint, GLuint);
-typedef void (APIENTRY *PFNGLUSEPROGRAMSTAGESPROC)(GLuint, GLbitfield, GLuint);
-typedef void (APIENTRY *PFNGLGENPROGRAMPIPELINESPROC)(GLsizei, GLuint*);
-typedef void (APIENTRY *PFNGLBINDPROGRAMPIPELINEPROC)(GLuint);
-typedef void (APIENTRY *PFNGLDELETEPROGRAMPIPELINESPROC)(GLsizei, const GLuint*);
-typedef void (APIENTRY *PFNGLPROGRAMUNIFORM4FVPROC)(GLuint, GLint, GLsizei, const GLfloat*);
-typedef GLsync (APIENTRY *PFNGLCLIENTWAITSYNCPROC)(GLsync, GLbitfield, GLuint64);
-typedef void (APIENTRY *PFNGLWAITSYNCPROC)(GLsync, GLbitfield, GLuint64);
-typedef void (APIENTRY *PFNGLDELETESYNCPROC)(GLsync);
-typedef void (APIENTRY *PFNGLMEMORYBARRIERPROC)(GLbitfield);
-typedef void (APIENTRY *PFNGLCOMPUTEDISPATCHPROC)(GLuint, GLuint, GLuint);
-
-static PFNGLVERTEXATTRIBFORMATPROC  p_glVertexAttribFormat  = nullptr;
-static PFNGLVERTEXATTRIBBINDINGPROC p_glVertexAttribBinding = nullptr;
-static PFNGLBINDVERTEXBUFFERPROC    p_glBindVertexBuffer     = nullptr;
-static PFNGLVERTEXBINDINGDIVISORPROC p_glVertexBindingDivisor = nullptr;
-static PFNGLUSEPROGRAMSTAGESPROC    p_glUseProgramStages     = nullptr;
-static PFNGLGENPROGRAMPIPELINESPROC p_glGenProgramPipelines  = nullptr;
-static PFNGLBINDPROGRAMPIPELINEPROC p_glBindProgramPipeline  = nullptr;
-static PFNGLDELETEPROGRAMPIPELINESPROC p_glDeleteProgramPipelines = nullptr;
-static PFNGLPROGRAMUNIFORM4FVPROC   p_glProgramUniform4fv    = nullptr;
-static PFNGLCLIENTWAITSYNCPROC      p_glClientWaitSync       = nullptr;
-static PFNGLWAITSYNCPROC            p_glWaitSync             = nullptr;
-static PFNGLDELETESYNCPROC          p_glDeleteSync           = nullptr;
-static PFNGLMEMORYBARRIERPROC       p_glMemoryBarrier        = nullptr;
-static PFNGLCOMPUTEDISPATCHPROC     p_glDispatchCompute      = nullptr;
+static void (*p_glVertexAttribFormat)(GLuint, GLint, GLenum, GLboolean, GLuint) = nullptr;
+static void (*p_glVertexAttribBinding)(GLuint, GLuint) = nullptr;
+static void (*p_glBindVertexBuffer)(GLuint, GLuint, GLintptr, GLsizei) = nullptr;
+static void (*p_glVertexBindingDivisor)(GLuint, GLuint) = nullptr;
+static void (*p_glUseProgramStages)(GLuint, GLbitfield, GLuint) = nullptr;
+static void (*p_glGenProgramPipelines)(GLsizei, GLuint*) = nullptr;
+static void (*p_glBindProgramPipeline)(GLuint) = nullptr;
+static void (*p_glDeleteProgramPipelines)(GLsizei, const GLuint*) = nullptr;
+static void (*p_glProgramUniform4fv)(GLuint, GLint, GLsizei, const GLfloat*) = nullptr;
+static void (*p_glClientWaitSync)(GLsync, GLbitfield, GLuint64) = nullptr;
+static void (*p_glWaitSync)(GLsync, GLbitfield, GLuint64) = nullptr;
+static void (*p_glDeleteSync)(GLsync) = nullptr;
+static void (*p_glMemoryBarrier)(GLbitfield) = nullptr;
+static void (*p_glDispatchCompute)(GLuint, GLuint, GLuint) = nullptr;
 
 static void load_extension_functions() {
-    p_glVertexAttribFormat   = (PFNGLVERTEXATTRIBFORMATPROC)  eglGetProcAddress("glVertexAttribFormat");
-    p_glVertexAttribBinding  = (PFNGLVERTEXATTRIBBINDINGPROC) eglGetProcAddress("glVertexAttribBinding");
-    p_glBindVertexBuffer     = (PFNGLBINDVERTEXBUFFERPROC)    eglGetProcAddress("glBindVertexBuffer");
-    p_glVertexBindingDivisor = (PFNGLVERTEXBINDINGDIVISORPROC) eglGetProcAddress("glVertexBindingDivisor");
-    p_glUseProgramStages     = (PFNGLUSEPROGRAMSTAGESPROC)    eglGetProcAddress("glUseProgramStages");
-    p_glGenProgramPipelines  = (PFNGLGENPROGRAMPIPELINESPROC) eglGetProcAddress("glGenProgramPipelines");
-    p_glBindProgramPipeline  = (PFNGLBINDPROGRAMPIPELINEPROC) eglGetProcAddress("glBindProgramPipeline");
-    p_glDeleteProgramPipelines = (PFNGLDELETEPROGRAMPIPELINESPROC) eglGetProcAddress("glDeleteProgramPipelines");
-    p_glProgramUniform4fv    = (PFNGLPROGRAMUNIFORM4FVPROC)   eglGetProcAddress("glProgramUniform4fv");
-    p_glClientWaitSync       = (PFNGLCLIENTWAITSYNCPROC)      eglGetProcAddress("glClientWaitSync");
-    p_glWaitSync             = (PFNGLWAITSYNCPROC)            eglGetProcAddress("glWaitSync");
-    p_glDeleteSync           = (PFNGLDELETESYNCPROC)          eglGetProcAddress("glDeleteSync");
-    p_glMemoryBarrier        = (PFNGLMEMORYBARRIERPROC)       eglGetProcAddress("glMemoryBarrier");
-    p_glDispatchCompute      = (PFNGLCOMPUTEDISPATCHPROC)     eglGetProcAddress("glDispatchCompute");
+    p_glVertexAttribFormat   = (void (*)(GLuint, GLint, GLenum, GLboolean, GLuint))eglGetProcAddress("glVertexAttribFormat");
+    p_glVertexAttribBinding  = (void (*)(GLuint, GLuint))eglGetProcAddress("glVertexAttribBinding");
+    p_glBindVertexBuffer     = (void (*)(GLuint, GLuint, GLintptr, GLsizei))eglGetProcAddress("glBindVertexBuffer");
+    p_glVertexBindingDivisor = (void (*)(GLuint, GLuint))eglGetProcAddress("glVertexBindingDivisor");
+    p_glUseProgramStages     = (void (*)(GLuint, GLbitfield, GLuint))eglGetProcAddress("glUseProgramStages");
+    p_glGenProgramPipelines  = (void (*)(GLsizei, GLuint*))eglGetProcAddress("glGenProgramPipelines");
+    p_glBindProgramPipeline  = (void (*)(GLuint))eglGetProcAddress("glBindProgramPipeline");
+    p_glDeleteProgramPipelines = (void (*)(GLsizei, const GLuint*))eglGetProcAddress("glDeleteProgramPipelines");
+    p_glProgramUniform4fv    = (void (*)(GLuint, GLint, GLsizei, const GLfloat*))eglGetProcAddress("glProgramUniform4fv");
+    p_glClientWaitSync       = (void (*)(GLsync, GLbitfield, GLuint64))eglGetProcAddress("glClientWaitSync");
+    p_glWaitSync             = (void (*)(GLsync, GLbitfield, GLuint64))eglGetProcAddress("glWaitSync");
+    p_glDeleteSync           = (void (*)(GLsync))eglGetProcAddress("glDeleteSync");
+    p_glMemoryBarrier        = (void (*)(GLbitfield))eglGetProcAddress("glMemoryBarrier");
+    p_glDispatchCompute      = (void (*)(GLuint, GLuint, GLuint))eglGetProcAddress("glDispatchCompute");
 }
 
 class GLES3Renderer : public Renderer {
@@ -119,9 +105,9 @@ public:
         (void)width; (void)height; (void)depth; (void)box; (void)data;
         (void)rowPitch; (void)slicePitch;
     }
-    void bindContext(void* context) override {
-        if (context) {
-            eglMakeCurrent(display, surface, surface, static_cast<EGLContext>(context));
+    void bindContext(void* ctx) override {
+        if (ctx) {
+            eglMakeCurrent(display, surface, surface, static_cast<EGLContext>(ctx));
         }
     }
     void occlusionOp(unsigned query, int op) override {
@@ -137,8 +123,8 @@ public:
                         job->box.right - job->box.left, job->box.bottom - job->box.top,
                         GL_RGBA, GL_UNSIGNED_BYTE, job->data);
     }
-    void forgetContext(void* context) override {
-        (void)context;
+    void forgetContext(void* ctx) override {
+        (void)ctx;
         if (display != EGL_NO_DISPLAY) {
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         }
