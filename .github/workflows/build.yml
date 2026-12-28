@@ -58,6 +58,12 @@ jobs:
         run: |
           echo "ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
 
+      - name: Setup Java 17 for Gradle 8.1.1
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
       - name: Generate DXVK HUD shader SPIR-V headers
         working-directory: ${{ github.workspace }}/android/app/jni/dxvk
         run: |
