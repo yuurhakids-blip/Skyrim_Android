@@ -70,29 +70,30 @@ jobs:
             fi
           done
 
-      - name: Download gen/ (recompiled game code) from Google Drive
+      - name: Download Skyrim PC game files from Google Drive
         run: |
-          GEN_URL="https://drive.google.com/uc?export=download&id=1S6ANe0AGkNIc9xhRRUwAjE8591Kdjl1E"
-          mkdir -p gen
-          cd gen
+          GAME_URL="https://drive.google.com/uc?export=download&id=1S6ANe0AGkNIc9xhRRUwAjE8591Kdjl1E"
+          mkdir -p skyrim_game
+          cd skyrim_game
           # Try direct download first
-          if ! curl -fsSL --retry 3 --retry-delay 2 -o gen.zip "$GEN_URL"; then
+          if ! curl -fsSL --retry 3 --retry-delay 2 -o game.zip "$GAME_URL"; then
             # Google Drive may return a virus-scan warning page; extract confirm token
-            CONFIRM=$(curl -sIL "$GEN_URL" | grep -i 'confirm=' | head -1 | sed 's/.*confirm=\([^&;]*\).*/\1/')
-            curl -fsSL --retry 3 --retry-delay 2 -o gen.zip "${GEN_URL}&confirm=${CONFIRM}"
+            CONFIRM=$(curl -sIL "$GAME_URL" | grep -i 'confirm=' | head -1 | sed 's/.*confirm=\([^&;]*\).*/\1/')
+            curl -fsSL --retry 3 --retry-delay 2 -o game.zip "${GAME_URL}&confirm=${CONFIRM}"
           fi
-          # Handle if it's a zip, otherwise treat as tarball
-          if file gen.zip | grep -qi "Zip"; then
-            unzip -o gen.zip
-          elif file gen.zip | grep -qi "gzip"; then
-            tar xzf gen.zip
-          else
-            # Maybe it's already the raw gen contents directory structure
-            mv gen.zip gen_contents.tar 2>/dev/null || true
-            tar xf gen_contents.tar 2>/dev/null || true
-          fi
-          rm -f gen.zip gen_contents.tar
+          unzip -o game.zip
+          rm -f game.zip
+          ls -la
           cd ..
+
+      - name: Generate gen/ (recompiled game code) from PC files
+        run: |
+          chmod +x tools/regen_gen.sh
+          ./tools/regen_gen.sh "${{ github.workspace }}/skyrim_game"
+          echo "gen/ contents:"
+          find gen -name "*.c" | sort | head -40
+          echo "..."
+          find gen -name "*.c" | wc -l
 
       - name: Build APK with Gradle
         run: |
