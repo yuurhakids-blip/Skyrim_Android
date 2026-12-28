@@ -17,6 +17,13 @@
 #include <GLES3/gl3.h>
 #include <EGL/egl.h>
 
+#ifndef EGL_NO_CONFIG_KHR
+#define EGL_NO_CONFIG_KHR 0x303F
+#endif
+#ifndef GL_SAMPLES_PASSED
+#define GL_SAMPLES_PASSED 0x8988
+#endif
+
 #include <cstdlib>
 #include <cstring>
 
