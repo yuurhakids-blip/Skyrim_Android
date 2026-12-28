@@ -87,7 +87,15 @@ jobs:
           ls -la
           cd ..
 
+      - name: Restore gen/ cache
+        id: cache-gen
+        uses: actions/cache/restore@v4
+        with:
+          path: gen/
+          key: gen-v1-${{ runner.os }}
+
       - name: Generate gen/ (recompiled game code) from PC files
+        if: steps.cache-gen.outputs.cache-hit != 'true'
         run: |
           chmod +x tools/regen_gen.sh
           ./tools/regen_gen.sh "${{ github.workspace }}/skyrim_game"
@@ -95,6 +103,13 @@ jobs:
           find gen -name "*.c" | sort | head -40
           echo "..."
           find gen -name "*.c" | wc -l
+
+      - name: Save gen/ cache
+        if: steps.cache-gen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: gen/
+          key: gen-v1-${{ runner.os }}
 
       - name: Build APK with Gradle
         run: |
