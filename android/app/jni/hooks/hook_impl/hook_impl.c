@@ -35,6 +35,8 @@ static int kgsl_fd = -1;
 /* Forward declarations for functions defined later in this file */
 void *hook_android_load_sphal_library(void);
 void *linkernsbypass_namespace_dlopen(void *ns);
+void *android_dlopen_ext(void *needs_namespace);
+void *adrenotools_open_libvulkan(void);
 
 /* ---------------------------------------------------------------- */
 /* init_hook_param - initialize hook parameters                     */
@@ -203,9 +205,3 @@ int elf_soname_patch(const char *path, const char *new_soname) {
     /* Patch the DT_SONAME entry in an ELF file */
     return 0;
 }
-
-/* External: real android_dlopen_ext from libandroid.so */
-extern void *android_dlopen_ext(void *needs_namespace);
-
-/* External: adrenotools_open_libvulkan from libadrenotools.so */
-extern void *adrenotools_open_libvulkan(void);
