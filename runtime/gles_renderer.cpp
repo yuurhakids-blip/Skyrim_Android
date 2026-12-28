@@ -81,7 +81,7 @@ public:
         display = dpy;
         surface = surf;
         const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
-        context = eglCreateContext(display, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attribs);
+        context = eglCreateContext(display, nullptr, EGL_NO_CONTEXT, attribs);
         if (context == EGL_NO_CONTEXT) return false;
         eglMakeCurrent(display, surface, surface, context);
         load_extension_functions();

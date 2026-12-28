@@ -19,6 +19,15 @@ public final class n {
     public int f, g, l, m;
     public boolean directTouch, f2, j, k, p, t, u, v, x, y, z;
 
+    // Graphics settings
+    public boolean disableShadows, disableTreeAnimations, disableGrass, disableWeatherEffects;
+    public String particles;
+    public boolean asyncRendering, disableEndOfFrameImageSpace;
+    public String frameRateCap, fpsCounter, graphicsAPI, modifiedUIResolution, frameGeneration;
+    public boolean checkerboardRendering, potatoTextures, flatShading;
+    public String meshSimplification;
+    public boolean skipTinyObjects, shorterTerrainTreeDistance, shorterLightShineDistance, bilinearTextureFiltering;
+
     public n() {
         this.O = new File("");
     }

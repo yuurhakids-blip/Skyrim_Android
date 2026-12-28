@@ -2,17 +2,15 @@ package com.bestrim.skyrim;
 
 import android.content.Context;
 import android.content.ContextThemeWrapper;
-import android.content.res.AssetManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
@@ -44,17 +42,6 @@ import com.bestrim.skyrim.a.g;
  *   Bundle TTFs in assets/fonts/; fall back to system sans-serif if absent.
  */
 public final class h extends FrameLayout {
-    /* ---- Nordic color tokens ---- */
-    public static final int COLOR_BG     = 0xFF101216;
-    public static final int COLOR_TEXT   = 0xFFE6E1D3;
-    public static final int COLOR_MUTED  = 0xFFA8A293;
-    public static final int COLOR_VALUE  = 0xFFD9C489;
-    public static final int COLOR_GOLD   = 0xFFC9A961;
-    public static final int COLOR_FROST  = 0xFF6F8FA3;
-    public static final int COLOR_FRAME  = 0xFF6F6A5C;
-    public static final int COLOR_DIVIDER= 0xFF2B2E33;
-    public static final int COLOR_READY  = 0xFFA9CF8E;
-
     public static final String[] e = { "Gyro", "Controls", "Layout", "Look" };
     public static int f = 0;
 
@@ -110,11 +97,11 @@ public final class h extends FrameLayout {
 
     public final n a_cfg;
     public final com.bestrim.skyrim.a.g b_cb;
-    public final ScrollView d_scroll;
-    public final LinearLayout c_layout;      // root scroll content
-    public final LinearLayout content_files; // Files tab content
-    public final LinearLayout content_graphics; // Graphics tab content
-    public final LinearLayout content_input;  // Input/Output tab content
+    public final LinearLayout c_layout;
+    public ScrollView d_scroll;
+    public final LinearLayout content_files;
+    public final LinearLayout content_graphics;
+    public final LinearLayout content_input;
     public int activeTab = 0; // 0=Files, 1=Graphics, 2=Input/Output
 
     public h(Context context) {
@@ -125,8 +112,7 @@ public final class h extends FrameLayout {
         super(context);
         this.a_cfg = cfg;
         this.b_cb = callback;
-
-        setBackgroundColor(COLOR_BG);
+        setBackgroundColor(Color.parseColor("#101216"));
         setWillNotDraw(false);
         setClickable(true);
 
@@ -145,6 +131,15 @@ public final class h extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        content_files = new LinearLayout(context);
+        content_files.setOrientation(LinearLayout.VERTICAL);
+
+        content_graphics = new LinearLayout(context);
+        content_graphics.setOrientation(LinearLayout.VERTICAL);
+
+        content_input = new LinearLayout(context);
+        content_input.setOrientation(LinearLayout.VERTICAL);
+
         buildSettingsUI();
         setVisibility(View.INVISIBLE);
     }
@@ -156,32 +151,18 @@ public final class h extends FrameLayout {
     }
 
     private static Typeface fontCinzel(Context ctx) {
-        AssetManager am = contextAssets(ctx);
-        if (am != null) {
-            try {
-                return Typeface.createFromAsset(am, "fonts/Cinzel-Bold.ttf");
-            } catch (Exception ignored) {}
-        }
+        try {
+            return Typeface.createFromAsset(ctx.getAssets(), "fonts/Cinzel-Bold.ttf");
+        } catch (Exception ignored) {}
         return Typeface.create("sans-serif", Typeface.BOLD);
     }
 
     private static Typeface fontJost(Context ctx, boolean bold) {
-        AssetManager am = contextAssets(ctx);
-        if (am != null) {
-            try {
-                return Typeface.createFromAsset(am,
-                    bold ? "fonts/Jost-Bold.ttf" : "fonts/Jost-Regular.ttf");
-            } catch (Exception ignored) {}
-        }
-        return Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL);
-    }
-
-    private static AssetManager contextAssets(Context ctx) {
         try {
-            return ctx.getAssets();
-        } catch (Exception ignored) {
-            return null;
-        }
+            return Typeface.createFromAsset(ctx.getAssets(),
+                    bold ? "fonts/Jost-Bold.ttf" : "fonts/Jost-Regular.ttf");
+        } catch (Exception ignored) {}
+        return Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL);
     }
 
     /* ---- Public API ---- */
@@ -202,7 +183,7 @@ public final class h extends FrameLayout {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
-        canvas.drawColor(COLOR_BG);
+        canvas.drawColor(Color.parseColor("#101216"));
     }
 
     @Override
@@ -218,10 +199,10 @@ public final class h extends FrameLayout {
         c_layout.removeAllViews();
         Context ctx = getContext();
         float d = dp(ctx, 1f);
-        float pad = dp(ctx, 10f);   // screen padding 10
-        float innerPad = dp(ctx, 14f); // inner padding 14
-        float frameW = dp(ctx, 3f);  // 3px double frame
-        float rowH = dp(ctx, 44f);   // min row height
+        float pad = dp(ctx, 10f);
+        float innerPad = dp(ctx, 14f);
+        float frameW = dp(ctx, 3f);
+        float rowH = dp(ctx, 44f);
 
         /* ----- Header ----- */
         LinearLayout header = new LinearLayout(ctx);
@@ -267,6 +248,7 @@ public final class h extends FrameLayout {
         Button langBtn = new Button(ctx);
         langBtn.setText("EN");
         styleButton(langBtn, ctx, false);
+        langBtn.setTextColor(COLOR_FROST);
         langBtn.setPadding((int)(16*d), 0, (int)(16*d), 0);
         header.addView(langBtn, new LayoutParams(
                 (int)(44*d), (int)(44*d)));
@@ -354,35 +336,26 @@ public final class h extends FrameLayout {
     private void buildGraphicsTab(Context ctx, LinearLayout parent) {
         float d = dp(ctx, 1f);
         parent.addView(rowButton(ctx, "Base game settings", "\u25B6", null, null));
-        parent.addView(rowToggle(ctx, "Disable shadows", a_cfg.G));
-        parent.addView(rowToggle(ctx, "Disable tree animations", false));
-        parent.addView(rowToggle(ctx, "Disable grass", false));
-        parent.addView(rowToggle(ctx, "Disable weather effects", false));
-        parent.addView(rowSelector(ctx, "Particles", new String[]{"Low"}, "Low"));
-        parent.addView(rowToggle(ctx, "Asynchronous rendering", true));
-        parent.addView(rowToggle(ctx, "Disable end-of-frame image space (post-processing)", false));
-        parent.addView(rowSelector(ctx, "Frame rate cap", new String[]{"30 fps"}, "30 fps"));
-        parent.addView(rowSelector(ctx, "FPS counter", new String[]{"Off"}, "Off"));
-        parent.addView(rowSelector(ctx, "Graphics API", new String[]{"OpenGL"}, "OpenGL"));
-        parent.addView(rowSelector(ctx, "Modified UI resolution", new String[]{"Disabled"}, "Disabled"));
-        parent.addView(rowSelector(ctx, "Frame generation", new String[]{"Off"}, "Off"));
-        parent.addView(rowToggle(ctx, "Checkerboard rendering", false));
-
-        TextView hdr = new TextView(ctx);
-        hdr.setText("Experimental speed-ups");
-        textStyle(hdr, ctx, 13f, COLOR_GOLD, true, false);
-        hdr.setPadding((int)(16*d), (int)(14*d), 0, (int)(2*d));
-        parent.addView(hdr, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        parent.addView(rowToggle(ctx, "Potato textures", false));
-        parent.addView(rowToggle(ctx, "Flat shading", false));
-        parent.addView(rowSelector(ctx, "Mesh simplification", new String[]{"Off"}, "Off"));
-        parent.addView(rowToggle(ctx, "Skip tiny objects", false));
-        parent.addView(rowToggle(ctx, "Shorter terrain and tree distance", false));
-        parent.addView(rowToggle(ctx, "Shorter light and shine distance", false));
-        parent.addView(rowToggle(ctx, "Bilinear texture filtering", false));
+        parent.addView(rowToggle(ctx, "Disable shadows", a_cfg.disableShadows));
+        parent.addView(rowToggle(ctx, "Disable tree animations", a_cfg.disableTreeAnimations));
+        parent.addView(rowToggle(ctx, "Disable grass", a_cfg.disableGrass));
+        parent.addView(rowToggle(ctx, "Disable weather effects", a_cfg.disableWeatherEffects));
+        parent.addView(rowSelector(ctx, "Particles", new String[]{"Low"}, a_cfg.particles));
+        parent.addView(rowToggle(ctx, "Asynchronous rendering", a_cfg.asyncRendering));
+        parent.addView(rowToggle(ctx, "Disable end-of-frame image space (post-processing)", a_cfg.disableEndOfFrameImageSpace));
+        parent.addView(rowSelector(ctx, "Frame rate cap", new String[]{"30 fps"}, a_cfg.frameRateCap));
+        parent.addView(rowSelector(ctx, "FPS counter", new String[]{"Off"}, a_cfg.fpsCounter));
+        parent.addView(rowSelector(ctx, "Graphics API", new String[]{"OpenGL"}, a_cfg.graphicsAPI));
+        parent.addView(rowSelector(ctx, "Modified UI resolution", new String[]{"Disabled"}, a_cfg.modifiedUIResolution));
+        parent.addView(rowSelector(ctx, "Frame generation", new String[]{"Off"}, a_cfg.frameGeneration));
+        parent.addView(rowToggle(ctx, "Checkerboard rendering", a_cfg.checkerboardRendering));
+        parent.addView(rowToggle(ctx, "Potato textures", a_cfg.potatoTextures));
+        parent.addView(rowToggle(ctx, "Flat shading", a_cfg.flatShading));
+        parent.addView(rowSelector(ctx, "Mesh simplification", new String[]{"Off"}, a_cfg.meshSimplification));
+        parent.addView(rowToggle(ctx, "Skip tiny objects", a_cfg.skipTinyObjects));
+        parent.addView(rowToggle(ctx, "Shorter terrain and tree distance", a_cfg.shorterTerrainTreeDistance));
+        parent.addView(rowToggle(ctx, "Shorter light and shine distance", a_cfg.shorterLightShineDistance));
+        parent.addView(rowToggle(ctx, "Bilinear texture filtering", a_cfg.bilinearTextureFiltering));
     }
 
     /* ----- Tab: Input/Output ----- */
