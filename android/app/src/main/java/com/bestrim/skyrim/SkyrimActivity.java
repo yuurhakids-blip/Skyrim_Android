@@ -212,10 +212,10 @@ public class SkyrimActivity extends SDLActivity implements SensorEventListener {
             }
             overlay.d();
             overlay.O.removeCallbacks(overlay.l0);
-            c.MotionData md = overlay.g0;
+            m md = overlay.g0;
             md.a = 0L;
             md.d = md.e = 0;
-            overlay.h.clear();
+            overlay.e.clear();
             if (overlay.d0) {
                 overlay.O.post(overlay.q0);
             }

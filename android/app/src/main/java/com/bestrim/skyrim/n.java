@@ -1,5 +1,7 @@
 package com.bestrim.skyrim;
 
+import java.util.ArrayList;
+
 /**
  * Cfg: persistent UI/touch settings.
  * Reference smali: com.tj.skyrim.n (fields: c:F d:F E0:[Ljava/lang/String; F0:[I g:I h:I)
@@ -14,5 +16,7 @@ public final class n {
 
     public String[] a() { return E0; }
     public int[] b() { return F0; }
-    public void c() {}
+    public void c() {
+        /* persist config to storage */
+    }
 }

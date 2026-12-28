@@ -1,6 +1,8 @@
 package com.bestrim.skyrim;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.view.View;
 
 /**
@@ -8,6 +10,70 @@ import android.view.View;
  * Reference smali: com.tj.skyrim.h (extends View)
  */
 public final class h extends View {
+    public Paint A = new Paint();
+    public Paint B = new Paint();
+    public Paint C = new Paint();
+    public Paint D = new Paint();
+    public Paint E = new Paint();
+    public android.graphics.RectF F = new android.graphics.RectF();
+    public android.graphics.RectF G = new android.graphics.RectF();
+    public android.graphics.Rect H = new android.graphics.Rect();
+    public int I;
+    public int J;
+    public int K;
+    public int L;
+    public int M;
+    public int N;
+    public int O;
+    public int P;
+    public int Q;
+    public int R;
+    public int S;
+    public int T;
+    public int U;
+    public int V;
+    public int W;
+    public int a;
+    public int b;
+    public int c;
+    public int d;
+    public int e;
+    public int f;
+    public int g;
+    public boolean h;
+    public boolean i;
+    public boolean j;
+    public boolean k;
+    public boolean l;
+    public boolean m;
+    public boolean n;
+    public boolean o;
+    public boolean p;
+    public boolean q;
+    public boolean r;
+    public boolean s;
+    public boolean t;
+    public boolean u;
+    public boolean v;
+    public boolean w;
+    public boolean x;
+    public boolean y;
+    public boolean z;
+
     public h(Context ctx) { super(ctx); }
-    public void a() {}
+
+    /**
+     * Open settings panel (called by SkyrimActivity.openSettings).
+     */
+    public void a() {
+        setVisibility(VISIBLE);
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        // Draw settings panel background
+        canvas.drawColor(0xCC000000);
+    }
 }
