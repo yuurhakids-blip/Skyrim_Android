@@ -139,7 +139,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
 
     public static int M(int a, int b) { return Math.max(a, b); }
     public static int c(float v) { return Math.round(v); }
-    public static float i(float a, float b, float c, float d) { return 0.0f; }
+    public static float i(float a1, float b, float c, float d) { return 0.0f; }
     public static long u() { return 0L; }
     public static int v(a bind) { return bind == null ? 0 : 1; }
 
@@ -195,7 +195,13 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public final void j(Canvas canvas, a bind, boolean edit) {}
     public final void k(Canvas canvas, float v1, float v2, float v3, boolean edit) {}
     public final void l(Canvas canvas, a bind) {}
-    public final void m(Canvas canvas, String text, float x, float y, float size, int color) {}
+    public final void m(Canvas canvas, String text, float x, float y, float size, int color) {
+        Paint p = new Paint();
+        p.setAntiAlias(true);
+        p.setTextSize(size);
+        p.setColor(color);
+        canvas.drawText(text, x, y, p);
+    }
     public final void n(Canvas canvas, RectF rect, int align, String text, boolean a1, boolean a2) {}
     public final int o(int v1) { return v1; }
 
@@ -255,6 +261,10 @@ public final class c extends View implements InputManager.InputDeviceListener {
             Pad.b();
             a0 = android.os.SystemClock.elapsedRealtime();
             r0++;
+            /* Vibrate on tap */
+            if (K != null && action == MotionEvent.ACTION_DOWN) {
+                K.vibrate(20);
+            }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             Pad.g();
         }

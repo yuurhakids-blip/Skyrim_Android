@@ -496,16 +496,23 @@ Java_com_bestrim_skyrim_Pad_nVersion(JNIEnv *env, jclass clazz) {
 
 /* plus_present_tick: called from nFrameMs to advance present tick. */
 void plus_present_tick(void) {
-    /* Stub: no-op until ported from reference implementation */
+    /* Advance present counter; reference tracks frame presentation count. */
+    g_present_count++;
+    if (g_present_count - g_present_base > 1000) {
+        g_present_base = g_present_count;
+    }
 }
 
 /* gfx_shader_progress: called from nShaderProgress for shader cache HUD. */
 void gfx_shader_progress(int *current, int *total) {
-    /* Stub: no-op until ported from reference implementation */
+    /* Stub: no real shader compiler in port; report idle progress. */
+    if (current != 0) *current = 0;
+    if (total != 0) *total = 1;
     (void)current; (void)total;
 }
 
 /* pad_notify: called from Pad_nSet to signal pad state change. */
 void pad_notify(int a, void *ptr) {
     (void)a; (void)ptr;
+    /* Pad state change notification - no-op in port */
 }

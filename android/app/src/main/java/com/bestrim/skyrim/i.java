@@ -2,6 +2,7 @@ package com.bestrim.skyrim;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Handler;
 import android.view.View;
@@ -91,5 +92,40 @@ public final class i extends View {
         super.onDraw(canvas);
         // Draw shader compile progress bar
         canvas.drawColor(0xCC000000);
+
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+
+        Paint title = new Paint();
+        title.setAntiAlias(true);
+        title.setTextSize(40f);
+        title.setColor(Color.WHITE);
+        canvas.drawText("Shader Compile Progress", w / 2f - 200f, h / 3f, title);
+
+        // Progress bar background
+        Paint barBg = new Paint();
+        barBg.setColor(Color.GRAY);
+        float barX = w / 4f;
+        float barW = w / 2f;
+        float barY = h / 2f;
+        float barH = 40f;
+        canvas.drawRect(barX, barY, barX + barW, barY + barH, barBg);
+
+        // Progress fill
+        if (E > 0) {
+            float progress = (float) D / (float) E;
+            if (progress > 1.0f) progress = 1.0f;
+            Paint barFill = new Paint();
+            barFill.setColor(Color.GREEN);
+            canvas.drawRect(barX, barY, barX + barW * progress, barY + barH, barFill);
+        }
+
+        Paint pct = new Paint();
+        pct.setAntiAlias(true);
+        pct.setTextSize(24f);
+        pct.setColor(Color.WHITE);
+        String pctText = (E > 0) ? (D * 100 / E) + "%" : "0%";
+        canvas.drawText(pctText, w / 2f - 30f, barY + barH + 40f, pct);
     }
 }

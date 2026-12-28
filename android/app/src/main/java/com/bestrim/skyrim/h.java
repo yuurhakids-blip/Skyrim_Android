@@ -2,6 +2,7 @@ package com.bestrim.skyrim;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.View;
 
@@ -75,5 +76,21 @@ public final class h extends View {
         super.onDraw(canvas);
         // Draw settings panel background
         canvas.drawColor(0xCC000000);
+
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+
+        Paint title = new Paint();
+        title.setAntiAlias(true);
+        title.setTextSize(40f);
+        title.setColor(Color.WHITE);
+        canvas.drawText("Settings", w / 2f - 100f, h / 3f, title);
+
+        Paint sub = new Paint();
+        sub.setAntiAlias(true);
+        sub.setTextSize(24f);
+        sub.setColor(Color.LTGRAY);
+        canvas.drawText("Menu Files / Graphics / Input / Output", w / 2f - 180f, h / 2f, sub);
     }
 }
