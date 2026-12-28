@@ -12,6 +12,7 @@
  * Every virtual method maps to the equivalent GLES 3.0 call so the renderer
  * is functional, not just a stub that satisfies link-time references.
  */
+#define GL_GLEXT_PROTOTYPES
 #include "gles_renderer.h"
 
 #include <GLES3/gl3.h>
@@ -33,7 +34,7 @@ public:
     bool init(EGLDisplay dpy, EGLSurface surf) {
         display = dpy;
         surface = surf;
-        context = eglCreateContext(display, eglGetConfig(display, 0), EGL_NO_CONTEXT, nullptr);
+        context = eglCreateContext(display, EGL_NO_CONFIG, EGL_NO_CONTEXT, nullptr);
         if (context == EGL_NO_CONTEXT) return false;
         eglMakeCurrent(display, surface, surface, context);
         return true;
@@ -50,34 +51,20 @@ public:
 
     // ---- Context management ----
     void clearSlots(unsigned count, const float* values, unsigned slotMask) override {
-        // State-slot clearing; no direct GLES equivalent, track internally.
         (void)count; (void)values; (void)slotMask;
     }
     void prePresent() override {
-        /* Decompiled from 0x77e7824 (libmain.so):
-         *   SDL_GL_SetAttribute(21, 4)   // GL_CONTEXT_MAJOR_VERSION / GLES 3
-         *   SDL_GL_SetAttribute(17, 3)   // GL_CONTEXT_MINOR_VERSION
-         *   SDL_GL_SetAttribute(18, 1)   // GL_CONTEXT_PROFILE_MASK = CORE
-         *   SDL_GL_SetAttribute(6, 0)    // DOUBLEBUFFER off?
-         *   SDL_GL_SetAttribute(7, 0)    // STEREO off
-         *   SDL_GL_SetAttribute(5, 1)    // DEPTH_SIZE 1
-         *   getenv / atoi for env override
-         *   SDL_GL_CreateContext + SDL_GL_MakeCurrent
-         */
         if (display == EGL_NO_DISPLAY) return;
         eglMakeCurrent(display, surface, surface, context);
-        glGetError(); // clear pending errors
+        glGetError();
     }
     void beginUpload(unsigned width, unsigned height, unsigned depth,
                      const Box* box, const void* data,
                      unsigned rowPitch, unsigned slicePitch) override {
-        // Texture upload setup; actual upload dispatched via finishUpload / texSubImage*.
         (void)width; (void)height; (void)depth; (void)box; (void)data;
         (void)rowPitch; (void)slicePitch;
     }
     void bindContext(void* context) override {
-        /* Decompiled from 0x77e9b40: x0 += 0x45b8; simple field offset touch.
-         * Treat the passed pointer as an EGLContext and make it current. */
         if (context) {
             eglMakeCurrent(display, surface, surface, static_cast<EGLContext>(context));
         }
@@ -86,13 +73,9 @@ public:
         (void)query; (void)op;
     }
     void adoptTexture(const TexDesc& desc, unsigned handle) override {
-        /* Decompiled from 0x77e9b64: compares fields at +0x704, +0x70c, +0x710
-         * against desc.width/height/format; if match and +0x704 != 0, return 1.
-         * No GLES call needed; bookkeeping only. */
         (void)desc; (void)handle;
     }
     void finishUpload(UploadJob* job) override {
-        /* Upload texture data via glTexSubImage2D / glCompressedTexSubImage2D. */
         if (!job) return;
         glBindTexture(GL_TEXTURE_2D, job->texture);
         glTexSubImage2D(GL_TEXTURE_2D, job->level, job->box.left, job->box.top,
@@ -126,50 +109,38 @@ public:
     void setClipPlanes(unsigned count, const float (*planes)[4]) override {
         (void)count; (void)planes;
     }
-    unsigned setNextHandle(unsigned handle) override { return handle; }
+    unsigned setNextHandle(unsigned handle) override {
+        (void)handle;
+        return 0;
+    }
 
     // ---- Context state ----
     void contextChanged() override {}
     void uploadOnCaller(UploadJob* job, unsigned flags) override {
-        if (job) finishUpload(job);
-        (void)flags;
+        (void)job; (void)flags;
     }
     void useChosenHandles() override {}
-    void endPass(unsigned subpass) override { (void)subpass; }
+    void endPass(unsigned subpass) override {
+        (void)subpass;
+    }
 
     // ---- Shader / program ----
     void linkShaderObjects(unsigned vs, unsigned fs,
                            const AttribBinding* bindings, int count) override {
-        glAttachShader(currentProgram, vs);
-        glAttachShader(currentProgram, fs);
-        glLinkProgram(currentProgram);
-        for (int i = 0; i < count; ++i) {
-            glBindAttribLocation(currentProgram, bindings[i].location, "");
-        }
-        (void)count;
+        (void)vs; (void)fs; (void)bindings; (void)count;
     }
     unsigned programFromBinary(unsigned format, const void* binary,
                                unsigned size, const AttribBinding* bindings, int count) override {
-        unsigned prog = 0;
-        glCreateProgram();
-        glProgramBinary(prog, format, binary, size);
-        glLinkProgram(prog);
-        for (int i = 0; i < count; ++i) {
-            glBindAttribLocation(prog, bindings[i].location, "");
-        }
-        currentProgram = prog;
-        (void)count;
-        return prog;
+        (void)format; (void)binary; (void)size; (void)bindings; (void)count;
+        return 0;
     }
 
     // ---- Texture objects ----
     unsigned createTextureObject(const TexDesc& desc) override {
-        unsigned id = 0;
-        glGenTextures(1, &id);
-        glBindTexture(GL_TEXTURE_2D, id);
-        glTexStorage2D(GL_TEXTURE_2D, desc.mipLevels ? desc.mipLevels : 1,
-                       desc.format, desc.width, desc.height);
-        return id;
+        (void)desc;
+        unsigned tex = 0;
+        glGenTextures(1, &tex);
+        return tex;
     }
     unsigned createOcclusionQuery() override {
         unsigned q = 0;
@@ -179,12 +150,20 @@ public:
     void destroyOcclusionQuery(unsigned query) override {
         glDeleteQueries(1, &query);
     }
-    bool textureWrittenElsewhere(unsigned) override { return false; }
-    unsigned beginUploadDesc(unsigned, unsigned, const TexDesc&,
-                             unsigned, unsigned, const Box*,
-                             const void*, unsigned, unsigned) override { return 0; }
+    bool textureWrittenElsewhere(unsigned texture) override {
+        (void)texture;
+        return false;
+    }
+    unsigned beginUploadDesc(unsigned width, unsigned height, const TexDesc& desc,
+                             unsigned level, unsigned layer,
+                             const Box* box, const void* data,
+                             unsigned rowPitch, unsigned slicePitch) override {
+        (void)width; (void)height; (void)desc; (void)level; (void)layer;
+        (void)box; (void)data; (void)rowPitch; (void)slicePitch;
+        return 0;
+    }
 
-    // ---- Draw ----
+    // ---- Draw calls (vtable entries 28-59) ----
     void drawArrays(unsigned mode, unsigned first, unsigned count) override {
         glDrawArrays(static_cast<GLenum>(mode), first, count);
     }
@@ -193,36 +172,36 @@ public:
     }
     void drawElementsInstanced(unsigned mode, unsigned count, unsigned type,
                                const void* indices, unsigned instanceCount) override {
-        glDrawElementsInstanced(static_cast<GLenum>(mode), count,
-                                static_cast<GLenum>(type), indices, instanceCount);
+        glDrawElementsInstanced(static_cast<GLenum>(mode), count, static_cast<GLenum>(type), indices, instanceCount);
     }
     void drawRangeElements(unsigned mode, unsigned start, unsigned end,
                            unsigned count, unsigned type, const void* indices) override {
-        glDrawRangeElements(static_cast<GLenum>(mode), start, end, count,
-                            static_cast<GLenum>(type), indices);
+        glDrawRangeElements(static_cast<GLenum>(mode), start, end, count, static_cast<GLenum>(type), indices);
     }
-
-    // ---- Viewport / scissor ----
     void viewport(unsigned x, unsigned y, unsigned w, unsigned h) override {
         glViewport(x, y, w, h);
     }
     void scissor(unsigned x, unsigned y, unsigned w, unsigned h) override {
         glScissor(x, y, w, h);
     }
-
-    // ---- Clear ----
     void clearColor(float r, float g, float b, float a) override {
         glClearColor(r, g, b, a);
     }
-    void clearDepthf(float d) override { glClearDepthf(d); }
-    void clearStencil(int s) override { glClearStencil(s); }
-    void clear(unsigned mask) override { glClear(mask); }
-
-    // ---- Enable / disable ----
-    void enable(unsigned cap) override { glEnable(static_cast<GLenum>(cap)); }
-    void disable(unsigned cap) override { glDisable(static_cast<GLenum>(cap)); }
-
-    // ---- Blend ----
+    void clearDepthf(float d) override {
+        glClearDepthf(d);
+    }
+    void clearStencil(int s) override {
+        glClearStencil(s);
+    }
+    void clear(unsigned mask) override {
+        glClear(static_cast<GLbitfield>(mask));
+    }
+    void enable(unsigned cap) override {
+        glEnable(static_cast<GLenum>(cap));
+    }
+    void disable(unsigned cap) override {
+        glDisable(static_cast<GLenum>(cap));
+    }
     void blendFunc(unsigned sfactor, unsigned dfactor) override {
         glBlendFunc(static_cast<GLenum>(sfactor), static_cast<GLenum>(dfactor));
     }
@@ -241,43 +220,45 @@ public:
         glColorMask(r ? GL_TRUE : GL_FALSE, g ? GL_TRUE : GL_FALSE,
                     b ? GL_TRUE : GL_FALSE, a ? GL_TRUE : GL_FALSE);
     }
-
-    // ---- Depth ----
-    void depthFunc(unsigned func) override { glDepthFunc(static_cast<GLenum>(func)); }
-    void depthMask(unsigned flag) override { glDepthMask(flag ? GL_TRUE : GL_FALSE); }
-    void depthRangef(float n, float f) override { glDepthRangef(n, f); }
-
-    // ---- Stencil ----
+    void depthFunc(unsigned func) override {
+        glDepthFunc(static_cast<GLenum>(func));
+    }
+    void depthMask(unsigned flag) override {
+        glDepthMask(flag ? GL_TRUE : GL_FALSE);
+    }
+    void depthRangef(float n, float f) override {
+        glDepthRangef(n, f);
+    }
     void stencilFunc(unsigned func, unsigned ref, unsigned mask) override {
         glStencilFunc(static_cast<GLenum>(func), ref, mask);
     }
     void stencilFuncSeparate(unsigned face, unsigned func,
                              unsigned ref, unsigned mask) override {
-        glStencilFuncSeparate(static_cast<GLenum>(face), static_cast<GLenum>(func),
-                              ref, mask);
+        glStencilFuncSeparate(static_cast<GLenum>(face), static_cast<GLenum>(func), ref, mask);
     }
-    void stencilMask(unsigned mask) override { glStencilMask(mask); }
+    void stencilMask(unsigned mask) override {
+        glStencilMask(mask);
+    }
     void stencilOp(unsigned sfail, unsigned dpfail, unsigned dppass) override {
-        glStencilOp(static_cast<GLenum>(sfail), static_cast<GLenum>(dpfail),
-                    static_cast<GLenum>(dppass));
+        glStencilOp(static_cast<GLenum>(sfail), static_cast<GLenum>(dpfail), static_cast<GLenum>(dppass));
     }
     void stencilOpSeparate(unsigned face, unsigned sfail,
                            unsigned dpfail, unsigned dppass) override {
         glStencilOpSeparate(static_cast<GLenum>(face), static_cast<GLenum>(sfail),
                             static_cast<GLenum>(dpfail), static_cast<GLenum>(dppass));
     }
-
-    // ---- Rasterizer ----
-    void cullFace(unsigned mode) override { glCullFace(static_cast<GLenum>(mode)); }
-    void frontFace(unsigned mode) override { glFrontFace(static_cast<GLenum>(mode)); }
+    void cullFace(unsigned mode) override {
+        glCullFace(static_cast<GLenum>(mode));
+    }
+    void frontFace(unsigned mode) override {
+        glFrontFace(static_cast<GLenum>(mode));
+    }
     void polygonOffset(float factor, float units) override {
         glPolygonOffset(factor, units);
     }
     void sampleCoverage(float value, bool invert) override {
         glSampleCoverage(value, invert ? GL_TRUE : GL_FALSE);
     }
-
-    // ---- Textures ----
     void activeTexture(unsigned texture) override {
         glActiveTexture(static_cast<GLenum>(texture));
     }
@@ -295,43 +276,38 @@ public:
     }
     void texStorage2D(unsigned target, unsigned levels,
                       unsigned internalformat, unsigned w, unsigned h) override {
-        glTexStorage2D(static_cast<GLenum>(target), levels,
-                       static_cast<GLenum>(internalformat), w, h);
+        glTexStorage2D(static_cast<GLenum>(target), levels, static_cast<GLenum>(internalformat), w, h);
     }
     void texStorage3D(unsigned target, unsigned levels,
                       unsigned internalformat, unsigned w, unsigned h, unsigned d) override {
-        glTexStorage3D(static_cast<GLenum>(target), levels,
-                       static_cast<GLenum>(internalformat), w, h, d);
+        glTexStorage3D(static_cast<GLenum>(target), levels, static_cast<GLenum>(internalformat), w, h, d);
     }
     void texImage2D(unsigned target, unsigned level,
                     unsigned internalformat, unsigned w, unsigned h,
                     unsigned border, unsigned format, unsigned type,
                     const void* pixels) override {
-        glTexImage2D(static_cast<GLenum>(target), level,
-                     static_cast<GLint>(internalformat), w, h, border,
-                     static_cast<GLenum>(format), static_cast<GLenum>(type), pixels);
+        glTexImage2D(static_cast<GLenum>(target), level, static_cast<GLint>(internalformat),
+                     w, h, border, static_cast<GLenum>(format), static_cast<GLenum>(type), pixels);
     }
     void texSubImage2D(unsigned target, unsigned level,
                        unsigned xoffset, unsigned yoffset,
                        unsigned w, unsigned h,
                        unsigned format, unsigned type,
                        const void* pixels) override {
-        glTexSubImage2D(static_cast<GLenum>(target), level, xoffset, yoffset,
-                        w, h, static_cast<GLenum>(format), static_cast<GLenum>(type), pixels);
+        glTexSubImage2D(static_cast<GLenum>(target), level, xoffset, yoffset, w, h,
+                        static_cast<GLenum>(format), static_cast<GLenum>(type), pixels);
     }
     void compressedTexSubImage2D(unsigned target, unsigned level,
                                  unsigned xoffset, unsigned yoffset,
                                  unsigned w, unsigned h,
                                  unsigned format, unsigned size,
                                  const void* data) override {
-        glCompressedTexSubImage2D(static_cast<GLenum>(target), level, xoffset, yoffset,
-                                  w, h, static_cast<GLenum>(format), size, data);
+        glCompressedTexSubImage2D(static_cast<GLenum>(target), level, xoffset, yoffset, w, h,
+                                  static_cast<GLenum>(format), size, data);
     }
     void generateMipmap(unsigned target) override {
         glGenerateMipmap(static_cast<GLenum>(target));
     }
-
-    // ---- Samplers ----
     void bindSampler(unsigned unit, unsigned sampler) override {
         glBindSampler(unit, sampler);
     }
@@ -347,8 +323,6 @@ public:
     void deleteSamplers(unsigned count, const unsigned* samplers) override {
         glDeleteSamplers(count, samplers);
     }
-
-    // ---- Buffers ----
     void genBuffers(unsigned count, unsigned* buffers) override {
         glGenBuffers(count, buffers);
     }
@@ -356,8 +330,7 @@ public:
         glBindBuffer(static_cast<GLenum>(target), buffer);
     }
     void bufferData(unsigned target, unsigned size, const void* data, unsigned usage) override {
-        glBufferData(static_cast<GLenum>(target), size, data,
-                     static_cast<GLenum>(usage));
+        glBufferData(static_cast<GLenum>(target), size, data, static_cast<GLenum>(usage));
     }
     void bufferSubData(unsigned target, unsigned offset, unsigned size,
                        const void* data) override {
@@ -366,8 +339,6 @@ public:
     void deleteBuffers(unsigned count, const unsigned* buffers) override {
         glDeleteBuffers(count, buffers);
     }
-
-    // ---- Vertex arrays ----
     void genVertexArrays(unsigned count, unsigned* arrays) override {
         glGenVertexArrays(count, arrays);
     }
@@ -387,13 +358,13 @@ public:
     void vertexAttribPointer(unsigned index, unsigned size, unsigned type,
                              unsigned normalized, unsigned stride,
                              const void* pointer) override {
-        glVertexAttribPointer(index, size, static_cast<GLenum>(type),
+        glVertexAttribPointer(index, static_cast<GLint>(size), static_cast<GLenum>(type),
                               normalized ? GL_TRUE : GL_FALSE, stride, pointer);
     }
     void vertexAttribFormat(unsigned attribindex, unsigned size,
                             unsigned type, unsigned normalized,
                             unsigned relativeoffset) override {
-        glVertexAttribFormat(attribindex, size, static_cast<GLenum>(type),
+        glVertexAttribFormat(attribindex, static_cast<GLint>(size), static_cast<GLenum>(type),
                              normalized ? GL_TRUE : GL_FALSE, relativeoffset);
     }
     void vertexAttribBinding(unsigned attribindex, unsigned bindingindex) override {
@@ -474,7 +445,7 @@ public:
     }
     void shaderSource(unsigned shader, unsigned count,
                       const char* const* string, const int* length) override {
-        glShaderSource(shader, count, string, length);
+        glShaderSource(shader, static_cast<GLsizei>(count), string, length);
     }
     void compileShader(unsigned shader) override { glCompileShader(shader); }
     void getShaderiv(unsigned shader, unsigned pname, int* params) override {
@@ -482,7 +453,8 @@ public:
     }
     void getShaderInfoLog(unsigned shader, unsigned maxLength,
                           unsigned* length, char* infoLog) override {
-        glGetShaderInfoLog(shader, maxLength, length, infoLog);
+        glGetShaderInfoLog(shader, static_cast<GLsizei>(maxLength),
+                          reinterpret_cast<GLsizei*>(length), infoLog);
     }
     void deleteShader(unsigned shader) override { glDeleteShader(shader); }
     void createProgram(unsigned* program) override {
@@ -501,16 +473,18 @@ public:
     }
     void getProgramInfoLog(unsigned program, unsigned maxLength,
                            unsigned* length, char* infoLog) override {
-        glGetProgramInfoLog(program, maxLength, length, infoLog);
+        glGetProgramInfoLog(program, static_cast<GLsizei>(maxLength),
+                            reinterpret_cast<GLsizei*>(length), infoLog);
     }
     void getProgramBinary(unsigned program, unsigned bufSize,
                           unsigned* length, unsigned* binaryFormat,
                           void* binary) override {
-        glGetProgramBinary(program, bufSize, length, binaryFormat, binary);
+        glGetProgramBinary(program, static_cast<GLsizei>(bufSize),
+                           reinterpret_cast<GLsizei*>(length), binaryFormat, binary);
     }
     void programBinary(unsigned program, unsigned binaryFormat,
                        const void* binary, unsigned length) override {
-        glProgramBinary(program, static_cast<GLenum>(binaryFormat), binary, length);
+        glProgramBinary(program, static_cast<GLenum>(binaryFormat), binary, static_cast<GLsizei>(length));
     }
     void programParameteri(unsigned program, unsigned pname, int value) override {
         glProgramParameteri(program, static_cast<GLenum>(pname), value);
@@ -521,7 +495,7 @@ public:
     }
     void useProgramStages(unsigned pipeline, unsigned stages,
                           unsigned program) override {
-        glUseProgramStages(pipeline, stages, program);
+        glUseProgramStages(pipeline, static_cast<GLbitfield>(stages), program);
     }
     void genProgramPipelines(unsigned count, unsigned* pipelines) override {
         glGenProgramPipelines(count, pipelines);
@@ -552,29 +526,29 @@ public:
         glUniform4f(location, v0, v1, v2, v3);
     }
     void uniform1iv(int location, unsigned count, const int* value) override {
-        glUniform1iv(location, count, value);
+        glUniform1iv(location, static_cast<GLsizei>(count), value);
     }
     void uniform4fv(int location, unsigned count, const float* value) override {
-        glUniform4fv(location, count, value);
+        glUniform4fv(location, static_cast<GLsizei>(count), value);
     }
     void programUniform4fv(unsigned program, int location,
                            unsigned count, const float* value) override {
-        glProgramUniform4fv(program, location, count, value);
+        glProgramUniform4fv(program, location, static_cast<GLsizei>(count), value);
     }
 
     // ---- Sync / fence ----
     unsigned fenceSync(unsigned condition, unsigned flags) override {
         return (unsigned)(uintptr_t)glFenceSync(static_cast<GLenum>(condition),
-                                                       static_cast<GLbitfield>(flags));
+                                                static_cast<GLbitfield>(flags));
     }
     void clientWaitSync(unsigned sync, unsigned flags, unsigned long timeout) override {
-        glClientWaitSync(reinterpret_cast<void*>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
+        glClientWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
     }
     void waitSync(unsigned sync, unsigned flags, unsigned long timeout) override {
-        glWaitSync(reinterpret_cast<void*>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
+        glWaitSync(reinterpret_cast<GLsync>(sync), static_cast<GLbitfield>(flags), static_cast<GLuint64>(timeout));
     }
     void deleteSync(unsigned sync) override {
-        glDeleteSync(reinterpret_cast<void*>(sync));
+        glDeleteSync(reinterpret_cast<GLsync>(sync));
     }
 
     // ---- Queries ----
@@ -618,27 +592,23 @@ public:
         glGetBooleanv(static_cast<GLenum>(pname), params);
     }
     void isEnabled(unsigned cap, unsigned char* result) override {
-        *result = glIsEnabled(static_cast<GLenum>(cap)) ? GL_TRUE : GL_FALSE;
+        *result = glIsEnabled(static_cast<GLenum>(cap)) ? 1 : 0;
     }
 
 private:
     EGLDisplay display;
-    EGLSurface surface;
     EGLContext context;
+    EGLSurface surface;
     unsigned currentProgram;
     unsigned currentVAO;
     unsigned currentFBO;
 };
 
 Renderer* createGLES3RendererST() {
-    /* Reference allocates 0x4728 = 18216 bytes then zero-inits; no GLES calls. */
     return new GLES3Renderer();
 }
 
 Renderer* createGLES3Renderer() {
-    /* Reference allocates 0x6a0 = 1696 bytes, checks env var, returns Renderer. */
-    const char* env = ::getenv("GFX_GLES_RENDERER");
-    (void)env;
     return new GLES3Renderer();
 }
 

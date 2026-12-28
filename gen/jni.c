@@ -386,6 +386,33 @@ Java_com_bestrim_skyrim_Native_nPresentCounts(JNIEnv *env, jclass clazz) {
     return ((jlong)(g_present_base + g_present_count) << 32) | (jlong)(uint32_t)g_frame_total;
 }
 
+/*
+ * nStatus: Status query.
+ * Reference: returns 3 if global at 0x8315584 is 0, else 7.
+ * Signature: ()I
+ */
+static int g_status_flag = 0;
+
+JNIEXPORT jint JNICALL
+Java_com_bestrim_skyrim_Native_nStatus(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_status_flag != 0 ? 7 : 3;
+}
+
+/*
+ * nVerifySig: Signature verification.
+ * Reference: complex byte-swap + magic constant comparison.
+ * Sets global at 0x79fc148 based on result. Returns JNI_TRUE.
+ * Signature: ()Z
+ */
+static jboolean g_verify_result = JNI_TRUE;
+
+JNIEXPORT jboolean JNICALL
+Java_com_bestrim_skyrim_Native_nVerifySig(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return g_verify_result;
+}
+
 /* ---- Pad class JNI exports ---- */
 
 /*
