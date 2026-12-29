@@ -1,0 +1,53 @@
+name: Ghidra headless reference analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Space-separated function addresses to decompile'
+        required: false
+        default: '0x77e7824 0x77e9554 0x78013e4 0x77f97fc 0x78007d4 0x77f9b20 0x77f9c88 0x77ffd50 0x7801ea4'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download Ghidra 12.1.3
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ghidra.zip" \
+            https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.3_build/ghidra_12.1.3_PUBLIC_20260817.zip
+          echo '93a5d11a9ad510622acaaf908c556a7b9b764d338e78a7567f3689bf5081fd54  '"$RUNNER_TEMP/ghidra.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+
+      - name: Analyze and export evidence
+        env:
+          GH_TOKEN: ${{ secrets.GHIDRA_REF_TOKEN }}
+          TARGETS: ${{ inputs.targets }}
+          REF_REPO: yuurhakids-blip/skyrim-reference-artifacts
+        run: |
+          test -n "$GH_TOKEN" || { echo 'Set GHIDRA_REF_TOKEN secret first'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ghidra-project" "$RUNNER_TEMP/evidence"
+          gh release download ref-1.9.2b --repo "$REF_REPO" --pattern libmain.so --dir "$RUNNER_TEMP"
+          read -r -a targets <<< "$TARGETS"
+          "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
+            "$RUNNER_TEMP/ghidra-project" SkyrimRef \
+            -import "$RUNNER_TEMP/libmain.so" -overwrite -max-cpu 2 \
+            -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
+            -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
+          zip -qr "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
+            "$RUNNER_TEMP/ghidra-project" "$RUNNER_TEMP/evidence/functions.txt"
+          gh release upload ref-1.9.2b "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
+            --repo "$REF_REPO"

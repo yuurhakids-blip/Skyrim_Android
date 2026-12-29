@@ -1,0 +1,42 @@
+// Export selected Ghidra decompilations and direct function-entry references.
+import ghidra.app.decompiler.DecompInterface;
+import ghidra.app.decompiler.DecompileResults;
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.symbol.Reference;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+
+public class ExportEvidence extends GhidraScript {
+    @Override
+    public void run() throws Exception {
+        String[] args = getScriptArgs();
+        if (args.length < 2) throw new IllegalArgumentException("usage: output-file address...");
+        DecompInterface decompiler = new DecompInterface();
+        decompiler.openProgram(currentProgram);
+        try (PrintWriter out = new PrintWriter(new FileWriter(args[0]))) {
+            for (int i = 1; i < args.length; i++) {
+                Address requested = toAddr(args[i]);
+                Function function = getFunctionAt(requested);
+                if (function == null) function = getFunctionContaining(requested);
+                out.println("===== requested " + requested + " =====");
+                if (function == null) {
+                    out.println("NO FUNCTION");
+                    continue;
+                }
+                out.println("ENTRY " + function.getEntryPoint() + "  " + function.getName());
+                out.println("SIZE " + function.getBody().getNumAddresses());
+                for (Reference ref : currentProgram.getReferenceManager().getReferencesTo(function.getEntryPoint()))
+                    out.println("XREF " + ref.getFromAddress() + " " + ref.getReferenceType());
+                DecompileResults result = decompiler.decompileFunction(function, 120, monitor);
+                if (result.decompileCompleted() && result.getDecompiledFunction() != null)
+                    out.println(result.getDecompiledFunction().getC());
+                else
+                    out.println("DECOMPILE FAILED: " + result.getErrorMessage());
+            }
+        } finally {
+            decompiler.dispose();
+        }
+    }
+}
