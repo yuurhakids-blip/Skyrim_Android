@@ -44,7 +44,7 @@ jobs:
           read -r -a targets <<< "$TARGETS"
           "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
             "$RUNNER_TEMP/ghidra-project" SkyrimRef \
-            -import "$RUNNER_TEMP/libmain.so" -overwrite -max-cpu 2 \
+            -import "$RUNNER_TEMP/libmain.so" -overwrite -max-cpu 4 \
             -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
             -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
           zip -qr "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
