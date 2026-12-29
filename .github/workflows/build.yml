@@ -1,4 +1,4 @@
-name: Build Skyrim Android DXVK 1.9.2b (com.bestrim.skyrim)
+name: Build Bestrim Android 0.60.4
 
 on:
   workflow_dispatch:
@@ -141,11 +141,11 @@ jobs:
             ZA=$(find ${ANDROID_NDK}/../ -name "zipalign" 2>/dev/null | head -1)
             if [ -n "$ZA" ]; then
               $ZA -v 4 "$APK" "${APK%.apk}-aligned.apk" 2>/dev/null || true
-              cp "${APK%.apk}-aligned.apk" "${{ github.workspace }}/skyrim_gfx-1.9.2b.apk" 2>/dev/null || cp "$APK" "${{ github.workspace }}/skyrim_gfx-1.9.2b.apk"
+              cp "${APK%.apk}-aligned.apk" "${{ github.workspace }}/bestrim.apk" 2>/dev/null || cp "$APK" "${{ github.workspace }}/bestrim.apk"
             else
-              cp "$APK" "${{ github.workspace }}/skyrim_gfx-1.9.2b.apk"
+              cp "$APK" "${{ github.workspace }}/bestrim.apk"
             fi
-            ls -la "${{ github.workspace }}/skyrim_gfx-1.9.2b.apk"
+            ls -la "${{ github.workspace }}/bestrim.apk"
           else
             echo "No APK found!"
             find "${{ github.workspace }}/android" -name "*.apk" 2>/dev/null || true
@@ -154,6 +154,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skyrim_gfx-1.9.2b-apk
-          path: ${{ github.workspace }}/skyrim_gfx-1.9.2b.apk
+          name: bestrim-apk
+          path: ${{ github.workspace }}/bestrim.apk
           retention-days: 7
