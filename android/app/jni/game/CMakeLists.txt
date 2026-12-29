@@ -3,6 +3,9 @@ get_filename_component(PORT ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
 file(GLOB GEN_SRC ${PORT}/gen/*.c)
 file(GLOB RT_SRC ${PORT}/runtime/*.c)
 file(GLOB RT_CXX ${PORT}/runtime/*.cpp)
+# Reconstructed gfx:: engine (runtime/gfx) — GLES3 renderer ported 1:1 from the
+# reference libmain.so. GLOB above is non-recursive, so pick this up explicitly.
+file(GLOB GFX_SRC ${PORT}/runtime/gfx/*.cpp)
 
 add_library(lbgen OBJECT ${GEN_SRC})
 set_property(TARGET lbgen PROPERTY JOB_POOL_COMPILE gen)
@@ -19,7 +22,7 @@ target_compile_options(lbgen PRIVATE -std=gnu11 -O2 -mtune=cortex-a73 -g0 -fno-s
 file(GLOB D3DC_SRC ${PORT}/gen/x3da_*.c)
 set_source_files_properties(${D3DC_SRC} PROPERTIES COMPILE_OPTIONS "-O2")
 
-add_library(main SHARED ${RT_SRC} ${RT_CXX} $<TARGET_OBJECTS:lbgen>)
+add_library(main SHARED ${RT_SRC} ${RT_CXX} ${GFX_SRC} $<TARGET_OBJECTS:lbgen>)
 target_include_directories(main PRIVATE ${PORT}/runtime ${PORT}/gen ../sdlinc
     ../dxvk/include/native/directx ../dxvk/include/native/windows ../dxvk/include/native)
 target_compile_definitions(main PRIVATE DXVK_NATIVE GAME_SKYRIM)

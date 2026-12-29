@@ -49,20 +49,18 @@ struct Box {
 
 /*
  * 3-byte vertex attribute binding.
- * [V] Evidence:
- *   - bindAttribs (slot 42, 0x77f0c50) copies the array with end = start +
- *     3*count (func_0x077fded4).
- *   - sourceKey (0x783bf48) FNV-1a-hashes exactly 3 bytes per binding.
- *   - programCacheGet (0x783d064) computes count = bytes / 3 (magic
- *     0x5555555555555555 high-multiply).
- *   - programCachePut (0x783d61c) serializes bindings with 3-byte stride.
- * Field names are a best guess; refine when porting bindAttribs (slot 42)
- * and its consumer func_0x077fe490.
+ * [V] bindAttribs/slot 41/slot 44 all walk the array with stride 3 and read
+ * byte [2] (`pb[2]` / `bindings[i].b2`) as the attribute location:
+ *   snprintf(name, 16, "lb_a%d", b[2]);
+ *   glBindAttribLocation(program, b[2], name);
+ * Byte 0 and byte 1 are preserved and hashed by sourceKey (0x783bf48);
+ * their exact meaning lives in the vertex-declaration path (slot 54,
+ * 0x77ffd50). Named b0/b1/location here, layout matches the binary.
  */
 struct AttribBinding {
-    uint8_t location; /* UNVERIFIED */
-    uint8_t format;   /* UNVERIFIED */
-    uint8_t usage;    /* UNVERIFIED */
+    uint8_t b0;
+    uint8_t b1;
+    uint8_t location; /* b[2]: bound as "lb_a%d" */
 };
 static_assert(sizeof(AttribBinding) == 3, "AttribBinding is 3 bytes");
 
@@ -241,114 +239,175 @@ public:
     /* [?] Slot 30 (0xf0): ST = 0x77efc90 (89L). Ghidra argc=2. */
     virtual void slot30() {}
 
-    /* [?] Slot 31 (0xf8): ST = 0x77efe44: setter, [0xdf8] = arg.
-     * Ghidra argc=2. */
-    virtual void slot31() {}
+    /* [V] Slot 31 (0xf8): ST = 0x77efe44: `*(u32*)(this+0xdf8) = arg`.
+     * Current vertex declaration handle. */
+    virtual void setVertexDecl(unsigned handle) { (void)handle; }
 
-    /* [?] Slot 32 (0x100): ST = 0x77efe4c: switch getter (cmp 0xf,
-     * mov 0xc). Ghidra argc=5. */
-    virtual unsigned slot32() { return 0; }
+    /* [V] Slot 32 (0x100): ST = 0x77efe4c: if index < 16 store
+     * {a,b,c} at this+0xe08+index*12. */
+    virtual void setVertexAttribDesc(unsigned index, uint32_t a, uint32_t b,
+                                     uint32_t c) {
+        (void)index; (void)a; (void)b; (void)c;
+    }
 
-    /* [?] Slot 33 (0x108): ST = 0x77efe6c (10L small getter).
-     * Ghidra argc=3. */
-    virtual unsigned slot33() { return 0; }
+    /* [V] Slot 33 (0x108): ST = 0x77efe6c: this+0xe00 = arg1;
+     * *(u8*)(this+0xe04) = arg2. */
+    virtual void setVertexState(unsigned value, bool flag) {
+        (void)value; (void)flag;
+    }
 
-    /* [?] Slot 34 (0x110): ST = 0x77efe78 (277L). Ghidra argc=5. */
-    virtual void slot34() {}
-
-    /* [V] Slot 35 (0x118): deleteProgram. ST = 0x77efeb8:
-     * glDeleteProgram + glDeleteProgramPipelines. Caller: programCacheGet
-     * (0x783d064) calls slot35(this, handle) when a duplicate cache insert
-     * fails. Ghidra argc=2. */
-    virtual void deleteProgram(unsigned program) {}
-
-    /* [?] Slot 36 (0x120): ST = 0x77f01fc: getter, [0x2e9]?[0x2ec]:0.
-     * Ghidra argc=1. */
-    virtual unsigned slot36() { return 0; }
-
-    /* [?] Slot 37 (0x128): ST = 0x77f0210 (277L). Ghidra argc=5. */
-    virtual void slot37() {}
-
-    /* [?] Slot 38 (0x130): ST = 0x77f0250 (322L). Ghidra argc=3. */
-    virtual void slot38() {}
-
-    /* [V] Slot 39 (0x138): compileShader. ST = 0x77f0660: glCreateShader,
-     * glShaderSource, glCompileShader, glGetShaderiv, glGetShaderInfoLog.
-     * Ghidra argc=5. */
-    virtual unsigned compileShader() { return 0; }
-
-    /* [?] Slot 40 (0x140): ST = 0x77f0840 (276L, stack 0x310).
-     * Ghidra argc=5. */
-    virtual void slot40() {}
-
-    /* [P] Slot 41 (0x148): ST = 0x77f0ad4: createProgram + attach +
-     * deleteShader. Ghidra argc=5. (Distinct from slot 44: this one also
-     * deletes the shader objects after linking.) */
-    virtual unsigned slot41() { return 0; }
-
-    /* [V] Slot 42 (0x150): bindAttribs. ST = 0x77f0c50: copies the 3-byte
-     * binding array (end = start + 3*count), expands it into GL vertex
-     * attrib state via func_0x077fe490, registers the program in the
-     * 0x188-byte entry pool at +0xda8 (func_0x077fd940). Returns non-zero
-     * on success (programCacheGet relies on this). Called by the default
-     * linkShaderObjects (slot 45) and programFromBinary (slot 48). */
-    virtual unsigned bindAttribs(unsigned program,
-                                 const AttribBinding* bindings, int count) {
+    /* [V] Slot 34 (0x110): ST = 0x77efe78: separate-source program:
+     *   p = compileVSFS(slot41 helper 0x77f0ad4, vs, fs, bindings, count);
+     *   return slot42(this, p, bindings, count);
+     * Tail call: returns the program handle from slot 42. */
+    virtual unsigned createProgramFromSources(const char* vsSource,
+                                              const char* fsSource,
+                                              const AttribBinding* bindings,
+                                              int count) {
+        (void)vsSource; (void)fsSource; (void)bindings; (void)count;
         return 0;
     }
 
-    /* [?] Slot 43 (0x158): ST = 0x77f0ee4 (18L small). Ghidra argc=3. */
-    virtual void slot43() {}
+    /* [V] Slot 35 (0x118): deleteProgram. ST = 0x77efeb8: resolves entry;
+     * pipeline flag (+0x170): find pipeline cache node (+0x17c) and
+     * glDeleteProgramPipelines + erase; else glDeleteProgram and invalidate
+     * cache if program == this+0x668. Sets active(+4)=0, pushes handle-1 to
+     * the pool free list when !pipelineMode(+0xdf0), clears current handle
+     * (+0xdfc) if equal, destroys entry. Caller: programCacheGet. */
+    virtual void deleteProgram(unsigned program) { (void)program; }
 
-    /* [V] Slot 44 (0x160): createProgram from shader objects.
-     * ST = 0x77f0fc8: if (vs && ps): glCreateProgram, glAttachShader x2,
-     * then processes the binding array (loop from bindings+2 — the same
-     * 3-byte stride sourceKey hashes, i.e. a binding key/cache step).
-     * Returns the program handle (0 if vs/ps invalid). Ghidra argc=5. */
-    virtual unsigned createProgram(unsigned vs, unsigned fs,
-                                   const AttribBinding* bindings, int count) {
+    /* [V] Slot 36 (0x120): ST = 0x77f01fc:
+     * return *(u8*)(this+0x2e9) ? *(u32*)(this+0x2ec) : 0. */
+    virtual unsigned slot36() { return 0; }
+
+    /* [V] Slot 37 (0x128): ST = 0x77f0210:
+     *   p = slot39(type, source, bindings, count);
+     *   return slot40(this, type, p, bindings, count); */
+    virtual unsigned createProgramSeparate(int type, const char* source,
+                                           const AttribBinding* bindings,
+                                           int count) {
+        (void)type; (void)source; (void)bindings; (void)count;
+        return 0;
+    }
+
+    /* [V] Slot 38 (0x130): ST = 0x77f0250: create pipeline entry from two
+     * program handles; requires separate-shader gate (+0x2e9) and both
+     * entries non-null/active. Builds entry: program=0, active=1,
+     * pipeline flag(+0x170)=1, vs handle(+0x174), fs handle(+0x178),
+     * unique id(+0x17c)=++this+0x2f0, copies bindings from VS entry,
+     * ++this+0x2f8, inserts into pool (+0xda8), returns handle. */
+    virtual unsigned createPipeline(unsigned vsHandle, unsigned fsHandle) {
+        (void)vsHandle; (void)fsHandle;
+        return 0;
+    }
+
+    /* [V] Slot 39 (0x138): ST = 0x77f0660: separate program compile:
+     * requires +0x2e9 != 0. type 0 -> GL_VERTEX_SHADER(0x8b31) else
+     * GL_FRAGMENT_SHADER(0x8b30). Compiles shader (logs
+     * "separate %s shader error: %s"), creates program, sets
+     * glProgramParameteri(prog, 0x8258 [GL_PROGRAM_SEPARABLE], 1),
+     * attaches, binds "lb_a%d" for each binding byte[2], links, detaches and
+     * deletes shader, checks link status (logs on failure, deletes program).
+     * Returns raw GL program or 0. */
+    virtual unsigned compileSeparateProgram(int type, const char* source,
+                                            const AttribBinding* bindings,
+                                            int count) {
+        (void)type; (void)source; (void)bindings; (void)count;
+        return 0;
+    }
+
+    /* [V] Slot 40 (0x140): ST = 0x77f0840: registers an already-linked GL
+     * program. If program==0 return 0. ++this+0x2f4; builds pool entry
+     * (active=1, program, pipeline flag=0, bindings copy), resolves uniforms
+     * (0x77fe490), inserts into pool (+0xda8), returns handle. Arg1 is
+     * ignored by the body. */
+    virtual unsigned registerProgram(int type, unsigned program,
+                                     const AttribBinding* bindings, int count) {
+        (void)type; (void)program; (void)bindings; (void)count;
+        return 0;
+    }
+
+    /* [V] Slot 41 (0x148): helper 0x77f0ad4 (standalone, this unused):
+     * compiles VS/FS via 0x77fe8ec, glCreateProgram, attach both, bind
+     * "lb_a%d" from each binding byte[2], glProgramParameteri(prog, 0x8257
+     * [GL_PROGRAM_BINARY_RETRIEVABLE_HINT], 1), link, detach+delete both
+     * shaders, check link status; on failure logs "program link error: %s"
+     * + glDeleteProgram. Returns raw GL program or 0. */
+    virtual unsigned linkProgramFromSources(const char* vsSource,
+                                            const char* fsSource,
+                                            const AttribBinding* bindings,
+                                            int count) {
+        (void)vsSource; (void)fsSource; (void)bindings; (void)count;
+        return 0;
+    }
+
+    /* [V] Slot 42 (0x150): bindAttribs/register program. ST = 0x77f0c50:
+     * if program==0 return 0; ++this+0x2fc; builds 0x188-byte pool entry
+     * (active=1, program, pipeline flag=0, copies 3-byte bindings), resolves
+     * uniforms (0x77fe490), inserts into pool (+0xda8) and returns handle. */
+    virtual unsigned bindAttribs(unsigned program,
+                                 const AttribBinding* bindings, int count) {
+        (void)program; (void)bindings; (void)count;
+        return 0;
+    }
+
+    /* [V] Slot 43 (0x158): ST = 0x77f0ee4: single shader compile:
+     * type 0 -> 0x8b31 else 0x8b30; glCreateShader/ShaderSource/CompileShader;
+     * on compile failure glGetShaderInfoLog(1024), logs
+     * "preload: %s shader error" when the log-level gate permits, deletes
+     * shader, returns 0. Returns shader object on success. */
+    virtual unsigned compileShaderObject(int type, const char* source) {
+        (void)type; (void)source;
+        return 0;
+    }
+
+    /* [V] Slot 44 (0x160): ST = 0x77f0fc8: if vs && fs: glCreateProgram,
+     * attach vs/fs, bind "lb_a%d" per binding byte[2], set
+     * glProgramParameteri(prog, 0x8257, 1), link, detach both, check link
+     * status, delete program on failure. Returns raw GL program or 0
+     * (shader objects are NOT deleted here). */
+    virtual unsigned createProgramObjects(unsigned vs, unsigned fs,
+                                          const AttribBinding* bindings,
+                                          int count) {
+        (void)vs; (void)fs; (void)bindings; (void)count;
         return 0;
     }
 
     /* [V] Slot 45 (0x168): linkShaderObjects — default body at 0x77f10d0
-     * (WEAK, shared): { p = slot44(vs, fs, bindings, count);
-     *                   slot42(p, bindings, count); }.
-     * ST uses the default; WR = 0x780f294 (own). Ghidra argc=5. */
-    virtual void linkShaderObjects(unsigned vs, unsigned fs,
-                                   const AttribBinding* bindings, int count) {
-        unsigned p = createProgram(vs, fs, bindings, count);
-        bindAttribs(p, bindings, count);
+     * (WEAK, shared): p = slot44(vs, fs, bindings, count);
+     *                 return slot42(this, p, bindings, count); */
+    virtual unsigned linkShaderObjects(unsigned vs, unsigned fs,
+                                       const AttribBinding* bindings, int count) {
+        unsigned p = createProgramObjects(vs, fs, bindings, count);
+        return bindAttribs(p, bindings, count);
     }
 
     /* [V] Slot 46 (0x170): getProgramBinary. ST = 0x77f1120: resolves the
-     * program (handles >= 0xC0000000 as pipeline handles into the +0xdd8
-     * pool, else handles into the +0xda8 pool, 0x188-byte entries), checks
-     * entry validity (+8 != 0, +0x5c == 0), glGetProgramiv(GL_PROGRAM_BINARY_LENGTH
-     * = 0x8741), grows the output buffer, glGetProgramBinary, *format =
-     * binary format, returns written > 0. Caller: programCachePut
-     * (0x783d61c). Ghidra argc=4. */
+     * program (pipeline handle range -> +0xdd8 vector, else h-1 -> +0xda8
+     * vector, 0x188-byte entries), requires entry active (+4 != 0) and
+     * pipeline flag (+0x170) == 0; glGetProgramiv(GL_PROGRAM_BINARY_LENGTH
+     * 0x8741), grows out buffer (grow by delta when len > capacity), copies
+     * dataEnd/capEnd, glGetProgramBinary, *format = binary format, returns
+     * written > 0. Caller: programCachePut (0x783d61c). */
     virtual bool getProgramBinary(unsigned program, ProgramBinary* out,
                                   unsigned* format) {
+        (void)program; (void)out; (void)format;
         return false;
     }
 
     /* [V] Slot 47 (0x178): loadProgramBinary. ST = 0x77f12b8:
      * prog = glCreateProgram(); glProgramBinary(prog, format, binary, size);
-     * glGetProgramiv(prog, GL_LINK_STATUS = 0x8B82, &linked); if (!linked)
-     * { glDeleteProgram(prog); return 0; } return prog.
-     * Ghidra argc=4. */
+     * glGetProgramiv(prog, GL_LINK_STATUS 0x8B82, &linked); if (!linked)
+     * { glDeleteProgram(prog); return 0; } return prog. */
     virtual unsigned loadProgramBinary(unsigned format, const void* binary,
                                        uint64_t size) {
+        (void)format; (void)binary; (void)size;
         return 0;
     }
 
     /* [V] Slot 48 (0x180): programFromBinary — default body at 0x77f1330
-     * (WEAK, shared): { p = slot47(format, binary, size);
-     *                   return bindAttribs-ish slot42(p, bindings, count); }.
-     * NOTE: Ghidra typed the default void (tail call) but programCacheGet
-     * uses the return value — the default returns the program handle via
-     * the tail-called bindAttribs. ST uses the default; WR = 0x780f64c.
-     * True signature = 6 args (this + 5); Ghidra's argc=3 is wrong. */
+     * (WEAK, shared): p = slot47(format, binary, size);
+     *                 return slot42(this, p, bindings, count); */
     virtual unsigned programFromBinary(unsigned format, const void* binary,
                                        uint64_t size,
                                        const AttribBinding* bindings,
@@ -357,26 +416,62 @@ public:
         return bindAttribs(p, bindings, count);
     }
 
-    /* [P] Slot 49 (0x188): useProgramStages. ST = 0x77f1380:
-     * glGenProgramPipelines / glUseProgramStages / glBindProgramPipeline /
-     * glUseProgram. Ghidra argc=2 (suspicious — likely more). */
-    virtual void slot49() {}
+    /* [V] Slot 49 (0x188): ST = 0x77f1380: useProgram(handle): resolves
+     * entry; if valid && active(+4) sets this+0xdfc = handle else 0; then
+     * applies the current program/pipeline (0x77fe9e0). */
+    virtual void useProgram(unsigned handle) { (void)handle; }
 
-    /* [P] Slot 50 (0x190): uniform upload. ST = 0x77f1438 (211L):
-     * glGetUniformLocation + glUniform4fv (UBO path). Ghidra argc=4. */
-    virtual void slot50() {}
+    /* [V] Slot 50 (0x190): ST = 0x77f1438: setUniform4fv(name, values,
+     * count): resolves current handle (this+0xdfc); valid && !pipeline;
+     * look up name in entry+0xd8 unordered_map<string,int>; on miss
+     * glGetUniformLocation + insert; if loc >= 0 glUniform4fv(loc, count,
+     * values). (The strlen >= SIZE_MAX-16 constant-array overflow branch is
+     * unreachable for valid strings.) */
+    virtual void setUniform4fv(const char* name, const float* values,
+                               int count) {
+        (void)name; (void)values; (void)count;
+    }
 
-    /* [?] Slot 51 (0x198): ST = 0x77f1698 (113L). Ghidra argc=5. */
-    virtual void slot51() {}
+    /* [V] Slot 51 (0x198): ST = 0x77f1698: float constants
+     * (type, reg, values, count). Limits 256/224 (PS), clamps count;
+     * region this + type*0x1000 + reg*16 + 0xedc; memcmp == 0 ->
+     * ++this+0x230 and return; else memcpy, ++this+type*4+0x4268,
+     * minDirty this+type*4+0x67c = min(reg*16), epoch64 ++this+0x2ee0,
+     * reg stamps this+type*0x800+0x2ee8+reg*8, block stamps
+     * this+type*0x80+0x3ee8+(reg>>4)*8. */
+    virtual void setFloatConstants(int type, unsigned reg, const float* values,
+                                   int count) {
+        (void)type; (void)reg; (void)values; (void)count;
+    }
 
-    /* [?] Slot 52 (0x1a0): ST = 0x77f1880 (19L). Ghidra argc=5. */
-    virtual void slot52() {}
+    /* [V] Slot 52 (0x1a0): ST = 0x77f1880: bool constants (type, reg,
+     * values, count). reg > 15 return; clamp 16-reg; memcpy count*16 bytes
+     * to this+(type?0x100:0)+reg*16+0x3fe8; ++counter
+     * this+(type?0xc:0x8)+0x4268. */
+    virtual void setBoolConstants(int type, unsigned reg, const void* values,
+                                  int count) {
+        (void)type; (void)reg; (void)values; (void)count;
+    }
 
-    /* [?] Slot 53 (0x1a8): ST = 0x77f1900 (19L). Ghidra argc=5. */
-    virtual void slot53() {}
+    /* [V] Slot 53 (0x1a8): ST = 0x77f1900: int constants (type, reg,
+     * values, count). reg > 15 return; clamp 16-reg; memcpy count*4 bytes
+     * to this+(type?0x40:0)+reg*4+0x41e8; ++counter
+     * this+(type?0x14:0x10)+0x4268. */
+    virtual void setIntConstants(int type, unsigned reg, const void* values,
+                                 int count) {
+        (void)type; (void)reg; (void)values; (void)count;
+    }
 
-    /* [?] Slot 54 (0x1b0): ST = 0x77f1978 (64L). Ghidra argc=4. */
-    virtual void slot54() {}
+    /* [V] Slot 54 (0x1b0): ST = 0x77f1978: drawArrays(mode, first, count).
+     * Flush texture/sampler state and resolve current entry (0x77ff544);
+     * if count==0 or no entry return; apply vertex state (0x77ffd50) and
+     * post-apply (0x77ffbc4); primitive/count mapping:
+     *   1->(0,count), 2->(1,count*2), 3->(3,count+1), 4->(4,count*3),
+     *   5->(5,count+2), 6->(6,count+2), default->(4,count+2) then
+     * update command tracker (0x7800398) and glDrawArrays(prim, first, n). */
+    virtual void draw(int mode, unsigned first, unsigned count) {
+        (void)mode; (void)first; (void)count;
+    }
 
     /* [P] Slot 55 (0x1b8): draw variants. ST = 0x77f1ab4:
      * glDrawElements / glDrawElementsBaseVertex /
