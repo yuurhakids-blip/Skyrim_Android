@@ -22,17 +22,18 @@ public class ExportEvidence extends GhidraScript {
             out.println("IMAGE_BASE " + currentProgram.getImageBase());
             for (int i = 1; i < args.length; i++) {
                 Address requested = toAddr(args[i]);
-                Function function = getFunctionAt(requested);
-                if (function == null) function = getFunctionContaining(requested);
-                out.println("===== requested " + requested + " =====");
-                MemoryBlock block = currentProgram.getMemory().getBlock(requested);
+                Address mapped = requested.add(currentProgram.getImageBase().getOffset());
+                Function function = getFunctionAt(mapped);
+                if (function == null) function = getFunctionContaining(mapped);
+                out.println("===== requested " + requested + " mapped " + mapped + " =====");
+                MemoryBlock block = currentProgram.getMemory().getBlock(mapped);
                 out.println("BLOCK " + (block == null ? "NONE" : block.getName() + " " + block.getStart() + ".." + block.getEnd()));
                 byte[] rawBytes = new byte[16];
-                int byteCount = block == null ? 0 : currentProgram.getMemory().getBytes(requested, rawBytes);
+                int byteCount = block == null ? 0 : currentProgram.getMemory().getBytes(mapped, rawBytes);
                 StringBuilder hex = new StringBuilder();
                 for (int b = 0; b < byteCount; b++) hex.append(String.format("%02x", rawBytes[b] & 0xff));
                 out.println("BYTES " + hex);
-                Instruction instruction = currentProgram.getListing().getInstructionAt(requested);
+                Instruction instruction = currentProgram.getListing().getInstructionAt(mapped);
                 out.println("INSTRUCTION " + (instruction == null ? "NONE" : instruction));
                 if (function == null) {
                     out.println("NO FUNCTION");
