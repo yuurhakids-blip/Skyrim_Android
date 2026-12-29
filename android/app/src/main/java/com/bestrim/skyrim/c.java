@@ -73,7 +73,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public final b W;
 
         public final n f24a;
-    public long a0;
+    public long a0x;
     public final com.bestrim.skyrim.a b;
     public boolean b0;
     public final p c;
@@ -82,7 +82,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public boolean d0;
     public final SparseArray e;
     public boolean e0;
-    public a.a f;
+    public a f;
     public String[] f0;
     public q g;
     public final m g0;
@@ -112,7 +112,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public int s0;
     public boolean t;
     public int t0;
-    public a.a u;
+    public a u;
     public int u0;
     public float v;
     public int v0;
@@ -125,7 +125,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public q z;
     public boolean z0;
 
-    public c(Context context, n nVar, com.bestrim.skyrim.a aVar, p pVar) throws Throwable {
+    public c(Context context, n nVar, com.bestrim.skyrim.a aVar, p pVar) {
         super(context);
         this.e = new SparseArray();
         this.A = new Paint(1);
@@ -188,11 +188,14 @@ public final class c extends View implements InputManager.InputDeviceListener {
         this.F.setTextAlign(Paint.Align.CENTER);
         this.F.setTypeface(Typeface.create("sans-serif-condensed", 0));
         this.H.setTypeface(a0.f(context));
+        // final field K is assigned exactly once via a local (javac rejects a
+        // blank final assigned in both try and catch — jadx artifact).
+        Vibrator k = null;
         try {
-            this.K = (Vibrator) context.getSystemService("vibrator");
+            k = (Vibrator) context.getSystemService("vibrator");
         } catch (Throwable unused) {
-            this.K = null;
         }
+        this.K = k;
         this.L = (InputManager) context.getSystemService("input");
         this.o = nVar.K;
         this.f = this.f24a.a("stick");
@@ -219,14 +222,6 @@ public final class c extends View implements InputManager.InputDeviceListener {
                         return;
                     }
                     fileOutputStream.write(bArr, 0, i);
-                    if (inputStreamOpen != null) {
-                        try {
-                            inputStreamOpen.close();
-                        } catch (Throwable th) {
-                            th.addSuppressed(th);
-                        }
-                    }
-                    throw th;
                 }
             } catch (Throwable th2) {
                 try {
@@ -295,7 +290,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         return (long) Math.max(60.0f, Math.min(180.0f, fA * 2.5f));
     }
 
-    public static int v(a.com.bestrim.skyrim.a aVar) {
+    public static int v(a aVar) {
         if (aVar.b != 0) {
             return -1;
         }
@@ -359,7 +354,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
             if (i >= nVar.N.size()) {
                 break;
             }
-            a.com.bestrim.skyrim.a aVar = (a.a) nVar.N.get(i);
+            a aVar = (a) nVar.N.get(i);
             if (aVar.b == 0) {
                 if ((aVar.o ? aVar.s : aVar.r) && !zS) {
                     i2 |= aVar.e;
@@ -377,8 +372,8 @@ public final class c extends View implements InputManager.InputDeviceListener {
         if (this.n) {
             i2 |= 256;
         }
-        if (this.a0 != 0) {
-            long jUptimeMillis = SystemClock.uptimeMillis() - this.a0;
+        if (this.a0x != 0) {
+            long jUptimeMillis = SystemClock.uptimeMillis() - this.a0x;
             if (jUptimeMillis < 950) {
                 i2 &= -257;
                 if (jUptimeMillis < 700) {
@@ -388,7 +383,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     }
                 }
             } else {
-                this.a0 = 0L;
+                this.a0x = 0L;
             }
         }
         int iRound = Math.round(this.l * 32767.0f);
@@ -403,12 +398,12 @@ public final class c extends View implements InputManager.InputDeviceListener {
         }
     }
 
-    public final float B(a.com.bestrim.skyrim.a aVar) {
+    public final float B(a aVar) {
         return aVar.l * this.d * this.f24a.o * 0.5f;
     }
 
     /* JADX WARN: Code duplicated, block: B:32:0x004f  */
-    public final void C(a.com.bestrim.skyrim.a aVar) {
+    public final void C(a aVar) {
         int i = aVar.b;
         if (i != 0) {
             if (i == 2) {
@@ -447,8 +442,8 @@ public final class c extends View implements InputManager.InputDeviceListener {
         invalidate();
     }
 
-    public final void D() throws Throwable {
-        a.com.bestrim.skyrim.a aVar;
+    public final void D() {
+        a aVar;
         for (int i = 0; i < this.e.size(); i++) {
             q qVar = (q) this.e.valueAt(i);
             if (qVar.b == 1 && (aVar = qVar.c) != null && aVar.b == 3) {
@@ -469,7 +464,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         this.z = null;
         p();
         long jUptimeMillis = SystemClock.uptimeMillis();
-        for (a.com.bestrim.skyrim.a aVar3 : this.f24a.N) {
+        for (a aVar3 : this.f24a.N) {
             aVar3.t = 0;
             int i2 = aVar3.b;
             if (i2 == 2 || (i2 == 0 && !aVar3.o)) {
@@ -482,7 +477,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
             }
         }
         if (this.t || this.r) {
-            this.a0 = 0L;
+            this.a0x = 0L;
             this.b0 = false;
         }
         I();
@@ -534,7 +529,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         canvas.drawRoundRect(rectF, f, f, paint);
     }
 
-    public final void H(a.com.bestrim.skyrim.a aVar, long j) {
+    public final void H(a aVar, long j) {
         int i = aVar.b;
         if (i == 2 || (i == 0 && !aVar.o)) {
             boolean z = aVar.t > 0 || j < aVar.u;
@@ -565,7 +560,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
             if (i >= nVar.N.size()) {
                 break;
             }
-            a.com.bestrim.skyrim.a aVar = (a.a) nVar.N.get(i);
+            a aVar = (a) nVar.N.get(i);
             H(aVar, jUptimeMillis);
             int i2 = aVar.b;
             if ((i2 == 2 || (i2 == 0 && !aVar.o)) && aVar.t == 0) {
@@ -585,7 +580,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         }
     }
 
-    public final int J(a.com.bestrim.skyrim.a aVar) {
+    public final int J(a aVar) {
         if (this.f24a.F) {
             return aVar.i;
         }
@@ -634,7 +629,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     }
 
     public final void L() {
-        a.com.bestrim.skyrim.a aVar = this.f;
+        a aVar = this.f;
         if (aVar == null) {
             return;
         }
@@ -676,8 +671,8 @@ public final class c extends View implements InputManager.InputDeviceListener {
         }
     }
 
-    public final void d() throws Throwable {
-        boolean z;
+    public final void d() {
+        boolean z = false;
         try {
             int[] deviceIds = InputDevice.getDeviceIds();
             int length = deviceIds.length;
@@ -716,7 +711,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
     public final void e() {
         Iterator it = this.f24a.N.iterator();
         while (it.hasNext()) {
-            ((a.a) it.next()).s = false;
+            ((a) it.next()).s = false;
         }
         A();
         invalidate();
@@ -768,7 +763,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         }
     }
 
-    public final boolean h(a.com.bestrim.skyrim.a aVar) {
+    public final boolean h(a aVar) {
         int i;
         if (!this.f24a.D || this.r) {
             return false;
@@ -806,10 +801,10 @@ public final class c extends View implements InputManager.InputDeviceListener {
     /* JADX WARN: Code duplicated, block: B:134:0x043b  */
     /* JADX WARN: Code duplicated, block: B:135:0x043e  */
     /* JADX WARN: Code duplicated, block: B:138:0x0460  */
-    public final void j(Canvas canvas, a.com.bestrim.skyrim.a aVar, boolean z) {
+    public final void j(Canvas canvas, a aVar, boolean z) {
         int iM;
         int i;
-        int iO;
+        int iO = 0;
         int i2;
         float fMeasureText;
         String str;
@@ -1054,7 +1049,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         }
     }
 
-    public final void l(Canvas canvas, a.com.bestrim.skyrim.a aVar) {
+    public final void l(Canvas canvas, a aVar) {
         String[] strArr = this.f0;
         if (strArr == null) {
             strArr = new String[]{"-- FPS", "CPU --", "GPU --", "RAM --", "API --"};
@@ -1100,8 +1095,8 @@ public final class c extends View implements InputManager.InputDeviceListener {
     }
 
     public final void m(Canvas canvas, String str, float f, float f2, float f3, int i) {
-        float f4;
-        float f5;
+        float f4 = 0.0f;
+        float f5 = 0.0f;
         float f6 = f3 * 0.42f;
         Paint paint = this.A;
         paint.setColor(i);
@@ -1282,21 +1277,21 @@ public final class c extends View implements InputManager.InputDeviceListener {
         boolean z;
         int i;
         q qVar;
-        boolean z2;
-        int i2;
-        float f;
-        float f2;
+        boolean z2 = false;
+        int i2 = 0;
+        float f = 0.0f;
+        float f2 = 0.0f;
         float f3;
         int iJ;
         float f4;
         boolean z3 = this.s;
         n nVar2 = this.f24a;
         if (z3) {
-            a.com.bestrim.skyrim.a aVarA = nVar2.a("fps");
+            a aVarA = nVar2.a("fps");
             if (aVarA != null && this.d0) {
                 l(canvas, aVarA);
             }
-            a.com.bestrim.skyrim.a aVarA2 = nVar2.a("kbd");
+            a aVarA2 = nVar2.a("kbd");
             if (aVarA2 != null) {
                 j(canvas, aVarA2, false);
                 return;
@@ -1333,7 +1328,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
             if (i4 >= size) {
                 break;
             }
-            a.com.bestrim.skyrim.a aVar = (a.a) nVar2.N.get(i4);
+            a aVar = (a) nVar2.N.get(i4);
             if (aVar.b != 4) {
                 if ((!z4 || "hide".equals(aVar.f0a)) && ((aVar.n || this.r) && !h(aVar))) {
                     if (aVar.b == i3) {
@@ -1637,23 +1632,23 @@ public final class c extends View implements InputManager.InputDeviceListener {
     }
 
     @Override // android.hardware.input.InputManager.InputDeviceListener
-    public final void onInputDeviceAdded(int i) throws Throwable {
+    public final void onInputDeviceAdded(int i) {
         d();
     }
 
     @Override // android.hardware.input.InputManager.InputDeviceListener
-    public final void onInputDeviceChanged(int i) throws Throwable {
+    public final void onInputDeviceChanged(int i) {
         d();
     }
 
     @Override // android.hardware.input.InputManager.InputDeviceListener
-    public final void onInputDeviceRemoved(int i) throws Throwable {
+    public final void onInputDeviceRemoved(int i) {
         d();
     }
 
     @Override // android.view.View
     public final void onLayout(boolean z, int i, int i2, int i3, int i4) {
-        int safeInsetBottom;
+        int safeInsetBottom = 0;
         int safeInsetTop;
         int safeInsetRight;
         super.onLayout(z, i, i2, i3, i4);
@@ -1778,18 +1773,18 @@ public final class c extends View implements InputManager.InputDeviceListener {
     /* JADX WARN: Code duplicated, block: B:359:0x0731 A[EDGE_INSN: B:359:0x0731->B:331:0x0731 BREAK  A[LOOP:5: B:225:0x04a3->B:232:0x04c5], SYNTHETIC] */
     /* JADX WARN: Code duplicated, block: B:364:0x070d A[SYNTHETIC] */
     @Override // android.view.View
-    public final boolean onTouchEvent(MotionEvent motionEvent) throws Throwable {
+    public final boolean onTouchEvent(MotionEvent motionEvent) {
         int actionIndex;
         q qVar;
-        a.com.bestrim.skyrim.a aVarT;
-        a.com.bestrim.skyrim.a aVar;
+        a aVarT;
+        a aVar;
         boolean z;
         boolean z2;
         com.bestrim.skyrim.a aVar2;
         long j;
         int i;
         n nVar;
-        a.com.bestrim.skyrim.a aVar3;
+        a aVar3;
         int i2;
         boolean z3;
         boolean z4;
@@ -1798,8 +1793,8 @@ public final class c extends View implements InputManager.InputDeviceListener {
         q qVar2;
         SparseArray sparseArray;
         q qVar3;
-        a.com.bestrim.skyrim.a aVarT2;
-        int i3;
+        a aVarT2;
+        int i3 = 0;
         int i4;
         RectF[] rectFArr;
         boolean z5;
@@ -1808,7 +1803,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         q qVar4;
         char c;
         int i5;
-        a.com.bestrim.skyrim.a aVarT3;
+        a aVarT3;
         int historySize;
         int i6;
         long j2;
@@ -1818,7 +1813,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
         int iRound2;
         boolean z6;
         SparseArray sparseArray3;
-        a.com.bestrim.skyrim.a aVarA;
+        a aVarA;
         Vibrator vibrator;
         int source = motionEvent.getSource();
         if ((source & 8194) == 8194 || (source & 1048584) == 1048584) {
@@ -2012,30 +2007,37 @@ public final class c extends View implements InputManager.InputDeviceListener {
                             }
                             float f7 = qVar.f;
                             float f8 = qVar.g;
+                            // Faithful to bytecode (smali 2012-2126 of reference
+                            // classes.dex): loop runs while i < N.size(); enter the
+                            // distance check when aVar3.n is TRUE; z2 = false on
+                            // normal exit, z2 = true on hit. jadx rendered the loop
+                            // condition and the n-check inverted and emitted an
+                            // invalid `break` for the forward goto to the loop
+                            // continuation — corrected here against the bytecode.
                             if (s()) {
                                 z2 = false;
-                                break;
-                            }
-                            i = 0;
-                            while (true) {
-                                nVar = this.f24a;
-                                if (i < nVar.N.size()) {
-                                    z2 = false;
-                                    break;
-                                }
-                                aVar3 = (a.a) nVar.N.get(i);
-                                if (!aVar3.n && (i2 = aVar3.b) != 1 && i2 != 4 && !h(aVar3)) {
-                                    float fB2 = B(aVar3);
-                                    float width2 = f7 - (aVar3.j * getWidth());
-                                    float height3 = f8 - (aVar3.k * getHeight());
-                                    float f9 = (height3 * height3) + (width2 * width2);
-                                    float f10 = (this.d * 10.0f) + (fB2 * 1.6f);
-                                    if (f9 <= f10 * f10) {
-                                        z2 = true;
+                            } else {
+                                i = 0;
+                                while (true) {
+                                    nVar = this.f24a;
+                                    if (i >= nVar.N.size()) {
+                                        z2 = false;
                                         break;
                                     }
+                                    aVar3 = (a) nVar.N.get(i);
+                                    if (aVar3.n && (i2 = aVar3.b) != 1 && i2 != 4 && !h(aVar3)) {
+                                        float fB2 = B(aVar3);
+                                        float width2 = f7 - (aVar3.j * getWidth());
+                                        float height3 = f8 - (aVar3.k * getHeight());
+                                        float f9 = (height3 * height3) + (width2 * width2);
+                                        float f10 = (this.d * 10.0f) + (fB2 * 1.6f);
+                                        if (f9 <= f10 * f10) {
+                                            z2 = true;
+                                            break;
+                                        }
+                                    }
+                                    i++;
                                 }
-                                i++;
                             }
                             if (z2) {
                                 this.s0++;
@@ -2093,7 +2095,6 @@ public final class c extends View implements InputManager.InputDeviceListener {
                         while (true) {
                             rectFArr = this.B0;
                             if (i4 >= rectFArr.length) {
-                                break;
                                 break;
                             }
                             if (!rectFArr[i4].contains(qVar2.f, qVar2.g)) {
@@ -2220,21 +2221,35 @@ public final class c extends View implements InputManager.InputDeviceListener {
                                 }
                                 float f15 = qVar.f;
                                 float f16 = qVar.g;
+                                // UNRESOLVED jadx garble — see analysis notes. This
+                                // site's `if (s())` maps (by elimination: onTouchEvent
+                                // has exactly 2 s() calls; the other maps to the loop
+                                // above) to reference smali 1697, which is a
+                                // single-element check (corner-region test on
+                                // this.f24a.p/.s, else sqrt-distance to the `f`
+                                // element <= B(f)*1.3) — NOT a loop. jadx rendered it
+                                // as an empty N-loop and emitted an invalid `break`.
+                                // Kept crash-safe here (loop condition fixed to
+                                // i >= size; the jadx rendering would call N.get(i)
+                                // on an empty list) and behaviorally inert (z2 =
+                                // false), matching the rendered net effect. Faithful
+                                // reconstruction needs the smali-field → renamed-Java-
+                                // field mapping first (roadmap follow-up).
                                 if (s()) {
                                     z2 = false;
-                                    break;
-                                }
-                                i = 0;
-                                while (true) {
-                                    nVar = this.f24a;
-                                    if (i < nVar.N.size()) {
-                                        z2 = false;
-                                        break;
+                                } else {
+                                    i = 0;
+                                    while (true) {
+                                        nVar = this.f24a;
+                                        if (i >= nVar.N.size()) {
+                                            z2 = false;
+                                            break;
+                                        }
+                                        aVar3 = (a) nVar.N.get(i);
+                                        if (!aVar3.n) {
+                                        }
+                                        i++;
                                     }
-                                    aVar3 = (a.a) nVar.N.get(i);
-                                    if (!aVar3.n) {
-                                    }
-                                    i++;
                                 }
                                 if (z2) {
                                     this.s0++;
@@ -2300,14 +2315,14 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     if (qVar9.b == 5 && qVar9.c != null) {
                         float fMax = Math.max(getWidth(), 1);
                         float fMax2 = Math.max(getHeight(), 1);
-                        a.com.bestrim.skyrim.a aVar4 = qVar9.c;
+                        a aVar4 = qVar9.c;
                         float fRound = qVar9.d - this.v;
                         float f17 = this.f24a.H * this.d;
                         if (f17 > 0.0f) {
                             fRound = Math.round(fRound / f17) * f17;
                         }
                         aVar4.j = a.a(fRound / fMax, 0.0f, 1.0f);
-                        a.com.bestrim.skyrim.a aVar5 = qVar9.c;
+                        a aVar5 = qVar9.c;
                         float fRound2 = qVar9.e - this.w;
                         float f18 = this.f24a.H * this.d;
                         if (f18 > 0.0f) {
@@ -2319,7 +2334,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                 }
             } else {
                 float fI = i(qVar6.d, qVar6.e, qVar7.d, qVar7.e);
-                a.com.bestrim.skyrim.a aVar6 = this.u;
+                a aVar6 = this.u;
                 float fMax3 = (this.y * fI) / this.x;
                 n nVar3 = this.f24a;
                 int i15 = nVar3.H;
@@ -2464,7 +2479,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                         i16 = i16;
                     } else {
                         c = 0;
-                        a.com.bestrim.skyrim.a aVar9 = qVar10.c;
+                        a aVar9 = qVar10.c;
                         if (aVar9 != null) {
                             if (qVar10.i || !this.f24a.u || aVar9.b != 0 || aVar9.o || (aVarT3 = t(x6, y6, false)) == null || aVarT3 == aVar9 || aVarT3.b != 0 || aVarT3.o) {
                                 if (aVar9.q ? aVar9.p : this.f24a.G && ((i5 = aVar9.b) == 0 || i5 == i7)) {
@@ -2536,9 +2551,9 @@ public final class c extends View implements InputManager.InputDeviceListener {
 
     /* JADX WARN: Code duplicated, block: B:126:? A[RETURN, SYNTHETIC] */
     /* JADX WARN: Code duplicated, block: B:59:0x0155  */
-    public final void q(q qVar, boolean z) throws Throwable {
+    public final void q(q qVar, boolean z) {
         int i;
-        a.com.bestrim.skyrim.a aVar;
+        a aVar;
         int i2;
         int i3 = qVar.b;
         com.bestrim.skyrim.a aVar2 = this.b;
@@ -2550,7 +2565,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                 if (qVar.i) {
                     aVar2.d(false);
                 }
-                a.com.bestrim.skyrim.a aVar3 = qVar.c;
+                a aVar3 = qVar.c;
                 if (aVar3 == null) {
                     return;
                 }
@@ -2579,7 +2594,6 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     Pad.i(0, 0);
                 }
                 break;
-                break;
             case 4:
             default:
                 return;
@@ -2590,7 +2604,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                 if (qVar.c == null || z || i(qVar.f, qVar.g, qVar.d, qVar.e) >= 12.0f * f) {
                     return;
                 }
-                a.com.bestrim.skyrim.a aVar4 = qVar.c;
+                a aVar4 = qVar.c;
                 if (!aVar4.q) {
                     if (aVar4.b == 4) {
                         F(!this.d0);
@@ -2611,7 +2625,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                 float fB = B(aVar4);
                 float f4 = 0.6f * fB;
                 if (i(f2, f3, (aVar4.j * ((float) getWidth())) - f4, (aVar4.k * ((float) getHeight())) + f4) <= (f * 8.0f) + Math.min(fB * 0.42f, 13.0f * f)) {
-                    a.com.bestrim.skyrim.a aVar5 = qVar.c;
+                    a aVar5 = qVar.c;
                     aVar5.t = 0;
                     aVar5.r = false;
                     nVar.N.remove(aVar5);
@@ -2663,7 +2677,6 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     this.z0 = true;
                 }
                 break;
-                break;
             case 10:
                 if (!z && i(qVar.f, qVar.g, qVar.d, qVar.e) < f * 16.0f && (i = qVar.j) >= 1 && i <= a.x.length) {
                     int i5 = i - 1;
@@ -2681,7 +2694,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                                 int i8 = i7 % 8;
                                 if (a.f(i5)) {
                                     int iD = (a.d(i5) - 8) + 1;
-                                    aVar = new a.a();
+                                    aVar = new a();
                                     aVar.f0a = "hk" + iD;
                                     aVar.b = 2;
                                     aVar.c = Integer.toString(iD);
@@ -2693,7 +2706,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                                     aVar.n = true;
                                     aVar.q = true;
                                 } else {
-                                    aVar = new a.a();
+                                    aVar = new a();
                                     aVar.f0a = a.e(i5);
                                     aVar.b = 2;
                                     aVar.c = strArr[i5][0];
@@ -2759,17 +2772,17 @@ public final class c extends View implements InputManager.InputDeviceListener {
         return this.o || (this.p && this.f24a.x && !this.q);
     }
 
-    public final a.a t(float f, float f2, boolean z) {
+    public final a t(float f, float f2, boolean z) {
         int i = 0;
         boolean z2 = s() && !z;
-        a.com.bestrim.skyrim.a aVar = null;
+        a aVar = null;
         float f3 = Float.MAX_VALUE;
         while (true) {
             n nVar = this.f24a;
             if (i >= nVar.N.size()) {
                 return aVar;
             }
-            a.com.bestrim.skyrim.a aVar2 = (a.a) nVar.N.get(i);
+            a aVar2 = (a) nVar.N.get(i);
             int i2 = aVar2.b;
             if (((i2 != 1 && i2 != 4) || z) && ((z || aVar2.n) && ((z || !h(aVar2)) && (!z2 || "hide".equals(aVar2.f0a))))) {
                 float fB = B(aVar2);
@@ -2803,7 +2816,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
 
     public final float y() {
         float fB;
-        a.com.bestrim.skyrim.a aVar = this.f;
+        a aVar = this.f;
         if (aVar != null) {
             fB = B(aVar);
         } else {
@@ -2814,7 +2827,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
 
     /* JADX WARN: Code duplicated, block: B:38:0x0087  */
     /* JADX WARN: Code duplicated, block: B:46:0x00a0  */
-    public final void z(a.com.bestrim.skyrim.a aVar) {
+    public final void z(a aVar) {
         boolean z;
         Vibrator vibrator;
         long jUptimeMillis = SystemClock.uptimeMillis();
@@ -2849,7 +2862,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     if (i4 >= arrayList.size() || z2) {
                         break;
                     }
-                    a.com.bestrim.skyrim.a aVar2 = (a.a) arrayList.get(i4);
+                    a aVar2 = (a) arrayList.get(i4);
                     if (aVar2.b == 0 && (aVar2.e & 256) != 0) {
                         if (aVar2.o) {
                             if (aVar2.s) {
@@ -2873,7 +2886,7 @@ public final class c extends View implements InputManager.InputDeviceListener {
                     }
                 }
                 if (z) {
-                    this.a0 = jUptimeMillis;
+                    this.a0x = jUptimeMillis;
                     this.b0 = false;
                     this.w0++;
                     Handler handler = this.O;

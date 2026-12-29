@@ -65,20 +65,20 @@ public final class n {
     /* JADX WARN: Code duplicated, block: B:82:0x042d  */
     /* JADX WARN: Code duplicated, block: B:89:0x0452  */
     /* JADX WARN: Code duplicated, block: B:91:0x0460 A[ORIG_RETURN, RETURN] */
-    public n(String str) throws Throwable {
+    public n(String str) {
         JSONArray jSONArray;
         ArrayList arrayList;
         String str2;
         String str3;
         String str4;
-        JSONArray jSONArray2;
+        JSONArray jSONArray2 = null;
         int i;
         JSONObject jSONObjectOptJSONObject;
         a aVarA;
         String str5;
-        String str6;
+        String str6 = null;
         String str7;
-        ArrayList arrayList2;
+        ArrayList arrayList2 = null;
         a aVarC;
         Object[] objArr;
         this.f11a = 1.0f;
@@ -370,9 +370,10 @@ public final class n {
         }
     }
 
-    public static JSONObject b(File file) throws Throwable {
+    public static JSONObject b(File file) {
         FileInputStream fileInputStream;
         FileInputStream fileInputStream2 = null;
+        Throwable th = null;
         if (file != null && file.isFile()) {
             try {
                 fileInputStream = new FileInputStream(file);
@@ -401,8 +402,7 @@ public final class n {
                         }
                     }
                     return null;
-                } catch (Throwable th) {
-                    th = th;
+                } catch (Throwable th3) {
                     fileInputStream2 = fileInputStream;
                     if (fileInputStream2 != null) {
                         try {
@@ -410,7 +410,7 @@ public final class n {
                         } catch (Exception unused4) {
                         }
                     }
-                    throw th;
+                    throw th3;
                 }
             } catch (Exception unused5) {
                 fileInputStream = null;
@@ -430,7 +430,7 @@ public final class n {
         return null;
     }
 
-    public final void c() throws Throwable {
+    public final void c() {
         if (this.O == null) {
             return;
         }
@@ -491,7 +491,8 @@ public final class n {
         return new File(this.O.getPath() + str);
     }
 
-    public final void e(String str) throws Throwable {
+    public final void e(String str) {
+        Throwable th = null;
         File file = this.O;
         File parentFile = file.getParentFile();
         if (parentFile != null && !parentFile.isDirectory()) {
@@ -524,8 +525,7 @@ public final class n {
                     }
                 }
                 this.P = new JSONObject(str);
-            } catch (Throwable th) {
-                th = th;
+            } catch (Throwable th3) {
                 fileOutputStream = fileOutputStream2;
                 if (fileOutputStream != null) {
                     try {
@@ -533,7 +533,7 @@ public final class n {
                     } catch (Exception unused3) {
                     }
                 }
-                throw th;
+                throw th3;
             }
         } catch (Throwable th2) {
             th = th2;

@@ -30,7 +30,7 @@ abstract class Native {
     }
 
     public static synchronized void c(String str) {
-        String absolutePath;
+        String absolutePath = null;
         try {
             if (f20a) {
                 return;

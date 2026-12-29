@@ -13,7 +13,7 @@ public final class s implements View.OnClickListener {
     }
 
     @Override // android.view.View.OnClickListener
-    public final void onClick(View view) throws Throwable {
+    public final void onClick(View view) {
         x xVar = this.f15a;
         xVar.f19a = !xVar.f19a;
         xVar.invalidate();

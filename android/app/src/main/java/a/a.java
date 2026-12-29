@@ -70,11 +70,8 @@ public final class a {
         A = new float[i];
         int i2 = 0;
         int i3 = 0;
-        while (true) {
-            String[][][] strArr4 = w;
-            if (i2 >= strArr4.length) {
-                return;
-            }
+        String[][][] strArr4 = w;
+        while (i2 < strArr4.length) {
             float f = 0.0f;
             for (String[] strArr5 : strArr4[i2]) {
                 float f2 = Integer.parseInt(strArr5[2]) / 100.0f;

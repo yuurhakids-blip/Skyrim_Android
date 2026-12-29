@@ -14,7 +14,7 @@ public final class f implements View.OnClickListener {
     }
 
     @Override // android.view.View.OnClickListener
-    public final void onClick(View view) throws Throwable {
+    public final void onClick(View view) {
         int i = this.f4a;
         h hVar = this.b;
         switch (i) {

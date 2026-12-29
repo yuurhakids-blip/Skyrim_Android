@@ -110,7 +110,6 @@ public final class LaunchLog {
                         bufferedReader.close();
                         return null;
                     }
-                    return null;
                 } catch (Throwable th) {
                     try {
                         bufferedReader.close();
@@ -128,6 +127,10 @@ public final class LaunchLog {
             return strTrim;
         } catch (Throwable unused) {
         }
+        // Bytecode (LaunchLog.smali cfgFolder): the EOF and exception paths both
+        // `return-object v0` where v0 = null (const/4 v0, 0x0 at method entry).
+        // jadx left the outer catch empty with no trailing return.
+        return null;
     }
 
     private static File extFallback(Context context) {
@@ -203,12 +206,6 @@ public final class LaunchLog {
                                             } else {
                                                 fileOutputStream.write(bArr, 0, i2);
                                             }
-                                            try {
-                                                traceInputStream.close();
-                                            } catch (Throwable th) {
-                                                th.addSuppressed(th);
-                                            }
-                                            throw th;
                                         }
                                         fileOutputStream.close();
                                         line("boot", "  crash report saved as " + file.getAbsolutePath());

@@ -140,7 +140,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() { // from class: a.k
             @Override // java.lang.Thread.UncaughtExceptionHandler
             public final void uncaughtException(Thread thread, Throwable th) {
-                this.f8a.lambda$installCrashLog$0(defaultUncaughtExceptionHandler, thread, th);
+                SkyrimActivity.this.lambda$installCrashLog$0(defaultUncaughtExceptionHandler, thread, th);
             }
         });
     }
@@ -349,8 +349,6 @@ public class SkyrimActivity extends SDLActivity implements p, g {
                                             } else {
                                                 fileOutputStream.write(bArr, 0, i2);
                                             }
-                                            traceInputStream.close();
-                                            throw th;
                                         }
                                         fileOutputStream.close();
                                         fileWriter.write("crash report of " + new Date(applicationExitInfoD2.getTimestamp()) + " saved as port/" + string + "\n");
@@ -388,7 +386,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
         }
     }
 
-    private void setupTouch(boolean z) throws Throwable {
+    private void setupTouch(boolean z) {
         boolean z2 = z || Pad.e();
         this.cfg = new n(gameDir());
         Native.g(getIntent().getIntExtra("bbW", 0), getIntent().getIntExtra("bbH", 0));
@@ -457,7 +455,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
             cVar3.invalidate();
         }
         this.overlay.F(this.cfg.I);
-        this.panel = new h(new ContextThemeWrapper(this, R.style.Theme.DeviceDefault), this.cfg, this);
+        this.panel = new h(new ContextThemeWrapper(this, R.style.Theme_DeviceDefault), this.cfg, this);
         RelativeLayout.LayoutParams layoutParams = new RelativeLayout.LayoutParams(-1, -1);
         SDLActivity.mLayout.addView(this.overlay, layoutParams);
         SDLActivity.mLayout.addView(this.panel, new RelativeLayout.LayoutParams(layoutParams));
@@ -501,7 +499,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // org.libsdl.app.SDLActivity, android.app.Activity, android.view.Window.Callback
-    public boolean dispatchKeyEvent(KeyEvent keyEvent) throws Throwable {
+    public boolean dispatchKeyEvent(KeyEvent keyEvent) {
         SDLSurface sDLSurface;
         if (keyEvent.getKeyCode() == 4 && this.overlay != null) {
             if ((this.panel.getVisibility() == 0) || this.overlay.r) {
@@ -565,14 +563,14 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // a.g
-    public void onClosed() throws Throwable {
+    public void onClosed() {
         this.overlay.invalidate();
         this.cfg.c();
         focusGame();
     }
 
     @Override // org.libsdl.app.SDLActivity, android.app.Activity
-    public void onCreate(Bundle bundle) throws Throwable {
+    public void onCreate(Bundle bundle) {
         String str;
         String strGameDir = gameDir();
         if (strGameDir != null) {
@@ -646,7 +644,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
             SDLActivity.mSurface.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // from class: a.j
                 @Override // android.view.View.OnLayoutChangeListener
                 public final void onLayoutChange(View view, int i2, int i3, int i4, int i5, int i6, int i7, int i8, int i9) {
-                    this.f7a.lambda$onCreate$1(view, i2, i3, i4, i5, i6, i7, i8, i9);
+                    SkyrimActivity.this.lambda$onCreate$1(view, i2, i3, i4, i5, i6, i7, i8, i9);
                 }
             });
             SDLActivity.mSurface.getHolder().addCallback(new l(this));
@@ -666,7 +664,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // a.p
-    public void onFpsToggled(boolean z) throws Throwable {
+    public void onFpsToggled(boolean z) {
         n nVar = this.cfg;
         nVar.I = z;
         nVar.c();
@@ -684,7 +682,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // org.libsdl.app.SDLActivity, android.app.Activity
-    public void onPause() throws Throwable {
+    public void onPause() {
         step("onPause");
         i iVar = this.shaders;
         if (iVar != null) {
@@ -736,7 +734,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // a.g
-    public void onResetLayout() throws Throwable {
+    public void onResetLayout() {
         n nVar = this.cfg;
         ArrayList arrayList = nVar.N;
         arrayList.clear();
@@ -752,7 +750,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // org.libsdl.app.SDLActivity, android.app.Activity
-    public void onResume() throws Throwable {
+    public void onResume() {
         super.onResume();
         c cVar = this.overlay;
         if (cVar != null) {
@@ -807,7 +805,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     }
 
     @Override // a.g
-    public void onSettingsChanged() throws Throwable {
+    public void onSettingsChanged() {
         c cVar = this.overlay;
         if (cVar == null) {
             return;

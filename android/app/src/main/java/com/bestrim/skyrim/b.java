@@ -26,13 +26,13 @@ public final class b implements Runnable {
 
     @Override // java.lang.Runnable
     public final void run() {
-        long j;
+        long j = 0;
         int i;
         String[] strArr;
-        int i2;
+        int i2 = -1;
         int i3;
         Throwable th;
-        int iMax;
+        int iMax = 0;
         int i4 = this.f23a;
         View view = this.b;
         switch (i4) {
@@ -54,10 +54,10 @@ public final class b implements Runnable {
                 return;
             case 2:
                 c cVar2 = (c) view;
-                if (cVar2.a0 == 0) {
+                if (cVar2.a0x == 0) {
                     return;
                 }
-                long jUptimeMillis = SystemClock.uptimeMillis() - cVar2.a0;
+                long jUptimeMillis = SystemClock.uptimeMillis() - cVar2.a0x;
                 Handler handler2 = cVar2.O;
                 if (jUptimeMillis < 700) {
                     cVar2.b0 = !cVar2.b0;
@@ -75,7 +75,7 @@ public final class b implements Runnable {
                     handler2.postDelayed(this, (950 - jUptimeMillis) + 1);
                     return;
                 } else {
-                    cVar2.a0 = 0L;
+                    cVar2.a0x = 0L;
                     cVar2.b0 = false;
                     cVar2.A();
                     return;
@@ -164,7 +164,13 @@ public final class b implements Runnable {
                         int iMin = j >= 0 ? Math.min(100, Math.round(((j * 100.0f) / mVar.g) / f)) : -1;
                         String[] strArr2 = {"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/class/kgsl/kgsl-3d0/gpubusy", "/sys/kernel/gpu/gpu_busy"};
                         int i14 = 0;
-                        while (true) {
+                        // Bytecode (b.smali :goto_148): `if (i14 >= 3) goto :cond_1eb`
+                        // — the loop is `while (i14 < 3)`, exiting to the i3/j8/statm
+                        // region. jadx rendered it as `while (true) { if (i14 < 3) ... }`
+                        // with no exit, making the post-loop region unreachable; the
+                        // guard is restored here to the loop condition (the inner
+                        // `if (i14 < 3)` below is now redundant but harmless).
+                        while (i14 < 3) {
                             if (i14 < 3) {
                                 try {
                                     try {

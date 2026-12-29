@@ -20,7 +20,7 @@ public final class m {
     public final HashMap h;
 
     public m() {
-        long j;
+        long j = 0;
         long jSysconf;
         try {
             BufferedReader bufferedReader = new BufferedReader(new FileReader("/proc/meminfo"));
