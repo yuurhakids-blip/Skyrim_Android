@@ -83,6 +83,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Called when we have a valid drawing surface
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
+        com.bestrim.skyrim.LaunchLog.line("SDL surfaceCreated");
         Log.v("SDL", "surfaceCreated()");
         SDLActivity.onNativeSurfaceCreated();
     }
@@ -104,6 +105,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     @Override
     public void surfaceChanged(SurfaceHolder holder,
                                int format, int width, int height) {
+        com.bestrim.skyrim.LaunchLog.line("SDL surfaceChanged " + width + "x" + height);
         Log.v("SDL", "surfaceChanged()");
 
         if (SDLActivity.mSingleton == null) {

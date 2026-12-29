@@ -644,7 +644,22 @@ public class SkyrimActivity extends SDLActivity implements p, g {
             SDLActivity.mSurface.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // from class: a.j
                 @Override // android.view.View.OnLayoutChangeListener
                 public final void onLayoutChange(View view, int i2, int i3, int i4, int i5, int i6, int i7, int i8, int i9) {
+                    step("SDL surface layout changed: " + (i4 - i2) + "x" + (i5 - i3));
                     SkyrimActivity.this.lambda$onCreate$1(view, i2, i3, i4, i5, i6, i7, i8, i9);
+                }
+            });
+            SDLActivity.mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+                @Override
+                public void surfaceCreated(SurfaceHolder holder) {
+                    step("SDL surfaceHolder created");
+                }
+                @Override
+                public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                    step("SDL surfaceHolder changed: " + width + "x" + height);
+                }
+                @Override
+                public void surfaceDestroyed(SurfaceHolder holder) {
+                    step("SDL surfaceHolder destroyed");
                 }
             });
             SDLActivity.mSurface.getHolder().addCallback(new l(this));

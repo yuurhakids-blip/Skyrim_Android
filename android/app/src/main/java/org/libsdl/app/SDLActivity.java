@@ -1880,9 +1880,11 @@ class SDLMain implements Runnable {
         }
 
         Log.v("SDL", "Running main function " + function + " from library " + library);
+        com.bestrim.skyrim.LaunchLog.line("SDLMain entering " + function + " from " + library);
 
         SDLActivity.nativeRunMain(library, function, arguments);
 
+        com.bestrim.skyrim.LaunchLog.line("SDLMain returned from " + function);
         Log.v("SDL", "Finished main function");
 
         if (SDLActivity.mSingleton != null && !SDLActivity.mSingleton.isFinishing()) {
