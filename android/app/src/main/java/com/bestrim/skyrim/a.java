@@ -244,15 +244,48 @@ public final class a implements Runnable, SensorEventListener {
         r1 = r9;
      */
     @Override // java.lang.Runnable
-    /*
-        Code decompiled incorrectly, please refer to instructions dump.
-        To view partially-correct add '--show-bad-code' argument
-    */
     public final void run() {
-        /*
-            Method dump skipped, instruction units count: 311
-            To view this dump add '--comments-level debug' option
-        */
-        throw new UnsupportedOperationException("Method not decompiled: com.bestrim.skyrim.a.run():void");
+        while (this.i) {
+            float deltaX;
+            float deltaY;
+            synchronized (this.d) {
+                if (this.i && this.e == 0.0f && this.f == 0.0f) {
+                    try {
+                        this.d.wait(3L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                deltaX = this.e;
+                deltaY = this.f;
+                this.e = 0.0f;
+                this.f = 0.0f;
+            }
+            if (!this.i) {
+                break;
+            }
+
+            long now = System.nanoTime();
+            long previous = this.r;
+            this.r = now;
+            float elapsedMs = previous == 0L ? 3.0f : (now - previous) / 1_000_000.0f;
+            elapsedMs = Math.max(1.0f, Math.min(elapsedMs, 20.0f));
+            deltaX = (deltaX / elapsedMs) / 3.5f;
+            deltaY = (deltaY / elapsedMs) / 3.5f;
+            float magnitude = (float) Math.sqrt((deltaX * deltaX) + (deltaY * deltaY));
+            int axisX = 0;
+            int axisY = 0;
+            if (magnitude > 0.01f) {
+                float strength = Math.min(1.0f, (Math.min(magnitude, 1.0f) * 0.78f) + 0.22f);
+                axisX = Math.round((deltaX / magnitude) * strength * 32767.0f);
+                axisY = Math.round((-deltaY / magnitude) * strength * 32767.0f);
+            }
+            this.q = axisX != 0 || axisY != 0;
+            Pad.i(axisX, axisY);
+            java.util.concurrent.locks.LockSupport.parkNanos(3_000_000L);
+        }
+        this.q = false;
+        Pad.i(0, 0);
     }
 }
