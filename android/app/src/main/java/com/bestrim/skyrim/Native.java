@@ -1,89 +1,164 @@
 package com.bestrim.skyrim;
 
-public class Native {
-    static {
-        System.loadLibrary("main");
-    }
+import java.io.File;
 
-    public static boolean a;
+abstract class Native {
+
+        public static boolean f20a;
     public static int b;
 
     public static float a() {
-        if (!a) return 0.0f;
-        try { return nFrameMs(); } catch (Exception ignored) {}
-        return 0.0f;
-    }
-
-    public static long b() {
-        if (!a) return 0L;
-        try { return nIconState(); } catch (Exception ignored) {}
-        return 0L;
-    }
-
-    public static synchronized void c(String gameDir) {
-        synchronized (Native.class) {
-            if (a) return;
-            nInit(gameDir, 2);
-            a = true;
+        if (!f20a) {
+            return 0.0f;
+        }
+        try {
+            return nFrameMs();
+        } catch (Throwable unused) {
+            return 0.0f;
         }
     }
 
-    public static void d(float x, float y, boolean z) {
-        if (!a) return;
-        try { nLookConfig(z ? 1 : 0, x, y, 0.097f); } catch (Exception ignored) {}
+    public static long b() {
+        if (!f20a) {
+            return 0L;
+        }
+        try {
+            return nIconState();
+        } catch (Throwable unused) {
+            return 0L;
+        }
+    }
+
+    public static synchronized void c(String str) {
+        String absolutePath;
+        try {
+            if (f20a) {
+                return;
+            }
+            if (str != null) {
+                try {
+                    File file = new File(str, "port");
+                    file.mkdirs();
+                    absolutePath = new File(file, "plus_log.txt").getAbsolutePath();
+                } catch (Throwable unused) {
+                    f20a = false;
+                    b = 0;
+                }
+            } else {
+                absolutePath = null;
+            }
+            b = nInit(absolutePath, 2);
+            f20a = true;
+        } catch (Throwable th) {
+            throw th;
+        }
+    }
+
+    public static void d(float f, float f2, boolean z) {
+        if (f20a) {
+            try {
+                nLookConfig(z ? 1 : 0, f, 2.8571428E-4f, f2);
+            } catch (Throwable unused) {
+            }
+        }
     }
 
     public static long e() {
-        if (!a) return 0xFFFFFFFFFFFFFFFFL;
-        try { return nLookIdleMs(); } catch (Exception ignored) {}
-        return 0xFFFFFFFFFFFFFFFFL;
+        if (!f20a) {
+            return -1L;
+        }
+        try {
+            return nLookIdleMs();
+        } catch (Throwable unused) {
+            return -1L;
+        }
     }
 
-    public static void f(long t, float x, float y) {
-        if (!a) return;
-        try { nLookPush(t, x, y); } catch (Exception ignored) {}
+    public static void f(long j, float f, float f2) {
+        if (f20a) {
+            try {
+                nLookPush(j, f, f2);
+            } catch (Throwable unused) {
+            }
+        }
     }
 
-    public static void g(int w, int h) {
-        if (!a) return;
-        try { nMenuFit(w, h, 1); } catch (Exception ignored) {}
+    public static void g(int i, int i2) {
+        if (f20a) {
+            try {
+                nMenuFit(i, i2, 1);
+            } catch (Throwable unused) {
+            }
+        }
     }
 
-    public static void h(String note) {
-        if (!a) return;
-        try { nNote(note); } catch (Exception ignored) {}
+    public static void h(String str) {
+        if (f20a) {
+            try {
+                nNote(str);
+            } catch (Throwable unused) {
+            }
+        }
     }
 
     public static long i() {
-        try { return nPresentCounts(); } catch (Exception ignored) {}
-        return 0L;
+        if (!f20a) {
+            return 0L;
+        }
+        try {
+            return nPresentCounts();
+        } catch (Throwable unused) {
+            return 0L;
+        }
     }
 
-    public static void j(boolean paused) {
-        if (!a) return;
-        try { nSetPaused(paused ? 1 : 0); } catch (Exception ignored) {}
+    public static void j(boolean z) {
+        if (f20a) {
+            try {
+                nSetPaused(z ? 1 : 0);
+            } catch (Throwable unused) {
+            }
+        }
     }
 
     public static long k() {
-        try { return nShaderProgress(); } catch (Exception ignored) {}
-        return 0L;
+        try {
+            return nShaderProgress();
+        } catch (Throwable unused) {
+            return 0L;
+        }
     }
 
     public static void l() {
-        if (!a) return;
-        try { nToggleKeyboard(); } catch (Exception ignored) {}
+        if (f20a) {
+            try {
+                nToggleKeyboard();
+            } catch (Throwable unused) {
+            }
+        }
     }
 
-    private static native int nInit(String logFile, int flags);
-    private static native void nSetPaused(int paused);
-    private static native long nLookIdleMs();
-    private static native void nLookPush(long t, float x, float y);
-    private static native void nMenuFit(int a, int b, int c);
-    private static native void nLookConfig(int flag, float x, float y, float z);
     private static native float nFrameMs();
-    private static native long nShaderProgress();
-    private static native void nNote(String note);
-    private static native void nToggleKeyboard();
+
     private static native long nIconState();
+
+    private static native int nInit(String str, int i);
+
+    private static native void nLookConfig(int i, float f, float f2, float f3);
+
+    private static native long nLookIdleMs();
+
+    private static native void nLookPush(long j, float f, float f2);
+
+    private static native void nMenuFit(int i, int i2, int i3);
+
+    private static native void nNote(String str);
+
     private static native long nPresentCounts();
+
+    private static native void nSetPaused(int i);
+
+    private static native long nShaderProgress();
+
+    private static native void nToggleKeyboard();
 }

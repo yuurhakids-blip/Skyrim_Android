@@ -1,13 +1,10 @@
-package com.bestrim.skyrim.a;
+package a;
 
-/**
- * Class q - simple data class.
- * Reference smali: a/q.smali (La/q)
- */
 public final class q {
-    public int a;
+
+        public int f13a;
     public int b;
-    public com.bestrim.skyrim.a c;
+    public a c;
     public float d;
     public float e;
     public float f;
