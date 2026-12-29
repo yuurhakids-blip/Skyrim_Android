@@ -25,4 +25,6 @@ target_include_directories(main PRIVATE ${PORT}/runtime ${PORT}/gen ../sdlinc
 target_compile_definitions(main PRIVATE DXVK_NATIVE GAME_SKYRIM)
 target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-char -Wno-everything
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
-target_link_libraries(main PRIVATE SDL2 dxvk_d3d9 m $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> GLESv2 EGL)
+# Link exactly like the reference libmain.so: DT_NEEDED libEGL.so + libGLESv3.so
+# (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
+target_link_libraries(main PRIVATE SDL2 dxvk_d3d9 m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)
