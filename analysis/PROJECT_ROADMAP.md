@@ -46,7 +46,7 @@ Rujukan bukti rinci: `analysis/GLES_RENDERER_FINDINGS.md`, `analysis/NATIVE_ACTI
 - [x] Simpan pseudocode/disassembly lokal yang sudah dikumpulkan.
 - [ ] Jalankan Ghidra headless di GitHub Actions, ekspor fungsi, xrefs, dan project ke release privat.
 - [ ] Catat run ID, commit SHA, input hash, tool version, command, dan output artifact pada findings.
-- [ ] Buat baseline build APK lewat satu GitHub Actions workflow.
+- [x] Buat baseline APK build lewat GitHub Actions run `52608029300` pada commit `559832f`; build/sign/artifact sukses. Ini belum validasi runtime GLES.
 - [ ] Simpan baseline logs, APK hash, manifest, `DT_NEEDED`, exported symbols, dan package ID.
 
 **Exit gate MUST:** build baseline repeatable; semua input referensi punya hash; tidak ada output analisis yang dipublikasikan dari repo public.
@@ -142,8 +142,8 @@ Bukti awal: `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled
 
 ## Phase 7 — Custom D3D9 bridge and complete DXVK/Vulkan removal
 
-- [ ] Reconstruct `Direct3DCreate9` custom object and `B_IDirect3D*` vtables, COM refcounts, error returns, device/state calls.
-- [ ] Map each D3D9 call to the matching custom renderer operation; no host `Direct3DCreate9`/DXVK substitution in game path.
+- [ ] Reconstruct `Direct3DCreate9` custom object and `B_IDirect3D*` vtables, COM refcounts, error returns, device/state calls. Current `runtime/d3d9_bridge.cpp` calls host `Direct3DCreate9`; `runtime/d3d9_bridge_gen.cpp` forwards D3D9 methods to host COM.
+- [ ] Add custom D3D9 device/state-to-Renderer mapping. No existing bridge reaches `gfx::Renderer`; current `GLES3Renderer` lacks clear/present/RT/depth-stencil integration. Smallest candidate is `Clear`, but current marshaller still uses host D3D9 and requires a real renderer/context owner before conversion.
 - [ ] Replace every active DXVK-backed D3D9 operation with custom D3D9 → GLES3 equivalent; track compile/link boundaries so DXVK can be removed cleanly.
 - [ ] Remove DXVK library/subtree, Vulkan loader hooks, `SDL_WINDOW_VULKAN` path, DXVK HUD/cache plumbing, Vulkan manifest feature, and DXVK-only workflow steps. Do not leave Vulkan linked or loaded in APK; preserve `/storage/emulated/0/games/Skyrim/dxvk.conf` path as requested, even if renderer no longer reads it.
 - [ ] Keep future Vulkan implementation out of current build; add later as separate backend only when explicitly started.
