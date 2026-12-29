@@ -29,3 +29,22 @@ target_include_directories(adrenotools PRIVATE
 target_compile_definitions(adrenotools PRIVATE __ANDROID__)
 target_compile_options(adrenotools PRIVATE -O2 -fPIC -Wno-everything)
 target_link_libraries(adrenotools PRIVATE log android dl)
+
+# Trampoline libraries
+add_library(file_redirect_hook SHARED
+    file_redirect_hook/file_redirect_hook.c
+)
+target_compile_options(file_redirect_hook PRIVATE -O2 -fPIC -Wno-everything)
+target_link_libraries(file_redirect_hook PRIVATE log android dl)
+
+add_library(gsl_alloc_hook SHARED
+    gsl_alloc_hook/gsl_alloc_hook.c
+)
+target_compile_options(gsl_alloc_hook PRIVATE -O2 -fPIC -Wno-everything)
+target_link_libraries(gsl_alloc_hook PRIVATE log android dl)
+
+add_library(main_hook SHARED
+    main_hook/main_hook.c
+)
+target_compile_options(main_hook PRIVATE -O2 -fPIC -Wno-everything)
+target_link_libraries(main_hook PRIVATE log android dl)
