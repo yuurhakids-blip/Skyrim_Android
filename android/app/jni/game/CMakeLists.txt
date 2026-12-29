@@ -28,3 +28,4 @@ target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-ch
 find_library(GLESv2_LIB GLESv2)
 find_library(EGL_LIB EGL)
 target_link_libraries(main PRIVATE SDL2 dxvk_d3d9 m $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> ${GLESv2_LIB} ${EGL_LIB})
+target_link_options(main PRIVATE $<$<BOOL:${ANDROID}>:-lGLESv2 -lEGL>)target_link_options(main PRIVATE $<$<BOOL:${ANDROID}>:-lGLESv2 -lEGL>)
