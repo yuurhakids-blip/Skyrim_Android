@@ -10,6 +10,8 @@ import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.symbol.Reference;
 import java.io.FileWriter;
 import java.io.PrintWriter;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 public class ExportEvidence extends GhidraScript {
     @Override
@@ -33,6 +35,15 @@ public class ExportEvidence extends GhidraScript {
                 StringBuilder hex = new StringBuilder();
                 for (int b = 0; b < byteCount; b++) hex.append(String.format("%02x", rawBytes[b] & 0xff));
                 out.println("BYTES " + hex);
+                if (block != null && !block.isExecute()) {
+                    byte[] table = new byte[256];
+                    int tableCount = currentProgram.getMemory().getBytes(mapped, table);
+                    ByteBuffer qwords = ByteBuffer.wrap(table).order(ByteOrder.LITTLE_ENDIAN);
+                    out.print("DATA_QWORDS");
+                    for (int offset = 0; offset + 8 <= tableCount; offset += 8)
+                        out.print(" " + String.format("%016x", qwords.getLong(offset)));
+                    out.println();
+                }
                 Instruction instruction = currentProgram.getListing().getInstructionAt(mapped);
                 out.println("INSTRUCTION " + (instruction == null ? "NONE" : instruction));
                 if (function == null) {
