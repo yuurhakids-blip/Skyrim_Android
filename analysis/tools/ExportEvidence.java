@@ -3,6 +3,7 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -18,11 +19,19 @@ public class ExportEvidence extends GhidraScript {
         DecompInterface decompiler = new DecompInterface();
         decompiler.openProgram(currentProgram);
         try (PrintWriter out = new PrintWriter(new FileWriter(args[0]))) {
+            out.println("IMAGE_BASE " + currentProgram.getImageBase());
             for (int i = 1; i < args.length; i++) {
                 Address requested = toAddr(args[i]);
                 Function function = getFunctionAt(requested);
                 if (function == null) function = getFunctionContaining(requested);
                 out.println("===== requested " + requested + " =====");
+                MemoryBlock block = currentProgram.getMemory().getBlock(requested);
+                out.println("BLOCK " + (block == null ? "NONE" : block.getName() + " " + block.getStart() + ".." + block.getEnd()));
+                byte[] rawBytes = new byte[16];
+                int byteCount = block == null ? 0 : currentProgram.getMemory().getBytes(requested, rawBytes);
+                StringBuilder hex = new StringBuilder();
+                for (int b = 0; b < byteCount; b++) hex.append(String.format("%02x", rawBytes[b] & 0xff));
+                out.println("BYTES " + hex);
                 Instruction instruction = currentProgram.getListing().getInstructionAt(requested);
                 out.println("INSTRUCTION " + (instruction == null ? "NONE" : instruction));
                 if (function == null) {
