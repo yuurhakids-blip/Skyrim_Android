@@ -333,18 +333,35 @@ Field names belum pasti → runtime/gfx/renderer.h: AttribBinding{location,forma
 - 6  `bool checkSurfaceSize(unsigned w, unsigned h)` — cmp +0x470c/+0x4710/+0x4704
 - 7  `void querySurfaceSize(int* w, int* h)` — eglQuerySurface live (P)
 - 8  `void endPass()` — ST: occlusion resolve; WR/MT: empty
-- 35 `void deleteProgram(unsigned)` — glDeleteProgram+glDeleteProgramPipelines
-- 39 `unsigned compileShader(...)` — glCreateShader..glGetShaderInfoLog (argc=5)
-- 42 `unsigned bindAttribs(unsigned, const AttribBinding*, int)` — return !=0 sukses
-- 44 `unsigned createProgram(unsigned vs, unsigned fs, const AttribBinding*, int)`
-- 45 `void linkShaderObjects(uint,uint,const AttribBinding*,int)` — default {p=44; 42(p,..)}
-- 46 `bool getProgramBinary(unsigned, ProgramBinary*, unsigned* format)` — 0x8741+glGetProgramBinary
-- 47 `unsigned loadProgramBinary(unsigned fmt, const void*, uint64)` — glCreateProgram+glProgramBinary+GL_LINK_STATUS(0x8B82)
-- 48 `unsigned programFromBinary(uint, const void*, uint64, const AttribBinding*, int)` — default {p=47; return 42(p,..)}
+- 31 `void setVertexDecl(unsigned)` — `this+0xdf8 = arg`
+- 32 `void setVertexAttribDesc(unsigned,uint,uint,uint)` — idx<16 store {a,b,c} @+0xe08+idx*12
+- 33 `void setVertexState(unsigned,bool)` — `+0xe00=v1; byte +0xe04=v2`
+- 34 `unsigned createProgramFromSources(vs,fs,bindings,count)` — tail-call: p=slot41(vs,fs,..); return slot42(p,..)
+- 35 `void deleteProgram(unsigned)` — glDeleteProgram + glDeleteProgramPipelines; entry active=0; free-list push handle-1 (mode normal); clear current handle if equal
+- 36 `unsigned slot36()` — `return *(u8*)(this+0x2e9) ? *(u32*)(this+0x2ec) : 0`
+- 37 `unsigned createProgramSeparate(type,source,bindings,count)` — p=slot39(type,..); return slot40(type,p,..)
+- 38 `unsigned createPipeline(vsHandle,fsHandle)` — requires +0x2e9 && both active; entry: program=0,active=1,pipelineFlag(+0x170)=1,vs(+0x174),fs(+0x178),id(+0x17c)=++this+0x2f0; copy VS bindings; ++this+0x2f8; insert pool; **no resolver call**
+- 39 `unsigned compileSeparateProgram(type,source,bindings,count)` — glCreateShader(type 0→VERTEX else FRAGMENT); shader source/compile; on fail log "separate %s shader error: %s" (vertex/fragment), source dump gate ≤3; glCreateProgram; **glProgramParameteri(prog, 0x8258/GL_PROGRAM_SEPARABLE, 1)** BEFORE attach; attach; bind "lb_a%d" per binding byte[2]; link; detach+delete shader; on link fail log "separate program link error: %s" + glDeleteProgram, return 0; else return raw GL program name
+- 40 `unsigned registerProgram(type,program,bindings,count)` — program==0 → 0; ++this+0x2f4; build entry active=1,pipelineFlag=0; resolveProgramUniforms(0x77fe490); insert pool; return handle. (type ignored by body)
+- 41 `unsigned linkProgramFromSources(vs,fs,bindings,count)` — helper (this unused): compile VS+FS via 0x77fe8ec; glCreateProgram; attach both; bind "lb_a%d" per binding byte[2]; **glProgramParameteri(prog, 0x8257/GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1)**; link; detach+delete BOTH shaders; on link fail log "program link error: %s" + glDeleteProgram, return 0; else return raw GL program
+- 42 `unsigned bindAttribs(program,bindings,count)` — program==0 → 0; ++this+0x2fc; build entry active=1,pipelineFlag=0, copy bindings; resolveProgramUniforms; insert pool; return handle
+- 43 `unsigned compileShaderObject(type,source)` — compile single; on fail glGetShaderInfoLog(1024), log "preload: %s shader error" (gate ≤7), delete shader, return 0; else return shader
+- 44 `unsigned createProgramObjects(vs,fs,bindings,count)` — if !vs||!fs → 0; glCreateProgram; attach vs/fs; bind "lb_a%d" per binding byte[2]; glProgramParameteri(0x8257,1); link; detach both; **does NOT delete shader objects**; on link fail glDeleteProgram, return 0; else return raw GL program
+- 45 `unsigned linkShaderObjects(vs,fs,bindings,count)` — DEFAULT WEAK body 0x77f10d0: p=slot44(vs,fs,bindings,count); return slot42(this,p,bindings,count). (returns unsigned)
+- 46 `bool getProgramBinary(unsigned, ProgramBinary*, unsigned* format)` — resolve entry (pipeline-range → +0xdd8 vector; else h-1 → +0xda8 vector); require active(+4!=0) && pipelineFlag(+0x170)==0; glGetProgramiv(0x8741); grow buffer; glGetProgramBinary; *format=fmt; return written>0
+- 47 `unsigned loadProgramBinary(fmt,binary,size)` — glCreateProgram; glProgramBinary; GL_LINK_STATUS(0x8B82); fail → glDeleteProgram, return 0; else return prog
+- 48 `unsigned programFromBinary(fmt,binary,size,bindings,count)` — DEFAULT WEAK body 0x77f1330: p=slot47(fmt,binary,size); return slot42(this,p,bindings,count)
+- 49 `void useProgram(handle)` — resolve entry; valid&&active → this+0xdfc=handle else 0; then applyCurrentProgram(0x77fe9e0)
+- 50 `void setUniform4fv(name,values,count)` — resolve current (+0xdfc); valid && pipelineFlag==0; lookup name in entry+0xd8 unordered_map<string,int>; miss → glGetUniformLocation + insert; loc>=0 → glUniform4fv(loc,count,values). (NO active check; currentHandle only ever set for active entries)
+- 51 `void setFloatConstants(type,reg,values,count)` — limit type?0xe0:0x100; reg>=limit||count==0 return; clamp count; dst=this+(type?0x1000:0)+reg*16+0xedc; memcmp equal → ++this+0x230 return; else memcpy; ++this+(type?4:0)+0x4268; minDirty=this+(type?4:0)+0x67c=min(minDirty,reg*16); epoch64=++this+0x2ee0; regStamp=this+(type?0x800:0)+0x2ee8+reg*8=epoch; blockStamp=this+(type?0x80:0)+0x3ee8+(reg>>4)*8=epoch
+- 52 `void setBoolConstants(type,reg,values,count)` — reg>15 return; clamp 16-reg; memcpy count*16 → this+(type?0x100:0)+reg*16+0x3fe8; ++this+(type?0xc:0x8)+0x4268 (+0x4270 VS / +0x4274 PS)
+- 53 `void setIntConstants(type,reg,values,count)` — reg>15 return; clamp 16-reg; memcpy count*4 → this+(type?0x40:0)+reg*4+0x41e8; ++this+(type?0x14:0x10)+0x4268 (+0x4278 VS / +0x427c PS)
+- 54 `void draw(mode,first,count)` — flushTextureState(0x77ff544); count==0||no entry → return; applyVertexAttributes(0x77ffd50); postApplyProgram(0x77ffbc4); prim/n mapping: 1→(0,count),2→(1,count*2),3→(3,count+1),4→(4,count*3),5→(5,count+2),6→(6,count+2),default→(4,count+2); recordDraw(0x7800398); glDrawArrays(prim,first,n)
 - 59 `void applyContextState()` — this only (bindContext default clobber x1!); ST: VAO/viewport/depth
 - 60 `void bindContext(void*)` — default 0x7807650: tail-call slot 59
 - 62 `void slot62()` — glInvalidateFramebuffer
 - 64/77/78 default `return 0`; 68/69 default `return 1`; 73/74 default `return nullptr`
+- 76 `void slot76()` — set pipelineMode(+0xdf0)=1, +0xda0=1, +0xd50=1, +0x900=1 (enables secondary pipeline pool)
 - 79/80 default 0x78076c8: `if (job) job->vtable[1](job)` — UploadJob polimorfik!
 Ghidra argc lengkap per slot: runtime/gfx/renderer.h (komentar per slot).
 
@@ -367,62 +384,125 @@ Ghidra argc lengkap per slot: runtime/gfx/renderer.h (komentar per slot).
   → func_0x0780441c. Referensi pakai EGL mentah utk lifecycle context ini.
 
 ## 10. ARSITEKTUR JALUR PROGRAM (terpetakan penuh, 2026-12-29)
-Dependency chain slot 42/44-48 sudah didecompile (func_77fe490.c, func_77fd940.c,
-func_77f4934.c di gles_funcs/):
+Dependency chain slot 31-54+76 sudah didecompile/dianalisis (dis_*.txt di tmp/opencode):
 
-**Entry program = 0x188 byte** (pool di +0xda8 program / +0xdd8 pipeline):
-- +0x00: handle program (uint; 0=null; >=0xC0000000 = pipeline pool)
-- +0x08: GL program name (glCreateProgram/glLoadProgramBinary result)
-- +0x10: pointer array binding (3 byte/elem; disalin oleh slot 42)
+**Entry program = 0x188 byte** (pool utama +0xda8 / pipeline sekunder +0xdd8):
+- +0x00: GL program name (0 = null; handle-1 index utama, 0x40000000+idx pipeline)
+- +0x04: active (bool)
+- +0x08: vector<AttribBinding> (3 byte/elem: {b0,b1,location}; location=b[2])
+- +0x20: int32 -1 (unknown)
 - +0x40/+0x44/+0x48/+0x4c/+0x50/+0x54: lokasi uniform lb_vc/lb_pc/lb_vi/lb_pi/lb_vb/lb_pb
 - +0x58..+0x6c: ukuran uniform tsb. (glGetActiveUniform)
+- +0x80: field (packed dengan srgb)
 - +0x88/+0x90/+0x94/+0x98/+0xa0/+0xa4/+0xa8: lokasi lb_srgb/lb_clip/lb_clipW/lb_clipN/lb_bgra/lb_vp/lb_atest
-- +0x180/+0x184: lokasi lb_vB/lb_pB (hanya jika flag renderer +0x4703)
-- +0xe8/+0x110/+0x128/+0x140/+0x158: vektor/list internal (dibebaskan dtor entri)
+- +0xc0/+0xc4..: float konstanta default (0.0f, -1.0f×4)
+- +0xd0: float field (disalin oleh slot 38)
+- +0xd8: unordered_map<string,int> cache lokasi uniform (nama→loc)
+- +0xf8/+0x100: float field (1.0f / 0.0f)
+- +0x110/+0x128/+0x140/+0x158: vektor internal kosong (diset null dtor)
+- +0x170: pipeline flag (bool)
+- +0x174/+0x178: stage handle vs / fs (pipeline entry)
+- +0x17c: pipeline id (uint; ++this+0x2f0)
+- +0x180/+0x184: ukuran UBO lb_vB/lb_pB (hanya jika flag renderer +0x4703)
 
-**Alur program path:**
-1. slot 44 createProgram(vs, fs, bindings, count): glCreateProgram + glAttachShader x2
-   + loop key binding (mulai bindings+2, stride 3 — pola hash sourceKey).
-2. slot 42 bindAttribs(program, bindings, count): salin array binding (3*count byte,
-   func_0x077fded4) → func_0x077fe490 resolve LOKASI UNIFORM light-buffer ke entry
-   (glGetUniformLocation per nama lb_*; glGetProgramiv GL_ACTIVE_UNIFORMS=0x8B86 +
-   glGetActiveUniform utk ukuran; strncmp "lb_ps_s%d"/"lb_vs_s%d" → func_0x077fe854
-   register sampler) → func_0x077fd940 insert entry ke pool → func_0x077f4934 cleanup.
-   Return != 0 sukses.
-3. slot 46 getProgramBinary(handle, buf, fmt): resolve entry via pool (handle-1)*0x188;
-   cek +8 != 0 && +0x5c == 0; glGetProgramiv(0x8741)+glGetProgramBinary; *fmt = format.
-4. slot 47 loadProgramBinary(fmt, bin, size): glCreateProgram+glProgramBinary+
-   glGetProgramiv(GL_LINK_STATUS 0x8B82); gagal → glDeleteProgram, return 0.
-5. slot 35 deleteProgram(h): glDeleteProgram + glDeleteProgramPipelines.
-6. default 45/48: {p = 44/47; return 42(p, bindings, count)}.
+**Alur program path (slot):**
+1. slot 44 createProgram(vs, fs, bindings, count): glCreateProgram + glAttachShader(vs,fs)
+   + loop i<count: snprintf("lb_a%d", bindings[i].location); glBindAttribLocation(prog, bindings[i].location, name);
+   glProgramParameteri(prog, 0x8257/RETRIEVABLE_HINT, 1); glLinkProgram; glDetachShader x2;
+   **tidak** delete shader objek (pemanggil pemilik); on link fail: glDeleteProgram, return 0; else return raw GL program.
+2. slot 41 linkProgramFromSources(vsSource,fsSource,bindings,count): compileSeparateShader(VS) + compileSeparateShader(FS)
+   (0x77fe8ec: glCreateShader/ShaderSource/CompileShader/GetShaderiv; on fail glGetShaderInfoLog(2048),
+   log "%s shader error (sh %u): %s", optional source dump gate ≤7, delete shader, return 0);
+   glCreateProgram; attach VS+FS; bind "lb_a%d" per binding byte[2]; glProgramParameteri(0x8257,1);
+   glLinkProgram; detach+delete BOTH shaders; on fail log "program link error: %s" + glDeleteProgram, return 0; else return raw GL program.
+3. slot 39 compileSeparateProgram(type,source,bindings,count): requires +0x2e9!=0.
+   type 0→GL_VERTEX_SHADER(0x8b31) else GL_FRAGMENT_SHADER(0x8b30); compile shader (logs
+   "separate %s shader error: %s", vertex/fragment, source dump gate ≤3);
+   glCreateProgram; **glProgramParameteri(prog, 0x8258/GL_PROGRAM_SEPARABLE, 1)** before attach;
+   attach; bind "lb_a%d" per binding byte[2]; link; detach+delete shader; on link fail log
+   "separate program link error: %s" + glDeleteProgram, return 0; else return raw GL program name.
+4. slot 43 compileShaderObject(type,source): single shader compile; on fail glGetShaderInfoLog(1024),
+   log "preload: %s shader error" (gate ≤7), delete shader, return 0; else return shader.
+5. slot 40 registerProgram(type,program,bindings,count): program==0→0; ++this+0x2f4; entry active=1,pipelineFlag=0,
+   bindings copy, resolveProgramUniforms(0x77fe490), insert pool; return handle.
+6. slot 42 bindAttribs(program,bindings,count): program==0→0; ++this+0x2fc; entry active=1,pipelineFlag=0,
+   copy bindings, resolveProgramUniforms, insert pool; return handle.
+7. slot 37 createProgramSeparate(type,source,bindings,count): p=slot39(type,..); return slot40(type,p,..).
+8. slot 34 createProgramFromSources(vs,fs,bindings,count): p=slot41(vs,fs,..); return slot42(p,..).
+9. slot 38 createPipeline(vsHandle,fsHandle): requires +0x2e9 && both entries active; entry program=0,active=1,
+   pipelineFlag=1,vs=+0x174,fs=+0x178,id=++this+0x2f0,copy VS bindings,++this+0x2f8; insert pool; return handle.
+   **no resolver call**; +0xc0=0.0f/+0xf8=1.0f field set.
+10. slot 35 deleteProgram(handle): resolve entry; pipeline→erase pipeline-cache node+glDeleteProgramPipelines;
+    else glDeleteProgram; active=0; free-list push handle-1 (mode normal); clear current handle if equal.
+11. slot 46 getProgramBinary(handle,buf,fmt): resolve entry; active && !pipelineFlag; glGetProgramiv(0x8741);
+    grow buffer; glGetProgramBinary; *format=fmt; return written>0.
+12. slot 47 loadProgramBinary(fmt,bin,size): glCreateProgram+glProgramBinary+GL_LINK_STATUS(0x8B82);
+    fail → glDeleteProgram, return 0; else return prog.
+13. default slot45 linkShaderObjects(vs,fs,bindings,count): p=slot44(vs,fs,bindings,count); return slot42(this,p,bindings,count). (WEAK body 0x77f10d0, returns unsigned)
+14. default slot48 programFromBinary(fmt,bin,size,bindings,count): p=slot47(fmt,bin,size); return slot42(this,p,bindings,count). (WEAK body 0x77f1330)
 
-**Pool allocator (func_0x077fd940, 434L):** free-list 0x188-byte entry;
-vector di {base=*arg1, +8=end, +0x10=cap, +0x18=?, +0x20=free-head}; TLS caching
-per-thread (tpidr_el0, key *0x79f6388, flag +0x48); grow via func_0x077fe21c;
-copy entry via func_0x077fe02c. D1 destructor iterasi pool dgn stride 0x188
-(puVar6 - 0x31 int64 = 0x188 byte) memanggil func_0x077f4934 per entry.
+**resolveProgramUniforms (0x77fe490):** jika flag +0x4703: glGetUniformBlockIndex("lb_vB")→glGetActiveUniformBlockiv(0x8a40,size)→glUniformBlockBinding(idx,0) → entry+0x180; "lb_pB"→binding 1 → entry+0x184.
+glGetUniformLocation lb_bgra→+0xa0, lb_vp→+0xa4, lb_atest→+0xa8, lb_srgb→+0x88, lb_clip→+0x90, lb_clipW→+0x94, lb_clipN→+0x98.
+glGetProgramiv(0x8B86)+loop glGetActiveUniform: strip '['; match 5-char prefix:
+lb_vc→loc+0x40/size+0x58, lb_pc→+0x44/+0x5c, lb_vi→+0x48/+0x60, lb_pi→+0x4c/+0x64, lb_vb→+0x50/+0x68, lb_pb→+0x54/+0x6c;
+sscanf "lb_ps_s%d"→setSampler(slot), "lb_vs_s%d"→setSampler(slot+0x10).
 
-**func_0x077f4934 (54L) = dtor entry/objek generik:** bebaskan vektor di
-+0x158/+0x140/+0x128/+0x110/+0xe8 (linked list, flag bit0 di +0x10)/+0xd8/+0x28/+8
-via operator delete (0x79f6f50 vtable[?]).
+**setSamplerUniform (0x77fe854):** loc<0 return; if flag +0x2e8 → glProgramUniform1i(entry->program,loc,slot);
+else glGetIntegerv(0x8B8d); glUseProgram(entry->prog) if different; glUniform1i(loc,slot); restore original.
+
+**applyCurrentProgram (0x77fe9e0):** resolve current handle (+0xdfc); valid&&active: if !pipelineFlag → glUseProgram(entry->program) if != cached(+0x668); cache=entry->program. If pipeline → glUseProgram(0); cached=0; pipeline cache lookup (this+0x830 map id→GL pipe name); miss → glGenProgramPipelines(1); resolve vs(+0x174)/fs(+0x178) entries; glUseProgramStages(pipe,1,vsProg)/(pipe,2,fsProg); save map; glBindProgramPipeline(pipe). Invalid → glUseProgram(0), cached=0.
+
+**Pool allocator (0x77fd940):** mode pipeline(+0xdf0) → push ke vektor sekunder +0xdd8, return 0x40000000+(count-1). Mode normal: pop free-list (+0xdc0) atau push utama +0xda8, return 1-based index. TLS forced-slot override (tpidr_el0, key *0x79f6388, flag +0x48): place at programs_[next-1], force mode=1, return next; zeroed on use.
+
+**func_0x077fd940 grow via func_0x077fe21c; copy entry via func_0x077fe02c.**
+**func_0x077f4934 (entry dtor):** free vectors +0x158/+0x140/+0x128/+0x110/+0xe8/+0xd8/+0x28/+0x08 via operator delete.
 
 **Uniform light-buffer (string terverifikasi):** lb_vB, lb_pB, lb_bgra, lb_vp,
 lb_atest, lb_srgb, lb_clip, lb_clipW, lb_clipN, lb_vc, lb_pc, lb_vi, lb_pi,
-lb_vb, lb_pb, lb_ps_s%d, lb_vs_s%d. Flag +0x4703 gate lb_vB/lb_pB.
+lb_vb, lb_pb, lb_ps_s%d, lb_vs_s%d, lb_a%d. Flag +0x4703 gate lb_vB/lb_pB.
+
+**Log string (terverifikasi):** "separate %s shader error: %s" (0x3518a), "separate program link error: %s" (0x52b11),
+"program link error: %s" (0x3afc1), "%s shader error (sh %u): %s" (0x4cd8f),
+"---- source ----\n%s\n---- end ----" (0x43187), "preload: %s shader error" (0x5b6b4),
+"draw with no program bound (skipped)" (0x5b6d1), "vertex" (0x5452f), "fragment" (0x2d475),
+"GFX_BILINEAR" (0x54ced), "gles3: " prefix (0x31b24).
+
+**Counter/flag renderer:** +0x2e8 flag glProgramUniform1i; +0x2e9 flag separate shader pipeline support;
++0x2ec separate limit (slot36); +0x4703 flag UBO; +0x4701 flag aniso; +0x2f0 pipeline id counter;
++0x2f4 program register counter; +0x2f8 pipeline create counter; +0x2fc bind program counter;
++0xdfc current handle; +0x668 cached GL program (-1 none); +0xed8 warned-no-program flag;
++0xdf8 vertex decl handle; +0xe00/+0xe04 vertex state; +0xe08[16] attr desc 12B; +0xedc float consts base;
++0x1edc PS consts; +0x3fe8 bool consts; +0x41e8 int consts; +0x4268/0x426c float dirty count VS/PS;
++0x4270/0x4274 bool VS/PS; +0x4278/0x427c int VS/PS; +0x67c/0x680 minDirty; +0x230 float-const-same counter;
++0x2ee0 epoch64; +0x2ee8/+0x36e8 reg stamps; +0x3ee8/+0x3f68 block stamps; +0x900/+0xda0/+0xd50 flags (slot76).
 
 PLT helper (belum di plt_map.json, teridentifikasi dari konteks):
 0x784b230=glGetUniformLocation, 0x784b690=glGetProgramiv, 0x784bb10=glGetActiveUniform,
-0x784bae0/0x784baf0/0x784bb00=glGetUniform-family (0x8a40), 0x784a230=strncmp-ish,
-0x7849700=strchr, 0x78496d0=snprintf, 0x7849870=fwrite-ish, 0x784ac60=operator delete,
-0x784ac90=operator new, 0x784a2d0=getenv, 0x78497a0=memset.
+0x784bae0/0x784baf0/0x784bb00=glGetUniform-family (0x8a40), 0x784a230=sscanf, 0x7849700=strchr,
+0x78496d0=snprintf, 0x784a2d0=getenv, 0x78497a0=memset, 0x7849610=memcpy, 0x7849a50=memcmp,
+0x784ac60=operator delete, 0x784ac90=operator new, 0x7844f00=atomic fetch-add (log counter dump ≤8),
+0x77f4a88=gfxLog("gles3: "+vfprintf+"\n").
 
 ## 11. STATUS ROADMAP (update)
 1. ✅ Link GLESv3+EGL+z (e501626) + fix link error sisa (8417dc7: dt_* libm wrappers,
    dt_state/dt_screen, base dtor, hapus tabel shim skse_1_9_32 fabrikasi)
 2. ✅ Interface 82-slot → `runtime/gfx/renderer.h` (compile-checked: vtable 0x2a0 =
    16 + 82*8; semua slot terdokumentasi + status verifikasi)
-3. ⬜ Port GLES3Renderer + QRenderer + MTRenderer dari gles_funcs/*.c
-   (mulai dari slot terkonfirmasi: 2,3,35,39,42,44-48; lalu draw/state slots)
+3. ✅ Port GLES3Renderer program/pipeline path → `runtime/gfx/gles3_renderer.{h,cpp}`
+   (f47d482): slot 31-54 + slot 76 diimplementasikan 1:1 dari disassembly libmain.so;
+   QRenderer/MTRenderer wrapper masih belum dikerjakan (roadmap lanjutan).
+   - Selesai: pool insert/resolve (normal 1-based vs pipeline 0x40000000+idx,
+     free-list, TLS forced-slot), compileSeparateShader (0x77fe8ec),
+     resolveProgramUniforms (0x77fe490), setSamplerUniform (0x77fe854),
+     applyCurrentProgram (0x77fe9e0, pipeline cache + glUseProgramStages VS=1/FS=2),
+     slot31-33 (vertex decl/attrib/state), slot34/35/36/37/38/39/40/41/42/43/44,
+     slot45/48 (Renderer default weak), slot46/47, slot49/50/51/52/53/54,
+     slot76 (enable pipeline pool).
+   - Belum (TODO-PORT, ditandai di kode): applyDrawState (0x78007d4),
+     syncFramebufferState (0x77f9c88), applyVertexAttributes (0x77ffd50),
+     postApplyProgram (0x77ffbc4, partially), flushTextureState per-unit loop,
+     syncRasterState skeleton, draw command tracker (0x7800398 partially),
+     0x77f6ba8/0x77f68e8/0x77f5660/0x77f648c, 0x77f9b20 (raster cap sync).
 4. ⬜ Shader translation: translatePS/VS, generateFFVS/PS, splitFxp, GLSL family
 5. ⬜ Texture transcoding: decodeDXT, ASTC transcoders, conv*
 6. ⬜ programCache + preloadShaders + readBsa + sourceKey (format file: §5)
