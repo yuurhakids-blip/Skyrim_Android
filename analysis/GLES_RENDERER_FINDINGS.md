@@ -546,5 +546,5 @@ Texture unit setters now partially feed that loop: slot 21 (`0x77ed608`) compare
 - Follow-up run `52594056406` was cancelled after the first export showed address mismatch.
 - Reuse run `52596895538` completed in about 63 seconds using the analyzed project and `-noanalysis`.
 - Diagnostic run `52597576755` completed in about 53 seconds. It reports `IMAGE_BASE 00100000`; target requests were passed as R2 addresses without accounting for this Ghidra image base. At requested `0x77e7824`, Ghidra read bytes `08050051...`, which match R2 at `0x76e7824`; this confirms a consistent `-0x100000` address displacement, not corrupted binary data.
-- Exporter now maps each supplied R2 address by adding `currentProgram.getImageBase()` before looking up bytes/functions. Re-run and verify at least one target's bytes against R2 before trusting decompilation.
+- Exporter maps each supplied R2 address by adding `currentProgram.getImageBase()` before looking up bytes/functions. Run `52598821796` verified all 9 target byte windows against R2; each Ghidra `mapped` address is target + `0x100000`, and function entries now align with the requested implementations. These decompilations are suitable for cross-check and port evidence.
 - Evidence ZIP: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52597576755/ghidra-evidence-52597576755.zip`.
