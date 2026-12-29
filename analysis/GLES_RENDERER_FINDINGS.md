@@ -366,7 +366,57 @@ Ghidra argc lengkap per slot: runtime/gfx/renderer.h (komentar per slot).
   {display, context, surface} (stride 24B) vs display *0x8b01150; token cmp *0x8b01120
   → func_0x0780441c. Referensi pakai EGL mentah utk lifecycle context ini.
 
-## 10. STATUS ROADMAP (update)
+## 10. ARSITEKTUR JALUR PROGRAM (terpetakan penuh, 2026-12-29)
+Dependency chain slot 42/44-48 sudah didecompile (func_77fe490.c, func_77fd940.c,
+func_77f4934.c di gles_funcs/):
+
+**Entry program = 0x188 byte** (pool di +0xda8 program / +0xdd8 pipeline):
+- +0x00: handle program (uint; 0=null; >=0xC0000000 = pipeline pool)
+- +0x08: GL program name (glCreateProgram/glLoadProgramBinary result)
+- +0x10: pointer array binding (3 byte/elem; disalin oleh slot 42)
+- +0x40/+0x44/+0x48/+0x4c/+0x50/+0x54: lokasi uniform lb_vc/lb_pc/lb_vi/lb_pi/lb_vb/lb_pb
+- +0x58..+0x6c: ukuran uniform tsb. (glGetActiveUniform)
+- +0x88/+0x90/+0x94/+0x98/+0xa0/+0xa4/+0xa8: lokasi lb_srgb/lb_clip/lb_clipW/lb_clipN/lb_bgra/lb_vp/lb_atest
+- +0x180/+0x184: lokasi lb_vB/lb_pB (hanya jika flag renderer +0x4703)
+- +0xe8/+0x110/+0x128/+0x140/+0x158: vektor/list internal (dibebaskan dtor entri)
+
+**Alur program path:**
+1. slot 44 createProgram(vs, fs, bindings, count): glCreateProgram + glAttachShader x2
+   + loop key binding (mulai bindings+2, stride 3 — pola hash sourceKey).
+2. slot 42 bindAttribs(program, bindings, count): salin array binding (3*count byte,
+   func_0x077fded4) → func_0x077fe490 resolve LOKASI UNIFORM light-buffer ke entry
+   (glGetUniformLocation per nama lb_*; glGetProgramiv GL_ACTIVE_UNIFORMS=0x8B86 +
+   glGetActiveUniform utk ukuran; strncmp "lb_ps_s%d"/"lb_vs_s%d" → func_0x077fe854
+   register sampler) → func_0x077fd940 insert entry ke pool → func_0x077f4934 cleanup.
+   Return != 0 sukses.
+3. slot 46 getProgramBinary(handle, buf, fmt): resolve entry via pool (handle-1)*0x188;
+   cek +8 != 0 && +0x5c == 0; glGetProgramiv(0x8741)+glGetProgramBinary; *fmt = format.
+4. slot 47 loadProgramBinary(fmt, bin, size): glCreateProgram+glProgramBinary+
+   glGetProgramiv(GL_LINK_STATUS 0x8B82); gagal → glDeleteProgram, return 0.
+5. slot 35 deleteProgram(h): glDeleteProgram + glDeleteProgramPipelines.
+6. default 45/48: {p = 44/47; return 42(p, bindings, count)}.
+
+**Pool allocator (func_0x077fd940, 434L):** free-list 0x188-byte entry;
+vector di {base=*arg1, +8=end, +0x10=cap, +0x18=?, +0x20=free-head}; TLS caching
+per-thread (tpidr_el0, key *0x79f6388, flag +0x48); grow via func_0x077fe21c;
+copy entry via func_0x077fe02c. D1 destructor iterasi pool dgn stride 0x188
+(puVar6 - 0x31 int64 = 0x188 byte) memanggil func_0x077f4934 per entry.
+
+**func_0x077f4934 (54L) = dtor entry/objek generik:** bebaskan vektor di
++0x158/+0x140/+0x128/+0x110/+0xe8 (linked list, flag bit0 di +0x10)/+0xd8/+0x28/+8
+via operator delete (0x79f6f50 vtable[?]).
+
+**Uniform light-buffer (string terverifikasi):** lb_vB, lb_pB, lb_bgra, lb_vp,
+lb_atest, lb_srgb, lb_clip, lb_clipW, lb_clipN, lb_vc, lb_pc, lb_vi, lb_pi,
+lb_vb, lb_pb, lb_ps_s%d, lb_vs_s%d. Flag +0x4703 gate lb_vB/lb_pB.
+
+PLT helper (belum di plt_map.json, teridentifikasi dari konteks):
+0x784b230=glGetUniformLocation, 0x784b690=glGetProgramiv, 0x784bb10=glGetActiveUniform,
+0x784bae0/0x784baf0/0x784bb00=glGetUniform-family (0x8a40), 0x784a230=strncmp-ish,
+0x7849700=strchr, 0x78496d0=snprintf, 0x7849870=fwrite-ish, 0x784ac60=operator delete,
+0x784ac90=operator new, 0x784a2d0=getenv, 0x78497a0=memset.
+
+## 11. STATUS ROADMAP (update)
 1. ✅ Link GLESv3+EGL+z (e501626) + fix link error sisa (8417dc7: dt_* libm wrappers,
    dt_state/dt_screen, base dtor, hapus tabel shim skse_1_9_32 fabrikasi)
 2. ✅ Interface 82-slot → `runtime/gfx/renderer.h` (compile-checked: vtable 0x2a0 =
