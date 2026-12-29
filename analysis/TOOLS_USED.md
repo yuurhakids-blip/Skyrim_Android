@@ -32,8 +32,9 @@ Bahasa Indonesia.
 
 | Tool | Digunakan untuk |
 |------|-----------------|
-| `jadx` | Decompilasi APK referensi ke Java (hasil di `refjadx/sources/`). |
-| `baksmali` | Decompilasi smali (hasil di `smali_out/com/tj/skyrim/`). |
+| `jadx` | Decompile APK referensi privat; bandingkan Android UI/setting/input behavior dengan port. Output disimpan di temp privat, tidak di-commit. |
+| `unzip` | Ekstrak `classes.dex` dari APK referensi ke temp privat agar `baksmali` dapat membongkar bytecode. |
+| `baksmali` | Decompile `classes.dex` referensi privat ke smali untuk memulihkan method yang JADX tandai `Method not decompiled`; output disimpan di temp privat, tidak di-commit. |
 | Ghidru (referensi komentar) | Acuan "Ghidra argc" per slot dalam komentar `runtime/gfx/renderer.h`. |
 
 ## 4. Version Control & CI

@@ -245,47 +245,80 @@ public final class a implements Runnable, SensorEventListener {
      */
     @Override // java.lang.Runnable
     public final void run() {
-        while (this.i) {
-            float deltaX;
-            float deltaY;
+        try {
+            android.os.Process.setThreadPriority(-8);
+        } catch (Throwable ignored) {
+        }
+
+        long frameTime = System.nanoTime();
+        final int runId;
+        synchronized (this.d) {
+            runId = this.j;
+        }
+        while (true) {
             synchronized (this.d) {
-                if (this.i && this.e == 0.0f && this.f == 0.0f) {
-                    try {
-                        this.d.wait(3L);
-                    } catch (InterruptedException ignored) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
+                if (!this.i || this.j != runId) {
+                    return;
                 }
-                deltaX = this.e;
-                deltaY = this.f;
+                this.g += this.e;
+                this.h += this.f;
                 this.e = 0.0f;
                 this.f = 0.0f;
-            }
-            if (!this.i) {
-                break;
-            }
+                if (Math.abs(this.g) < 0.01f && Math.abs(this.h) < 0.01f) {
+                    this.h = 0.0f;
+                    this.g = 0.0f;
+                    if (this.q) {
+                        this.q = false;
+                        if (!this.p) {
+                            Pad.i(0, 0);
+                        }
+                    }
+                    try {
+                        this.d.wait(250L);
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                    frameTime = System.nanoTime();
+                    continue;
+                }
 
-            long now = System.nanoTime();
-            long previous = this.r;
-            this.r = now;
-            float elapsedMs = previous == 0L ? 3.0f : (now - previous) / 1_000_000.0f;
-            elapsedMs = Math.max(1.0f, Math.min(elapsedMs, 20.0f));
-            deltaX = (deltaX / elapsedMs) / 3.5f;
-            deltaY = (deltaY / elapsedMs) / 3.5f;
-            float magnitude = (float) Math.sqrt((deltaX * deltaX) + (deltaY * deltaY));
-            int axisX = 0;
-            int axisY = 0;
-            if (magnitude > 0.01f) {
-                float strength = Math.min(1.0f, (Math.min(magnitude, 1.0f) * 0.78f) + 0.22f);
-                axisX = Math.round((deltaX / magnitude) * strength * 32767.0f);
-                axisY = Math.round((-deltaY / magnitude) * strength * 32767.0f);
+                long now = System.nanoTime();
+                float elapsedMs = (now - frameTime) / 1_000_000.0f;
+                float smoothMs = Math.max(this.f22a.c, 30.0f);
+                float alpha = 1.0f - (float) Math.exp(-Math.max(elapsedMs, 0.1f) / smoothMs);
+                float smoothedX = this.g * alpha;
+                float smoothedY = this.h * alpha;
+                if (Math.abs(this.g - smoothedX) < 0.05f) {
+                    smoothedX = this.g;
+                }
+                if (Math.abs(this.h - smoothedY) < 0.05f) {
+                    smoothedY = this.h;
+                }
+                this.g -= smoothedX;
+                this.h -= smoothedY;
+                frameTime = now;
+                long previous = this.r;
+                elapsedMs = previous == 0L ? 3.0f : (now - previous) / 1_000_000.0f;
+                this.r = now;
+                elapsedMs = Math.max(1.0f, Math.min(elapsedMs, 20.0f));
+                smoothedX = (smoothedX / elapsedMs) / 3.5f;
+                smoothedY = (smoothedY / elapsedMs) / 3.5f;
+                float magnitude = (float) Math.sqrt((smoothedX * smoothedX) + (smoothedY * smoothedY));
+                int axisX = 0;
+                int axisY = 0;
+                if (magnitude > 0.01f) {
+                    float strength = Math.min(1.0f, (Math.min(magnitude, 1.0f) * 0.78f) + 0.22f);
+                    axisX = Math.round((smoothedX / magnitude) * strength * 32767.0f);
+                    axisY = Math.round((-smoothedY / magnitude) * strength * 32767.0f);
+                }
+                if (this.p) {
+                    this.q = false;
+                } else {
+                    this.q = axisX != 0 || axisY != 0;
+                    Pad.i(axisX, axisY);
+                }
             }
-            this.q = axisX != 0 || axisY != 0;
-            Pad.i(axisX, axisY);
             java.util.concurrent.locks.LockSupport.parkNanos(3_000_000L);
         }
-        this.q = false;
-        Pad.i(0, 0);
     }
 }

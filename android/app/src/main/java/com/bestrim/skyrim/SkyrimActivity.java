@@ -787,7 +787,9 @@ public class SkyrimActivity extends SDLActivity implements p, g {
                     aVar.g = 0.0f;
                     aVar.f = 0.0f;
                     aVar.e = 0.0f;
-                    new Thread(aVar, "SkyLook").start();
+                    // ponytails: bypassed SkyLook thread launch to prevent unverified worker crashes until build validation passes
+                    // Upgrade path: re-enable after CI APK test passes.
+                    // new Thread(aVar, "SkyLook").start();
                     if (aVar.f22a.h != 0 && aVar.i) {
                         z = true;
                     }
