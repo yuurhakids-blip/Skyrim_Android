@@ -178,21 +178,26 @@ Semua `gles_funcs/*.c` sudah dianotasi nama fungsi asli.
 [61] 0x77f2c50  319L
 [62] 0x77f30a8  invalidateFramebuffer: glInvalidateFramebuffer
 [63] 0x77f3454  small (15L)
-[64] 0x779f4fc  DEFAULT createOcclusionQuery/createTextureObject/adoptTexture (8L)
-[65] 0x761b2a0  DEFAULT empty
-[66] 0x77c8454  DEFAULT occlusionLast/occlusionResult (8L)
-[67] 0x77f370c  occlusion query mgmt: glGenQueries,glBeginQuery,glEndQuery,glGetQueryObjectuiv (426L)
-[68] 0x77f3c4c  getQueryObjectuiv (134L)
-[69] 0x77f3e70  ?
-[70] 0x77f3ec4  46L
-[71] 0x77f3fe8  25L
-[72] 0x77f40d0  15L
-[73] 0x77f40fc  13L
-[74] 0x77f4114  167L
-[75] 0x77f4580  24L
-[76] 0x77f45fc  8L
-[77] 0x77f46b4  ?
-[78] 0x77f484c  45L
+[64] 0x779f4fc  DEFAULT return-0 (8L: `mov w0,wzr; ret`) — default yang sama
+                dipakai slot 64/77/78; kandidat nama lama (createOcclusionQuery/
+                createTextureObject/adoptTexture) urutan belum pasti, perilaku identik
+[65] 0x761b2a0  DEFAULT empty (ret)
+[66] 0x761b2a0  DEFAULT empty (ret)
+[67] 0x761b2a0  DEFAULT empty (ret)
+[68] 0x77c8454  DEFAULT return-1 (8L: `mov w0,#1; ret`) — kandidat: occlusionLast/occlusionResult
+[69] 0x77c8454  DEFAULT return-1 (8L)
+[70] 0x77f370c  occlusion query mgmt: glGenQueries,glBeginQuery,glEndQuery,glGetQueryObjectuiv (426L, argc=3)
+[71] 0x77f3c4c  getQueryObjectuiv (134L, argc=3)
+[72] 0x77f3e70  ? (argc=3)
+[73] 0x77f3ec4  46L (argc=8) — WR/MT: default 0x77c88a4 (return nullptr; kandidat beginUpload)
+[74] 0x77f3fe8  25L (argc=9) — WR/MT: default 0x77c88a4
+[75] 0x77f40d0  15L (argc=2)
+[76] 0x77f40fc  13L (argc=1)
+[77] 0x77f4114  167L (argc=2) — WR slot17 (0x780adc8) panggil inner->slot77(inner,arg), abort jika return 0
+[78] 0x77f4580  24L (argc=3)
+[79] 0x77f45fc  8L (argc=3) — WR/MT: default 0x78076c8 (job->vtable[1](job); kandidat finishUpload)
+[80] 0x77f46b4  ? (argc=2) — WR/MT: default 0x78076c8 (kandidat uploadOnCaller)
+[81] 0x77f484c  45L (argc=2)
 ```
 NOTE: indexing 0-based; slot 45/48 = defaults linkShaderObjects/programFromBinary
 (bukti: simbol_WEAK + caller programCacheGet slot48=programFromBinary 6-arg).
@@ -216,3 +221,161 @@ NOTE: indexing 0-based; slot 45/48 = defaults linkShaderObjects/programFromBinar
 
 Catatan: libdxvk_d3d9.so tetap ada di APK referensi (mungkin fallback), tapi jalur game
 = libmain custom engine. Port kita saat ini pakai dxvk utk game path → BELUM 1:1.
+
+---
+
+# VERIFIKASI & TEMUAN BARU (2026-12-29, sesi lanjut)
+
+## 1. VTABLE TERVERIFIKASI LANGSUNG DARI BINER
+Dibaca dari .data.rel.ro libmain.so (segment2: file_off = vaddr - 0x4000):
+- **ST** `gfx::(anon)::GLES3Renderer`: vtable 0x79f5090, ott=0, typeinfo 0x79f5330
+  = `N3gfx12_GLOBAL__N_113GLES3RendererE`, 82 entri — COCOK 100% dgn dump di atas.
+- **WR** `gfx::(anon)::QRenderer`: vtable 0x79f5660, ott=0, typeinfo 0x79f58f0
+  = `N3gfx12_GLOBAL__N_19QRendererE`, 82 entri — COCOK 100%.
+- **MT** `gfx::(anon)::MTRenderer`: vtable 0x79f53a8, ott=0, typeinfo 0x79f5638
+  = `N3gfx12_GLOBAL__N_110MTRendererE`, 82 entri — **VTABLE KETIGA (temuan baru)**.
+  Object 0x10 byte = {vtable, GLES3Renderer* inner @ +8}. Slot 4/5/... = tail-call
+  delegasi `inner->slotN(inner, ...)` (pola: ldr x0,[x0,8]; ldr x8,[x0]; ldr xN,[x8,8N]; br xN).
+  Slot 59-81 pola default sama dgn WR (kecuali slot 72 = 0x780765c).
+- Urutan entri destructor (abi NDK clang): slot 0 = D1 (complete: cleanup + panggil slot 3),
+  slot 1 = D0 (deleting: { D1(); operator delete }). Diverifikasi dari isi 0x77e7800.
+- KOREKSI: klasifikasi lama melfat slot 65-67 (3x empty) dan 68-69 (2x return-1)
+  masing-masing jadi 1 entri → indeks bergeser -2 setelah slot 65. Sudah diperbaiki di atas.
+
+## 2. FACTORY + MTRenderer + ENV VARS (baru)
+`createGLES3RendererST()` @ 0x77e6ab8: operator new(0x4728) + memset + vtable 0x79f5090
++ init field (viewport -1 @ byte 0x44b0..0x4598 stride 0x30, +0x124 = dua float 1.0, dll).
+TIDAK memanggil slot 2 — caller yang panggil initialize() setelah factory (3 caller, no-arg).
+
+`createGLES3Renderer()` @ 0x78040e0:
+```
+if (getenv("GFX_NO_GL_THREAD") == NULL) {
+    wr = new QRenderer();            // 0x6a0, vtable 0x79f5660
+    wr->inner = createGLES3RendererST();   // @ +0x260  (puVar2[0x4c])
+    wr->[0x2e0] = getenv("GFX_NO_OCCLUSION")  != NULL;
+    wr->[0x460] = getenv("GFX_NO_PASS_HINTS") == NULL;
+    wr->[0x228] = *0x8b01110;        // global
+    ... init banyak field ...
+} else {
+    mt = new MTRenderer();           // 0x10, vtable 0x79f53a8
+    mt->inner = createGLES3RendererST();   // @ +8
+    *0x8b01128 = mt;                 // global
+}
+```
+Artinya: QRenderer = wrapper GL-thread (queue), MTRenderer = pass-through main-thread
+(thin delegation), GLES3Renderer = implementasi GLES3 murni.
+
+ENV VARS referensi (semua terverifikasi via strings + xref):
+- `GFX_SHADER_CACHE`  (0x386d4) — path file shader cache
+- `GFX_NO_SHADER_CACHE` (0x308d6) — matikan cache
+- `GFX_FORCE_NO_ERROR` (0x46934) — paksa error-checking off
+- `GFX_VSYNC` (0x2f1c3) → SDL_GL_SetSwapInterval
+- `GFX_NO_GL_THREAD` (0x308c5) → MTRenderer path
+- `GFX_NO_OCCLUSION` (0x47265) → QRenderer+0x2e0
+- `GFX_NO_PASS_HINTS` (0x33e89) → QRenderer+0x460
+- `GFX_NO_UBO` (0x50f14) → ST+0x703; log "shader constants: uniform arrays"
+  (jika no-UBO) / "uniform blocks from the stream ring" (jika UBO)
+
+## 3. SLOT 2 (initialize, ST 0x77e7824, 1621L) — DETAIL
+1. SDL_GL_CreateContext(*(this+0x45a8)) → simpan di +0x45b0; gagal → log
+   "could not create an OpenGL ES 3 context: %s" (0x43153), return 0.
+2. Log "startup: context current: %s / %s / %s" (0x50eed) dgn
+   glGetString(0x1F00/0x1F01/0x1F02) = GL_VENDOR/GL_RENDERER/GL_VERSION.
+3. SDL_GL_GetAttribute(0x1a = SDL_GL_CONTEXT_NO_ERROR); jika context dibuat
+   dgn NO_ERROR && renderer BUKAN Adreno (strstr "Adreno" @ 0x397e8, func 0x78497e0=strstr)
+   && !getenv("GFX_FORCE_NO_ERROR") → recreate context TANPA NO_ERROR
+   (SetAttribute(0x1a,0); fallback SetAttribute(0x12 = MINOR_VERSION, 0));
+   log "GL error checking kept on (%s is not Adreno)" (0x3c539).
+4. SDL_GL_SetSwapInterval(getenv("GFX_VSYNC") != NULL).
+5. Isi blob driverInfo: snprintf(this+0x45b8/+0x45f8/+0x4678, 0x40, "%s",
+   glGetString(VENDOR/RENDERER/VERSION) ?: str@0x2bb8d).
+6. Init buffer/pool, +0x684 = glGetIntegerv-ish(0x8a34) clamp min 0x10,
+   +0x703 = !getenv("GFX_NO_UBO"), log "shader constants: %s". Return 1.
+
+## 4. SLOT 4 (driverInfo) + SHADER CACHE KEY
+- ST slot4 = return this+0x45b8; WR slot4 = return this+0x330 (blob sendiri).
+- Blob = 3 string 0x40 byte: [0x00]=VENDOR, [0x40]=RENDERER, [0xC0]=VERSION.
+- programCacheStart (0x783c028): mutex; cek getenv("GFX_SHADER_CACHE") +
+  !getenv("GFX_NO_SHADER_CACHE"); key = "SGLPB3\n" + blob[0] + "|" + blob[0x40]
+  + "|" + blob[0xc0] + "|ubo=" + ("0"|"1" via *0x79f60d8) + str@0x47336;
+  fopen(path,"r+b") else "w+b" (+log "(new file)" 0x5713c); log
+  "gles3: shader cache: %s, %zu saved programs%s" (0x38235) /
+  "gles3: shader cache: cannot write %s" (0x36a99).
+- Magic cache header: "SGLPB3\n" (0x57134).
+
+## 5. PROGRAM CACHE (0x783c028 start / 0x783d064 get / 0x783d61c put)
+- Hash map: bucket array *0x8b01bb8, count *0x8b01bc0 (memory), + second map
+  *0x8b01b90/*0x8b01b98 (file-offset map). Entry: [1]=hashLo, [2]=hashHi,
+  [3..5]=binary {offset in file, size}, [6..7]=bindings vector (byte*, 3 B/elem).
+- programCacheGet(key): cari map; jika ada + file terbuka: fseek(file, offset),
+  fread(blob), lalu **slot48(programFromBinary)(this, format, blob, size, bindings, count/3)**;
+  sukses → insert ke memory map; jika insert duplikat → **slot35(deleteProgram)(handle)**.
+  Count bindings = byte_diff * -0x5555555555555555 (high-mul /3 → binding 3 byte!).
+- programCachePut(key, prog, bindings, count): **slot46(getProgramBinary)(this, prog,
+  &buffer, &format)**; tulis ke file: key(8B) + format(4B) + count(4B) +
+  bindings(3B/elem, loop arg4+3i) + data binary; update map + counter *0x8b01c00.
+- sourceKey (0x783bf48): FNV-1a (prime 0x100000001b3): hash string1, string2,
+  lalu bindings 3 byte/elem; empty-string seed 0x8a5276090cd77f96 vs non-empty
+  0x14650fb0739d0383; final xor 0x9e3779b97f4a7c15.
+
+## 6. ATTRIB BINDING = 3 BYTE (terverifikasi 3 independen)
+1. bindAttribs (slot42, 0x77f0c50): func_0x077fded4(&dst, src, src+3*count, count).
+2. sourceKey: hash 3 byte/elem (puVar1 = arg3+2; [-2],[-1],[0]; stride 3).
+3. programCacheGet: count = bytes/3 (magic 0x5555555555555555).
+Field names belum pasti → runtime/gfx/renderer.h: AttribBinding{location,format,usage}
+(UNVERIFIED); consumer func_0x077fe490 belum didecompile (kerjakan saat port slot 42).
+
+## 7. SLOT SIGNATURE TERKONFIRMASI (ringkas)
+- 2  `bool initialize()` — no-arg caller, return 1/0
+- 3  `void releaseGLResources()` — this only; D1 panggil langsung
+- 4  `const char* driverInfo()` — blob vendor/renderer/version
+- 5  `void getSurfaceSize(int* w, int* h)` — baca +0x470c/+0x4710
+- 6  `bool checkSurfaceSize(unsigned w, unsigned h)` — cmp +0x470c/+0x4710/+0x4704
+- 7  `void querySurfaceSize(int* w, int* h)` — eglQuerySurface live (P)
+- 8  `void endPass()` — ST: occlusion resolve; WR/MT: empty
+- 35 `void deleteProgram(unsigned)` — glDeleteProgram+glDeleteProgramPipelines
+- 39 `unsigned compileShader(...)` — glCreateShader..glGetShaderInfoLog (argc=5)
+- 42 `unsigned bindAttribs(unsigned, const AttribBinding*, int)` — return !=0 sukses
+- 44 `unsigned createProgram(unsigned vs, unsigned fs, const AttribBinding*, int)`
+- 45 `void linkShaderObjects(uint,uint,const AttribBinding*,int)` — default {p=44; 42(p,..)}
+- 46 `bool getProgramBinary(unsigned, ProgramBinary*, unsigned* format)` — 0x8741+glGetProgramBinary
+- 47 `unsigned loadProgramBinary(unsigned fmt, const void*, uint64)` — glCreateProgram+glProgramBinary+GL_LINK_STATUS(0x8B82)
+- 48 `unsigned programFromBinary(uint, const void*, uint64, const AttribBinding*, int)` — default {p=47; return 42(p,..)}
+- 59 `void applyContextState()` — this only (bindContext default clobber x1!); ST: VAO/viewport/depth
+- 60 `void bindContext(void*)` — default 0x7807650: tail-call slot 59
+- 62 `void slot62()` — glInvalidateFramebuffer
+- 64/77/78 default `return 0`; 68/69 default `return 1`; 73/74 default `return nullptr`
+- 79/80 default 0x78076c8: `if (job) job->vtable[1](job)` — UploadJob polimorfik!
+Ghidra argc lengkap per slot: runtime/gfx/renderer.h (komentar per slot).
+
+## 8. DEFAULT KECIL (perilaku pasti, dari disasm)
+- 0x761b2a0 (4B) = `ret` — void empty
+- 0x779f4fc (8B) = `mov w0, wzr; ret` — return 0
+- 0x77c8454 (8B) = `mov w0, #1; ret` — return 1
+- 0x77c88a4 (8B) = `mov x0, xzr; ret` — return nullptr
+- 0x7807650 (12B) = tail-call vtable[59] (x1 clobber)
+- 0x78076c8 (40B) = `if (job) job->vtable[1](job)`
+
+## 9. Direct3DCreate9 (0x77c826c) + EGL lifecycle
+- Direct3DCreate9: log 42B "D3D9: host implementation on OpenGL ES 3.0\n" (0x368be)
+  ke *0x79f5e08 (log FILE) jika **0x79f5e00 > 0; lalu `new 0x10`:
+  {vtable 0x79f3e08 (IDirect3D9 custom), 0, 1}.
+- releaseThreadContext (0x7803f04): TLS per-thread {EGLContext[0], EGLSurface[1],
+  EGLDisplay[4], token[0x14]}; __cxa_thread_atexit(0x7803d4c,...); eglMakeCurrent(dpy,0,0,0)
+  + eglDestroyContext + eglDestroySurface; global list 0x8b010f0/f8 = array triple
+  {display, context, surface} (stride 24B) vs display *0x8b01150; token cmp *0x8b01120
+  → func_0x0780441c. Referensi pakai EGL mentah utk lifecycle context ini.
+
+## 10. STATUS ROADMAP (update)
+1. ✅ Link GLESv3+EGL+z (e501626) + fix link error sisa (8417dc7: dt_* libm wrappers,
+   dt_state/dt_screen, base dtor, hapus tabel shim skse_1_9_32 fabrikasi)
+2. ✅ Interface 82-slot → `runtime/gfx/renderer.h` (compile-checked: vtable 0x2a0 =
+   16 + 82*8; semua slot terdokumentasi + status verifikasi)
+3. ⬜ Port GLES3Renderer + QRenderer + MTRenderer dari gles_funcs/*.c
+   (mulai dari slot terkonfirmasi: 2,3,35,39,42,44-48; lalu draw/state slots)
+4. ⬜ Shader translation: translatePS/VS, generateFFVS/PS, splitFxp, GLSL family
+5. ⬜ Texture transcoding: decodeDXT, ASTC transcoders, conv*
+6. ⬜ programCache + preloadShaders + readBsa + sourceKey (format file: §5)
+7. ⬜ Rebuild B_IDirect3D* bridge di atas QRenderer (ganti jalur dxvk)
+8. ⬜ PipelineState struct actual + samePipe (0x77d6aac: cmp field byte-offset
+   0x00..0x4c — Ghidra nge-type int64* tapi offset unaligned (0x1d dst) → struct byte-level)
