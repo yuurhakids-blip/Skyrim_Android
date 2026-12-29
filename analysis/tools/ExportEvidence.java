@@ -4,6 +4,8 @@ import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.symbol.Reference;
 import java.io.FileWriter;
 import java.io.PrintWriter;
@@ -21,12 +23,15 @@ public class ExportEvidence extends GhidraScript {
                 Function function = getFunctionAt(requested);
                 if (function == null) function = getFunctionContaining(requested);
                 out.println("===== requested " + requested + " =====");
+                Instruction instruction = currentProgram.getListing().getInstructionAt(requested);
+                out.println("INSTRUCTION " + (instruction == null ? "NONE" : instruction));
                 if (function == null) {
                     out.println("NO FUNCTION");
                     continue;
                 }
                 out.println("ENTRY " + function.getEntryPoint() + "  " + function.getName());
                 out.println("SIZE " + function.getBody().getNumAddresses());
+                out.println("MIN " + function.getBody().getMinAddress() + " MAX " + function.getBody().getMaxAddress());
                 for (Reference ref : currentProgram.getReferenceManager().getReferencesTo(function.getEntryPoint()))
                     out.println("XREF " + ref.getFromAddress() + " " + ref.getReferenceType());
                 DecompileResults result = decompiler.decompileFunction(function, 120, monitor);

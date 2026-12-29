@@ -483,7 +483,31 @@ PLT helper (belum di plt_map.json, teridentifikasi dari konteks):
 0x784ac60=operator delete, 0x784ac90=operator new, 0x7844f00=atomic fetch-add (log counter dump ≤8),
 0x77f4a88=gfxLog("gles3: "+vfprintf+"\n").
 
-## 11. STATUS ROADMAP (update)
+## 11. Draw-state reconstruction (2026-12-29)
+
+Artifacts: `analysis/decompiled/dis_applyDrawState_full.txt`,
+`pseudoc_applyDrawState.txt`, `dis_78013e4.txt`, `pseudoc_78013e4.txt`.
+
+`applyDrawState` (entry 0x78007d4, return 0x78012e0) is fully disassembled. Verified flow:
+- Upload VS/PS UBO ranges only when stage size nonzero and dirty/ring conditions require it. Copies constants to mapped buffer +0x1d0, binds `GL_UNIFORM_BUFFER` (0x8A11) at binding 0/1, updates stage dirty epochs/counters.
+- For six entry constant descriptors: slots 0-1 upload float vectors, 2-3 boolean vectors, 4-5 scalar integer arrays. Calls use program-uniform variants iff renderer +0x2e8 is set; otherwise regular uniforms. Float slots use per-register and per-16-register epoch checks and split dirty runs; entry vectors at +0x110/+0x128/+0x140/+0x158 cache locations/data.
+- Applies `lb_atest` mask, viewport/sRGB related uniforms, viewport reciprocal/adjustment values, and clip/constant uniforms with cached-value comparisons.
+
+The called `0x78013e4` helper is UBO ring-range allocation, not a trivial allocator. Supported fields: renderer +0x1cc GL buffer name, +0x1d0 mapped base, +0x1d8 capacity, +0x1dc alignment/cursor, +0x1e0 used bytes, +0x1e4 pending-fence byte count, +0x1e8/+0x1f0 16-byte sync records, +0x20c forced-wait counter, +0x688 allocation total, +0x690/+0x698 stage snapshots. It rejects null mapping/requests > capacity/4, aligns and wraps, retires signaled records (`0x911c`/`0x911a`), then waits up to 1 s on oldest when needed. `0x77f97fc` creates and queues `glFenceSync(0x9117, 0)` records; pseudocode saved at `analysis/decompiled/pseudoc_77f97fc.txt`.
+
+Draw stages use sizes from entry +0x180/+0x184, source constant arrays renderer +0xedc/+0x1edc, and bind points 0/1. Stage caches are renderer +0x674/+0x678 sizes, +0x67c/+0x680 dirty markers, +0x66c/+0x670 epochs, and +0x690/+0x698 snapshots. The ring allocator and fence queue are not ported. `applyDrawState` UBO branches remain blocked until initialize/release, ring allocation, and fence queue lifecycle are reconstructed together; isolated upload code would not preserve reference behavior. Slot 53 confirms integer constants are 16 scalar `int32_t` values per stage (64-byte banks at +0x41e8/+0x4228), not 16 `int32_t[4]` vectors; `intConstants_` now matches this and `setIntConstants` copies to scalar bank. `applyDrawState` now ports the dirty-counter gated bool/int branches and float register shadow/run upload, including per-16-register block stamps, per-register stamps, and lazy `lb_vc[n]`/`lb_pc[n]` location lookup. It also ports the `lb_bgra` mask cache at entry +0xa0/+0xac. Bool banks use `glUniform4iv`/`glProgramUniform4iv`; integer banks use `glUniform1iv`/`glProgramUniform1iv`; float uploads use corresponding `*4fv` calls. Remaining: UBO ring path, viewport, clip, alpha-test. Renderer viewport/alpha source fields are not yet represented, so do not fabricate them. Slots 23–30 local decompilations are saved as `analysis/decompiled/pseudoc_slot23.txt` through `pseudoc_slot30.txt`. Slot 23 implementation decompiler reports five total arguments including `this`: `x0` object, `w1`/`w2` integers, `d0`/`d2` packed 64-bit FP-register arguments. It writes per-target state at `+0x7c4..+0x7cc`, dirties `+0x800`, and has viewport/scissor side effects. Source-level types/caller values still unverified; do not convert it to guessed integer-only API. Slot 26 decompiler shows ten register/stack arguments and `bool` return; it resolves target entries from pools at `+0x8b8/+0x8e8` with `0x2c` stride, then conditionally blits/changes draw buffers/masks. Slots 24, 25, 27–30 also have pseudocode but need call-site ABI and shared RT/pipe structures verified before interface changes or code. Existing no-argument virtual signatures cannot carry these arguments.
+
+Slots 9–19 pseudocode is saved as `analysis/decompiled/pseudoc_slot09.txt` through `pseudoc_slot19.txt`; PDR ABI summaries for slots 9–18 are in `pdr_slot09.txt` through `pdr_slot18.txt`. Slot 9 takes five integer/pointer registers plus four FP-register arguments; slot 11 takes `this` plus two args; slot 12 takes `this` plus six args; slots 17/18 each take `this` plus one pointer/state arg. Slot 10 implementation `0x77ebb7c` decompiler reports five args (`x0,x1,x2,s5,s6`); body uses flag `x1` and pointer `x2` to packed rectangle values, caches them at `+0x4714..+0x4724`, then applies viewport-adjusted scissor. Current `setScissor(int,int,int,int)` interface is not ABI-equivalent. Slot 16 `0x77ec9f4` is not simple format-range check: it also examines format-feature flags, target/usage argument, and calls `0x7817288`; preserve this as unported. Slots 13–15 PDR artifacts now record implementation register arguments: slot 13 has `x0–x3`, slot 14 `x0–x1`, slot 15 `x0–x5` (`pdr_slot13.txt`–`pdr_slot15.txt`). Slot 13/14 stage-buffer/sync logic and slot 15 texture upload/format conversion remain large; slot 15's six-register signature is confirmed, but semantic parameter types and table element layouts still require tracing.
+
+Slot 2 (`0x77e7824`) full pseudocode is saved as `analysis/decompiled/pseudoc_renderer_initialize.txt`. On the verified buffer-storage path it creates a `0x3000000`-byte buffer, calls mapped-buffer entry point with flags `0xc2`, stores mapping and capacity, then queries `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT` and clamps alignment to at least 16. Failure deletes buffer and clears name/mapping. Current class lacks UBO ring and complete entry cache representation; direct port still blocked on slot 2 context/extension setup and matching `ProgramEntry`/viewport fields. Do not add guessed layouts.
+
+`syncFramebufferState` has full disassembly in `analysis/decompiled/dis_syncFramebufferState_full.txt`; it gates on renderer +0x800, flushes/rotates command tracking, binds default framebuffer and `GL_COLOR_ATTACHMENT0` on the no-target path, and otherwise maintains/deletes/rebuilds FBO cache from `contextObj_` +0x830. RT/FBO input slots and cache object ownership remain unported.
+
+`flushTextureState` (0x77ff544) per-unit loop is now ported in `runtime/gfx/gles3_renderer.cpp`. Full pseudocode: `analysis/decompiled/pseudoc_flushTextureState.txt`. It resolves normal/pipeline texture handles, keeps per-unit texture/target and sampler binding caches, clamps `GL_TEXTURE_MAX_LEVEL`, creates/reuses samplers from the exact packed state key, applies wrap/filter/aniso/compare settings, and honors `GFX_BILINEAR` downgrade. `TextureEntry` now matches 0x2c stride, including unknown +0x14/+0x28 words.
+
+Texture unit setters now partially feed that loop: slot 21 (`0x77ed608`) compares descriptor bytes 0..9 and float +0x0c, copies 16 bytes on change, clears cached sampler, enables unit, marks dirty. Slot 22 (`0x77ed6fc`) changes handle only when different, then enables unit and marks dirty. Slot 20 (`0x77ed518`) resolves texture handle, selects texture unit 20 (`GL_TEXTURE20`), binds name/target, calls `glGenerateMipmap`, then consumes `glGetError`. Evidence: `dis_77ed518.txt`, `pseudoc_77ed518.txt`, `dis_77ed608.txt`, `pseudoc_77ed608.txt`, `dis_77ed6fc.txt`, `pseudoc_77ed6fc.txt`. Texture registration/update slots remain unported, so populated-state parity still awaits them. Slot 15 (`0x77ec470`) still needs call-site ABI recovery. Slots 23–30 now have local pseudocode artifacts, but public signatures and shared RT/pipe structures remain unverified; see §11. No local build run; GitHub workflow remains required for build validation.
+
+## 12. STATUS ROADMAP (update)
 1. ✅ Link GLESv3+EGL+z (e501626) + fix link error sisa (8417dc7: dt_* libm wrappers,
    dt_state/dt_screen, base dtor, hapus tabel shim skse_1_9_32 fabrikasi)
 2. ✅ Interface 82-slot → `runtime/gfx/renderer.h` (compile-checked: vtable 0x2a0 =
@@ -497,15 +521,26 @@ PLT helper (belum di plt_map.json, teridentifikasi dari konteks):
      applyCurrentProgram (0x77fe9e0, pipeline cache + glUseProgramStages VS=1/FS=2),
      slot31-33 (vertex decl/attrib/state), slot34/35/36/37/38/39/40/41/42/43/44,
      slot45/48 (Renderer default weak), slot46/47, slot49/50/51/52/53/54,
-     slot76 (enable pipeline pool).
-   - Belum (TODO-PORT, ditandai di kode): applyDrawState (0x78007d4),
+     slot76 (enable pipeline pool), texture mipmap operation slot20.
+   - Belum: remaining applyDrawState work (UBO/viewport/clip/alpha-test),
      syncFramebufferState (0x77f9c88), applyVertexAttributes (0x77ffd50),
-     postApplyProgram (0x77ffbc4, partially), flushTextureState per-unit loop,
-     syncRasterState skeleton, draw command tracker (0x7800398 partially),
-     0x77f6ba8/0x77f68e8/0x77f5660/0x77f648c, 0x77f9b20 (raster cap sync).
+     texture object registration/update slots,
+     draw tracker initialization (0x7800398).
+    - Selesai: `flushTextureState` per-unit loop, `syncRasterState`,
+      `postApplyProgram` flow, texture-unit setters 21/22.
+
 4. ⬜ Shader translation: translatePS/VS, generateFFVS/PS, splitFxp, GLSL family
 5. ⬜ Texture transcoding: decodeDXT, ASTC transcoders, conv*
 6. ⬜ programCache + preloadShaders + readBsa + sourceKey (format file: §5)
 7. ⬜ Rebuild B_IDirect3D* bridge di atas QRenderer (ganti jalur dxvk)
 8. ⬜ PipelineState struct actual + samePipe (0x77d6aac: cmp field byte-offset
    0x00..0x4c — Ghidra nge-type int64* tapi offset unaligned (0x1d dst) → struct byte-level)
+
+## 13. Ghidra Actions run 52583111700
+
+- Status: success; full analysis, project save, and `ExportEvidence.java` completed.
+- Runtime: about 55 minutes from analysis step start to completion.
+- Private ZIP downloaded to `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52583111700/ghidra-analysis-52583111700.zip` (447 MiB compressed; project dominates size). `functions.txt` extracted beside it; reference binary remains private.
+- Export script returned 9 decompilations, but requested addresses resolve to earlier Ghidra function entries (example: request `0x78013e4` → entry `0x7800ecc`). Several outputs show the same timing/trace-wrapper shape with different constants/globals. Do not treat them as target implementation pseudocode yet.
+- Next: export instruction windows at each requested address, function body min/max, listing labels, and references to indirect callee slots. Resolve whether Ghidra merged code into trace wrappers or address/function-boundary model differs from R2 before changing runtime code.
+- Current output is evidence about Ghidra function-boundary/trace-wrapper analysis, not proof that all 9 target implementations were exported.
