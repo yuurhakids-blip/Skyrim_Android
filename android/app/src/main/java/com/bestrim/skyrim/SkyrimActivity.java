@@ -559,7 +559,7 @@ public class SkyrimActivity extends SDLActivity implements p, g {
 
     @Override // org.libsdl.app.SDLActivity
     public String[] getLibraries() {
-        return new String[]{"SDL2", "avutil", "avcodec", "main"};
+        return new String[]{"SDL2", "main"};
     }
 
     @Override // a.g
