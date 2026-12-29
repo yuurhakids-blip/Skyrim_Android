@@ -185,5 +185,5 @@ Bukti awal: `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled
 3. [x] Window caller traced: `SDL_main → platform_init (SDL_Init + SDL_CreateWindow) → FUN_078c9230 → createGLES3Renderer → slot 2(window,width,height)`. This is separate from `ANativeActivity_onCreate`; do not initialize renderer there.
 4. [ ] Port/reconstruct the reference GLES platform window path and NativeActivity callback/event worker. Existing `runtime/platform_sdl.c` uses Vulkan and cannot supply renderer window as-is.
 5. [ ] Recover remaining object ownership/layout for context/driver info, RT, VBO, declarations, staged uploads, and fence pools before lifecycle implementation.
-4. Port lifecycle in dependency order: initialize/release → UBO ring/fences → draw state → RT/FBO and vertex tables → remaining slot groups.
-5. Build only through GitHub Actions, one workflow at a time.
+6. Port lifecycle in dependency order: initialize/release → UBO ring/fences → draw state → RT/FBO and vertex tables → remaining slot groups.
+7. Build only through GitHub Actions, one workflow at a time.
