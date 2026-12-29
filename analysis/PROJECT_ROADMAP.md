@@ -4,7 +4,7 @@ Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `7295
 
 ## Sasaran dan aturan wajib
 
-**Sasaran:** parity perilaku 1:1 dengan referensi, kecuali package name. Game path pindah dari DXVK/Vulkan ke custom D3D9-to-GLES3 engine referensi.
+**Sasaran:** parity perilaku 1:1 dengan referensi, kecuali package name. Hapus DXVK dan seluruh jalur Vulkan aktif dari app; jalur game gunakan custom D3D9-to-GLES3 engine referensi. Vulkan baru boleh ditambahkan lagi kelak sebagai implementasi mandiri, bukan DXVK.
 
 **MUST — gerbang untuk setiap port:**
 
@@ -34,7 +34,7 @@ Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `7295
 | Shader translation/fixed-function GLSL | Belum | P0 |
 | DXT/ASTC texture conversion | Belum | P0 |
 | Shader cache/preload/BSA | Belum | P1 |
-| Custom D3D9 bridge; hilangkan DXVK game path | Belum; arsitektur utama masih berbeda | P0 |
+| Custom D3D9 bridge; hapus DXVK/Vulkan aktif | Bridge GLES-compatible belum tersedia; port pengganti diperlukan sebelum runtime game dapat dirender | P0 |
 | PipelineState exact layout | Fabricated/unverified; belum aman | P0 |
 | GHA headless analysis | Workflow disiapkan; hasil analisis perlu ditinjau | P0 enabler |
 
@@ -140,13 +140,15 @@ Bukti awal: `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled
 - [ ] Keep `GFX_SHADER_CACHE` and `GFX_NO_SHADER_CACHE` behavior exact.
 - [ ] Test cold cache, warm cache, corrupted cache, driver-key change, UBO-mode change.
 
-## Phase 7 — Custom D3D9 bridge and removal of DXVK game path
+## Phase 7 — Custom D3D9 bridge and complete DXVK/Vulkan removal
 
 - [ ] Reconstruct `Direct3DCreate9` custom object and `B_IDirect3D*` vtables, COM refcounts, error returns, device/state calls.
 - [ ] Map each D3D9 call to the matching custom renderer operation; no host `Direct3DCreate9`/DXVK substitution in game path.
+- [ ] Replace every active DXVK-backed D3D9 operation with custom D3D9 → GLES3 equivalent; track compile/link boundaries so DXVK can be removed cleanly.
+- [ ] Remove DXVK library/subtree, Vulkan loader hooks, `SDL_WINDOW_VULKAN` path, DXVK HUD/cache plumbing, Vulkan manifest feature, and DXVK-only workflow steps. Do not leave Vulkan linked or loaded in APK; preserve `/storage/emulated/0/games/Skyrim/dxvk.conf` path as requested, even if renderer no longer reads it.
+- [ ] Keep future Vulkan implementation out of current build; add later as separate backend only when explicitly started.
 - [ ] Reconstruct exact `PipelineState` byte layout (`0x50`) and `samePipe` comparisons, including unaligned fields.
-- [ ] Retain DXVK code only where reference/runtime evidence proves it is a separate required fallback; otherwise remove from active build path after dependency audit.
-- [ ] Preserve user-required `dxvk.conf` location and behavior unless direct evidence proves it is unused; do not silently rename/delete.
+- [ ] Verify final APK has no `libvulkan` dependency, DXVK library, Vulkan manifest requirement, or DXVK runtime hooks; keep the required config file path intact but unused by the GLES backend.
 
 **Exit gate MUST:** call graph from game startup reaches custom D3D9 → renderer → GLES3; no unexpected Vulkan/DXVK path.
 
