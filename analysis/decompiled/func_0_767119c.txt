@@ -1,0 +1,38 @@
+
+float fcn.0767119c(void)
+
+{
+    int iVar1;
+    int iVar2;
+    int iVar3;
+    int64_t iStack_30;
+    int64_t iStack_28;
+    
+    func_0x07849b10(1,&iStack_30);
+    iStack_28 = iStack_28 + iStack_30 * 1000000000;
+    if (iStack_28 - *0x8315560 < 500000000) {
+        iVar1 = *0x8315578;
+    }
+    else {
+        iVar1 = 0;
+    }
+    iVar3 = iVar1;
+    if (iStack_28 - *0x8315568 < 500000000) {
+        iVar2 = iVar1;
+        if (*0x831557c <= iVar1) {
+            iVar2 = *0x831557c;
+        }
+        if (*0x831557c != 0) {
+            iVar3 = iVar2;
+        }
+        iVar2 = *0x831557c;
+    }
+    else {
+        iVar2 = 0;
+    }
+    if (iVar1 != 0) {
+        iVar2 = iVar3;
+    }
+    return iVar2 / 1000.0;
+}
+

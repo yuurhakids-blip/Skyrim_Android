@@ -1,0 +1,28 @@
+
+void fcn.07671384(int64_t arg1,uchar noname_1 [16],int64_t arg2,int64_t arg3)
+
+{
+    int64_t iVar1;
+    
+    if (arg2 < 0) {
+        iVar1 = 0;
+        do {
+            *(iVar1 + 0x81d57e0) = 0;
+            iVar1 = iVar1 + 1;
+        } while (iVar1 != 0x200);
+        *0x81d59e4 = 0;
+        *0x81d59e8 = 0;
+        *0x81d59ec = 0;
+        *0x81d59f0 = 0;
+        *0x81d59f4 = 0;
+        *0x81d59f8 = 0;
+        *0x81d59fc = 0;
+        *0x81d5a00 = 0;
+        return;
+    }
+    if ((0xfffffe00 < arg2 - 0x200U) && (*((arg2 & 0xffffffffU) + 0x81d57e0) = arg3 != 0, arg3 != 0)) {
+        *0x81d59e0 = 1;
+    }
+    return;
+}
+

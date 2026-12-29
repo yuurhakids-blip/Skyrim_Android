@@ -1,0 +1,19 @@
+
+int64_t fcn.076710f0(void)
+
+{
+    int64_t iVar1;
+    int64_t iStack_30;
+    int64_t iStack_28;
+    
+    iVar1 = *0x83155c0;
+    if (*0x83155c0 == 0) {
+        iVar1 = -1;
+    }
+    else {
+        func_0x07849b10(1,&iStack_30);
+        iVar1 = ((iStack_28 - iVar1) + iStack_30 * 1000000000) / 1000000;
+    }
+    return iVar1;
+}
+

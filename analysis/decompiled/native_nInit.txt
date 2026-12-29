@@ -1,0 +1,32 @@
+
+//WARNING: Removing unreachable block (ram,0x07670a9c)
+//WARNING: Removing unreachable block (ram,0x07670aa8)
+//WARNING: Removing unreachable block (ram,0x07670b4c)
+//WARNING: Removing unreachable block (ram,0x07670b50)
+//WARNING: Removing unreachable block (ram,0x07670bc8)
+//WARNING: Removing unreachable block (ram,0x07670bd8)
+//WARNING: Removing unreachable block (ram,0x07670bdc)
+//WARNING: Removing unreachable block (ram,0x07670c18)
+//WARNING: Removing unreachable block (ram,0x07670c34)
+//WARNING: Removing unreachable block (ram,0x07670c80)
+//WARNING: Removing unreachable block (ram,0x07670ca4)
+//WARNING: Removing unreachable block (ram,0x07670ca8)
+//WARNING: Removing unreachable block (ram,0x07670ccc)
+//WARNING: Removing unreachable block (ram,0x07670ce8)
+//WARNING: Removing unreachable block (ram,0x07670d08)
+//WARNING: Removing unreachable block (ram,0x07670d60)
+//WARNING: Removing unreachable block (ram,0x07670d7c)
+//WARNING: Removing unreachable block (ram,0x07670da0)
+//WARNING: Removing unreachable block (ram,0x07670de0)
+//WARNING: Removing unreachable block (ram,0x07670df4)
+//WARNING: Removing unreachable block (ram,0x07670e08)
+//WARNING: Removing unreachable block (ram,0x07670e40)
+//WARNING: Removing unreachable block (ram,0x07670e64)
+
+ulong fcn.07670a3c(int64_t arg1,uchar noname_1 [16],uchar noname_2 [16],int64_t arg2)
+
+{
+    **0x79f5f78 = arg2 >> 1 & 1;
+    return 3;
+}
+

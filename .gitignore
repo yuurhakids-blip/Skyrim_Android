@@ -1,7 +1,11 @@
 # Generated from the game's executable: never commit (see README.md)
 /gen/*
 !gen/jni.c
-/analysis/
+# RE analysis: commit small artifacts (docs, decompiled text, tools),
+# never the huge binaries (GitHub 100MB/file limit; libmain.so is 123MB)
+/analysis/raw/
+/analysis/patch/
+/analysis/mods/
 # Game files
 *.esm
 *.esp

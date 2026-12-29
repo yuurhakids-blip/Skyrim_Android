@@ -1,0 +1,64 @@
+
+//WARNING: Variable defined which should be unmapped: var_8h
+
+void fcn.077c7734(int64_t arg1,int64_t arg2,int64_t arg3)
+
+{
+    int iVar1;
+    int64_t iVar2;
+    ulong uVar3;
+    uint *puVar4;
+    uchar auStack_70 [56];
+    ulong uStack_38;
+    int64_t var_8h;
+    
+    *(*arg1 + 0x70) = 0x77c7950;
+    *(*arg1 + 0x68) = 0x77c79bc;
+    *(*arg1 + 0x28) = 0x77c7a58;
+    *(*arg1 + 0x58) = 0x77c7b08;
+    *(*arg1 + 0x60) = 0x77c7b10;
+    *(*arg1 + 0x78) = 0x77c7b1c;
+    *(*arg1 + 0x38) = 0x77c7b88;
+    *(*arg1 + 0x50) = 0x77c7b90;
+    *(*arg1 + 0x48) = 0x77c7b9c;
+    *(*arg1 + 0x40) = 0x77c7c08;
+    *(*arg1 + 0x18) = 0x77c7c74;
+    *(*arg1 + 8) = 0x77c7c80;
+    *(*arg1 + 0x10) = 0x77c7c8c;
+    **arg1 = 0x77c7d44;
+    *(*arg1 + 0x20) = 0x77c7d50;
+    *(*arg1 + 0x30) = 0x77c7d5c;
+    iVar2 = func_0x08b147ec(1,0x130);
+    *(iVar2 + 0x18) = arg1;
+    func_0x07849750(iVar2 + 0x68,0);
+    func_0x0784a620(iVar2 + 0x90,0);
+    if (arg2 != 0) {
+        uVar3 = func_0x07849770(arg3);
+        *(iVar2 + 0x28) = uVar3;
+        *(iVar2 + 0x30) = arg3;
+        func_0x07849610(uVar3,arg2,arg3);
+    }
+    iVar1 = func_0x0784b300(&uStack_38);
+    if (iVar1 == 0) {
+        *(iVar2 + 0xc0) = uStack_38;
+        func_0x0784a560(auStack_70);
+        func_0x0784a570(auStack_70,1);
+        func_0x0784a120(iVar2 + 200,auStack_70,0x77c8014,iVar2);
+        func_0x078496c0(iVar2 + 0x68);
+        iVar1 = *(iVar2 + 0x100);
+        while (iVar1 == 0) {
+            func_0x0784a2b0(iVar2 + 0x90,iVar2 + 0x68);
+            iVar1 = *(iVar2 + 0x100);
+        }
+        func_0x07849720(iVar2 + 0x68);
+    }
+    else {
+        puVar4 = func_0x07849ae0();
+        uVar3 = func_0x0784a5a0(*puVar4);
+        func_0x0784ae70(6,0x30272,0x468a7,uVar3);
+        iVar2 = 0;
+    }
+    *(arg1 + 0x38) = iVar2;
+    return;
+}
+
