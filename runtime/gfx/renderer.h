@@ -113,9 +113,14 @@ public:
      * Adreno error-check policy, GFX_VSYNC, driver-info strings, buffer
      * creation, GFX_NO_UBO -> "shader constants: uniform arrays / uniform
      * blocks from the stream ring"). Returns 1 on success, 0 on failure.
-     * Called with no arguments by 3 call sites; the factories do NOT call
-     * it — callers invoke it right after construction. */
-    virtual bool initialize() { return false; }
+     * ABI verified by Ghidra runs 52602436692/52602738828/52603058065:
+     * x1=SDL_Window* stored at this+0x45a8; x2/x3=backbuffer width/height
+     * passed to 0x77f4ff8 and stored at this+0x470c/+0x4710. QRenderer
+     * wrapper 0x7808800 forwards all three arguments to the GL thread. */
+    virtual bool initialize(void* window, uint32_t width, uint32_t height) {
+        (void)window; (void)width; (void)height;
+        return false;
+    }
 
     /* [V] Slot 3 (0x18): release all GL resources.
      * ST = 0x77e9554 (1516B: glDelete* of buffers/FBOs/programs/RBs/
@@ -202,15 +207,21 @@ public:
      * annotation, but Ghidra argc=8 (suspicious). Ghidra argc=8. */
     virtual void slot19() {}
 
-    /* [?] Slot 20 (0xa0): ST = 0x77ed518: pushes to a vector pool
-     * (+0x8e8/+0x8f0, element size 0x2c=44). Ghidra argc=2. */
-    virtual void slot20() {}
+    /* [V] Slot 20 (0xa0): ST = 0x77ed518: resolve texture handle, bind on
+     * texture unit 20, generate mipmaps, then consume glGetError. */
+    virtual void slot20(unsigned textureHandle) { (void)textureHandle; }
 
-    /* [?] Slot 21 (0xa8): ST = 0x77ed608 (37L). Ghidra argc=5. */
-    virtual void slot21() {}
+    /* [V] Slot 21 (0xa8): ST = 0x77ed608: set per-unit sampler state from
+     * 16-byte descriptor; bytes 0..9 and float at +12 drive change detection. */
+    virtual void slot21(unsigned unit, const void* state) {
+        (void)unit; (void)state;
+    }
 
-    /* [?] Slot 22 (0xb0): ST = 0x77ed6fc (16L). Ghidra argc=3. */
-    virtual void slot22() {}
+    /* [V] Slot 22 (0xb0): ST = 0x77ed6fc: set texture handle for unit < 20;
+     * changed handle marks that unit enabled and texture state dirty. */
+    virtual void slot22(unsigned unit, unsigned handle) {
+        (void)unit; (void)handle;
+    }
 
     /* [?] Slot 23 (0xb8): ST = 0x77ed73c (132L state). Ghidra argc=6. */
     virtual void slot23() {}

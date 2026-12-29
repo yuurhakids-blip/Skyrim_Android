@@ -326,7 +326,7 @@ Field names belum pasti → runtime/gfx/renderer.h: AttribBinding{location,forma
 (UNVERIFIED); consumer func_0x077fe490 belum didecompile (kerjakan saat port slot 42).
 
 ## 7. SLOT SIGNATURE TERKONFIRMASI (ringkas)
-- 2  `bool initialize()` — no-arg caller, return 1/0
+- 2  `bool initialize(SDL_Window*, uint32_t width, uint32_t height)` — ABI evidence: `0x77e7824` stores `x1` (`param_2`) as SDL window, `x2/x3` (`param_3/param_4`) are retained and passed to `0x77f4ff8`, which stores them as backbuffer width/height; QRenderer slot-2 wrapper `0x7808800` queues and forwards all three arguments to the GL-thread call. Earlier no-arg annotation was wrong.
 - 3  `void releaseGLResources()` — this only; D1 panggil langsung
 - 4  `const char* driverInfo()` — blob vendor/renderer/version
 - 5  `void getSurfaceSize(int* w, int* h)` — baca +0x470c/+0x4710
@@ -548,3 +548,11 @@ Texture unit setters now partially feed that loop: slot 21 (`0x77ed608`) compare
 - Diagnostic run `52597576755` completed in about 53 seconds. It reports `IMAGE_BASE 00100000`; target requests were passed as R2 addresses without accounting for this Ghidra image base. At requested `0x77e7824`, Ghidra read bytes `08050051...`, which match R2 at `0x76e7824`; this confirms a consistent `-0x100000` address displacement, not corrupted binary data.
 - Exporter maps each supplied R2 address by adding `currentProgram.getImageBase()` before looking up bytes/functions. Run `52598821796` verified all 9 target byte windows against R2; each Ghidra `mapped` address is target + `0x100000`, and function entries now align with the requested implementations. These decompilations are suitable for cross-check and port evidence.
 - Evidence ZIP: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52597576755/ghidra-evidence-52597576755.zip`.
+
+## 14. Follow-up Ghidra evidence runs
+
+- Run `52600576630` completed successfully in 55 seconds using cached analyzed project. Re-exported slot 2 `0x77e7824`, slot 3 `0x77e9554`, UBO allocator `0x78013e4`, fence helper `0x77f97fc`, FBO sync `0x77f9c88`, draw-state `0x78007d4`, vertex helpers `0x7801830`/`0x7801ea4`, tracker `0x7800398`, and pipeline comparator `0x77d6aac`. Exact target bytes and mapped addresses align with R2. Private export: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52600576630/functions.txt`.
+- Run `52600972890` completed successfully in 49 seconds. Re-exported slots 9–30 (`0x77eba54` through `0x77efc90`); exact target bytes and mapped addresses align with R2. Private export: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52600972890/functions.txt`.
+- Runs `52602436692`, `52602738828`, and `52603058065` completed successfully (58s, 42s, 53s). Private exports: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52602436692/functions.txt`, `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52602738828/functions.txt`, `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52603058065/functions.txt`.
+- Run `52602436692` verified QRenderer slot-2 wrapper `0x7808800`: signature `(this, arg2, arg3, arg4)`; it packages and forwards all three arguments to GL-thread job. Run `52602738828` verified worker `0x7813d88` invokes inner renderer vtable slot 2 with those same three arguments. Run `52603058065` verified helper `0x77f4ff8(this,uint32,uint32)` stores its two scalar inputs as cached backbuffer width/height and creates the backbuffer. Therefore slot 2 ABI is `bool initialize(SDL_Window*, uint32_t width, uint32_t height)`, not no-arg.
+- Current public header signature and untracked `runtime/android_main.cpp` call are incompatible with verified ABI. Do not add a no-arg shim: NativeActivity startup port must supply the SDL window and dimensions at the correct lifecycle point. `GLES3Renderer` still lacks matching context/driver-info state and release `0x77e9554` owns unrepresented declaration/VBO/RT/cache pools. Resolve activity/window ordering and pool ownership before lifecycle implementation.
