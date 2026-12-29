@@ -29,6 +29,11 @@
 
 namespace gfx {
 
+/* Out-of-line base destructor: this TU becomes the key-function TU, so the
+ * Renderer vtable and typeinfo are emitted here (fixes undefined
+ * gfx::Renderer::~Renderer() / typeinfo for gfx::Renderer at link). */
+Renderer::~Renderer() {}
+
 /* ----------------------------------------------------------------
  * GLES extension function pointers (loaded via eglGetProcAddress)
  * These are GLES 3.1 / EXT functions not declared in NDK android-28

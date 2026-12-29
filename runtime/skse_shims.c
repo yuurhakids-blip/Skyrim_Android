@@ -20,6 +20,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 #include <jni.h>
 #include <dlfcn.h>
 #include <pthread.h>
@@ -31,16 +32,16 @@ extern uint8_t *MEM;
  * use in static initializer arrays, since they are static functions)
  * ---------------------------------------------------------------- */
 
-/* SKSE shims */
-static void shim_skse_plugin_query(void *c);
-static void shim_skse_plugin_load(void *c);
-static void shim_skse_plugin_version(void *c);
-static void shim_skse_get_runtime_version(void *c);
-static void shim_skse_get_editor_version(void *c);
-static void shim_skse_alloc_trampoline(void *c);
-static void shim_skse_write_rel_jump(void *c);
-static void shim_skse_write_rel_call(void *c);
-static void shim_skse_get_caller(void *c);
+/* SKSE host API: the reference libmain.so contains NO "skse_plugin_query"-style
+ * import names (verified via strings on the binary). Its real SKSE flow is:
+ *   1. check <g_game_dir>/skse_1_9_32.dll exists  (multi-language error strings)
+ *   2. call plugins' exported SKSEPlugin_Query/SKSEPlugin_Load
+ * A previous session's invented "skse_1_9_32" import-shim table was removed
+ * (it matched nothing in the reference and was never called by the guest).
+ * The faithful SKSE host port (file check + SKSEPlugin_Query dispatch) is a
+ * roadmap item - see analysis/GLES_RENDERER_FINDINGS.md.
+ * preload_scan() below already covers the *_preload.txt plugin preloader.
+ */
 
 /* VERSION.dll shims */
 static void ver_get_size(void *c);
@@ -450,6 +451,22 @@ static void sh_ret_f(void *c, double v) {
     ((CPU *)c)->r[4] = sh_esp(c) + 4;
 }
 
+/* =========================================================================
+ * dt_* math interposition points (reference runtime)
+ * ----------------------------------------------------------------
+ * The reference routes msvcrt float math (acos/atan2/log/fmod/pow) through
+ * these double-precision entry points (scanner.c declares them extern,
+ * defined in the reference runtime). They exist so the host can observe or
+ * interpose every math call the game makes; behaviorally they are the
+ * libm doubles. The shims convert float->double, call dt_*, convert back,
+ * matching the reference's ST(0) float-return ABI.
+ * ---------------------------------------------------------------- */
+double dt_acos(double x)  { return acos(x); }
+double dt_atan2(double y, double x) { return atan2(y, x); }
+double dt_log(double x)   { return log(x); }
+double dt_fmod(double x, double y)  { return fmod(x, y); }
+double dt_pow(double x, double y)   { return pow(x, y); }
+
 /* msvcrt math (cdecl, float in / float out via ST0) */
 void shim_ms_acos(void *c) {
     extern double dt_acos(double);
@@ -655,6 +672,18 @@ static void register_misc_shims(void) {
  * Direct touch support
  * ---------------------------------------------------------------- */
 
+/* Direct-touch state (reference libmain.so data, per scanner.c comments):
+ *   dt_state  @ ref 0x8b03000 - touch button state, bit0 = VK_LBUTTON down;
+ *                               set by dt_finger_to_mouse (direct-touch core)
+ *   dt_screen @ ref 0x79fc170 - live window width/height
+ * The full direct-touch core (finger->mouse event pump, dt_qring message
+ * queue, dt_bbwh backbuffer size set by nMenuFit) is a roadmap item; until
+ * it lands, these keep their zero defaults and the shims below use their
+ * documented fallbacks (1280x720, button up).
+ */
+unsigned dt_state;      /* ref 0x8b03000 */
+int dt_screen[2];       /* ref 0x79fc170: window w, h (live) */
+
 static int dt_flag_on(void) {
     char path[512], buf[8192];
     void *f;
@@ -702,21 +731,6 @@ int dt_poll_wrapper(void *evt) {
  * Shim definition table
  * ---------------------------------------------------------------- */
 
-#define SKSE_SHIM(name) { "skse_1_9_32", #name, (void (*)(void *))shim_##name }
-
-static const shim_entry_t g_skse_defs[] = {
-    SKSE_SHIM(skse_plugin_query),
-    SKSE_SHIM(skse_plugin_load),
-    SKSE_SHIM(skse_plugin_version),
-    SKSE_SHIM(skse_get_runtime_version),
-    SKSE_SHIM(skse_get_editor_version),
-    SKSE_SHIM(skse_alloc_trampoline),
-    SKSE_SHIM(skse_write_rel_jump),
-    SKSE_SHIM(skse_write_rel_call),
-    SKSE_SHIM(skse_get_caller),
-    { NULL, NULL, NULL },
-};
-
 static const shim_entry_t g_version_defs[] = {
     { "VERSION.dll", "GetFileVersionInfoSizeA", (void (*)(void *))ver_get_size },
     { "VERSION.dll", "GetFileVersionInfoA",     (void (*)(void *))ver_get_info },
@@ -732,7 +746,6 @@ static const shim_entry_t g_khaos_defs[] = {
 };
 
 void skse_shims_init(void) {
-    rt_register_shims(g_skse_defs);
     rt_register_shims(g_version_defs);
     rt_register_shims(g_khaos_defs);
     register_misc_shims();
