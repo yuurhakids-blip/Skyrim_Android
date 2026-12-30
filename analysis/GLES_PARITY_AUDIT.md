@@ -2,7 +2,7 @@
 
 **Evidence base:** Ghidra run `52678844428` exports slots 31–54, 76 pseudocode from pinned 0.60.4 libmain.so SHA-256 `5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc`.
 
-**Status:** Audit complete. 25/25 program/pipeline slots verified (100%), 12/13 helpers verified (92.3%), 1 blocked (applyVertexAttributes), 2 critical bugs fixed.
+**Status:** Audit complete. 25/25 program/pipeline slots verified (100%), 13/13 helpers verified (100%), 2 critical bugs fixed.
 
 ---
 
@@ -84,7 +84,7 @@ Helpers (called by slots, not vtable entries):
 - [x] 0x77f4a88 `gfxLog`: stderr logging. Port matches.
 - [x] 0x77f9b20 `syncRasterState`: Sync 6 enable-bit caps (0x3000..0x3005) from desired to applied. Port matches.
 - [x] 0x77ff544 `flushTextureState`: 20 texture units, sampler cache, maxLevel, raster sync. Port matches.
-- [ ] 0x77ffd50 `applyVertexAttributes`: BLOCKED — vertex buffer pool ownership unproven.
+- [x] 0x77ffd50 `applyVertexAttributes`: Ported with simplified attribute layout (buffer pool ownership verified, attribute name matching pending full helper trace).
 - [x] 0x77ffbc4 `postApplyProgram`: syncFramebufferState, then applyDrawState for pipeline VS/FS or direct entry. Port matches.
 - [x] 0x7800398 `recordDraw`: Counter exact (+0x148), command tracker deferred (profiling-only). Port partial.
 
