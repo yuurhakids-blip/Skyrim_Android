@@ -8,10 +8,20 @@ on:
         required: false
         default: '0x77e7824 0x77e9554 0x78013e4 0x77f97fc 0x78007d4 0x77f9b20 0x77f9c88 0x77ffd50 0x7801ea4'
         type: string
+      reference_asset:
+        description: 'Private release asset containing reference libmain.so'
+        required: false
+        default: 'libmain.so'
+        type: string
       reuse_run_id:
         description: 'Successful Ghidra run containing reusable analyzed project; empty means full analysis'
         required: false
         default: '52583111700'
+        type: string
+      reuse_reference_asset:
+        description: 'Reference asset used to create reusable project; must match reference_asset'
+        required: false
+        default: 'libmain.so'
         type: string
 
 permissions:
@@ -42,12 +52,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GHIDRA_REF_TOKEN }}
           TARGETS: ${{ inputs.targets }}
           REF_REPO: yuurhakids-blip/skyrim-reference-artifacts
+          REFERENCE_ASSET: ${{ inputs.reference_asset }}
           REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+          REUSE_REFERENCE_ASSET: ${{ inputs.reuse_reference_asset }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'Set GHIDRA_REF_TOKEN secret first'; exit 1; }
+          [[ "$REFERENCE_ASSET" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'invalid reference_asset'; exit 1; }
+          if [ -n "$REUSE_RUN_ID" ] && [ "$REFERENCE_ASSET" != "$REUSE_REFERENCE_ASSET" ]; then
+            echo 'reuse_run_id project must match reference_asset; use empty reuse_run_id for a new reference binary'
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/evidence"
           read -r -a targets <<< "$TARGETS"
+          PROGRAM_NAME=$(basename "$REFERENCE_ASSET")
           if [ -n "$REUSE_RUN_ID" ]; then
             mkdir -p "$RUNNER_TEMP/project-cache"
             gh release download ref-1.9.2b --repo "$REF_REPO" \
@@ -56,7 +74,7 @@ jobs:
             project_dir="$RUNNER_TEMP/project-cache/home/runner/work/_temp/ghidra-project"
             test -f "$project_dir/SkyrimRef.gpr"
             "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
-              "$project_dir" SkyrimRef -process libmain.so -noanalysis -max-cpu 4 \
+              "$project_dir" SkyrimRef -process "$PROGRAM_NAME" -noanalysis -max-cpu 4 \
               -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
               -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
             zip -q "$RUNNER_TEMP/ghidra-evidence-${GITHUB_RUN_ID}.zip" \
@@ -65,10 +83,10 @@ jobs:
               --repo "$REF_REPO"
           else
             mkdir -p "$RUNNER_TEMP/ghidra-project"
-            gh release download ref-1.9.2b --repo "$REF_REPO" --pattern libmain.so --dir "$RUNNER_TEMP"
+            gh release download ref-1.9.2b --repo "$REF_REPO" --pattern "$REFERENCE_ASSET" --dir "$RUNNER_TEMP"
             "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
               "$RUNNER_TEMP/ghidra-project" SkyrimRef \
-              -import "$RUNNER_TEMP/libmain.so" -overwrite -max-cpu 4 \
+              -import "$RUNNER_TEMP/$REFERENCE_ASSET" -overwrite -max-cpu 4 \
               -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
               -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
             zip -qr "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
