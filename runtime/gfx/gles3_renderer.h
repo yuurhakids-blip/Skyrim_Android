@@ -113,9 +113,13 @@ private:
     struct ProgramEntry {
         unsigned program = 0;                  /* +0x00 GL program name */
         bool active = false;                   /* +0x04 */
-        std::vector<AttribBinding> bindings;   /* +0x08 */
+        void* attribsBegin = nullptr;          /* +0x08 attribute binding array */
+        void* attribsEnd = nullptr;            /* +0x10 */
+        void* attribsCap = nullptr;            /* +0x18 */
         uint64_t vertexDeclCacheId = ~uint64_t{0}; /* +0x20 */
-        std::vector<uint8_t> vec28;            /* +0x28 [UNVERIFIED, always empty so far] */
+        void* vec28Begin = nullptr;            /* +0x28 secondary vector */
+        void* vec28End = nullptr;              /* +0x30 */
+        void* vec28Cap = nullptr;              /* +0x38 */
 
         int32_t lb_vc = -1, lb_pc = -1, lb_vi = -1,
                 lb_pi = -1, lb_vb = -1, lb_pb = -1;   /* +0x40..0x54 locations */
@@ -156,8 +160,9 @@ private:
         uint32_t psUbSize = 0;                 /* +0x184 */
     };
     static_assert(sizeof(AttribBinding) == 3, "AttribBinding is 3 bytes");
-    static_assert(offsetof(ProgramEntry, bindings) == 0x08, "ProgramEntry bindings offset");
-    static_assert(offsetof(ProgramEntry, vec28) == 0x28, "ProgramEntry vec28 offset");
+    static_assert(offsetof(ProgramEntry, attribsBegin) == 0x08, "ProgramEntry attribs offset");
+    static_assert(offsetof(ProgramEntry, vertexDeclCacheId) == 0x20, "ProgramEntry cache ID offset");
+    static_assert(offsetof(ProgramEntry, vec28Begin) == 0x28, "ProgramEntry vec28 offset");
     static_assert(offsetof(ProgramEntry, constantEpochCache) == 0x70,
                   "ProgramEntry epoch cache offset");
     static_assert(offsetof(ProgramEntry, uniformLoc) == 0xd8,
@@ -234,39 +239,63 @@ private:
     std::unordered_map<unsigned, unsigned> pipelineCache_;
 
     /* ---- vertex state slots 31-33 ---- */
-    struct VertexDeclStorage {
-        uint8_t opaque00[0x18] = {}; // declaration payload semantics not fully ported
-        uint64_t cacheId = 0;        // +0x18, consumed by declaration-map cache
+    /* ---- vertex buffer pools (0x77ffd50 evidence) ---- */
+    struct BufferRecord {
+        uint32_t name = 0;           /* +0x00 GL buffer name */
+        uint16_t field04 = 0;
+        uint16_t field06 = 0;
+        uint64_t field08 = 0;
+        void* subBufBegin = nullptr; /* +0x10 nested sub-buffer vector */
+        void* subBufEnd = nullptr;   /* +0x18 */
+        void* subBufCap = nullptr;   /* +0x20 */
+        uint8_t valid = 0;           /* +0x28 checked by applyVertexAttributes */
+        uint8_t pad29[3] = {};
+        uint32_t field2c = 0;
+        uint32_t field30 = 0;
+        uint32_t baseOffset = 0;     /* +0x34 read as piVar14[0xd] */
+        uint32_t field38 = 0;
+        uint32_t field3c = 0;
     };
-    struct VertexBindingStorage {
-        uint8_t opaque00[0x40] = {}; // binding-record field offsets not proven here
+    static_assert(sizeof(BufferRecord) == 0x40, "buffer record stride");
+
+    struct VertexDeclRecord {
+        void* attribsBegin = nullptr; /* +0x00 attribute descriptors */
+        void* attribsEnd = nullptr;   /* +0x08 */
+        uint64_t field10 = 0;
+        uint32_t count = 0;           /* +0x18 attribute count */
+        uint32_t field1c = 0;
     };
-    struct VertexBindingCache {
-        uint32_t buffer = 0;         // cached VBO name, +0x00
-        uint32_t reserved04 = 0;
-        int64_t offset = 0;          // glBindVertexBuffer offset, +0x08
-        uint32_t stride = 0;         // byte stride, +0x10
-        uint32_t divisor = 0;        // glVertexBindingDivisor value, +0x14
-    };
-    struct VertexAttribCache {
-        uint32_t size = 0;           // glVertexAttribFormat component count
-        uint32_t type = 0;           // GL type
-        uint8_t normalized = 0;
-        uint8_t reserved0d[3] = {};
-        uint32_t relativeOffset = 0; // glVertexAttribFormat relative offset, +0x0c
-        uint32_t binding = 0;        // glVertexAttribBinding binding index, +0x10
-        uint32_t enabled = 0;        // +0x14
-        uint8_t constantValueSet = 0; // +0x18
-        uint8_t reserved19[3] = {};
-    };
-    static_assert(sizeof(VertexDeclStorage) == 0x20, "vertex declaration stride");
-    static_assert(sizeof(VertexBindingCache) == 0x18, "vertex binding cache stride");
-    static_assert(sizeof(VertexAttribCache) == 0x1c, "vertex attribute cache stride");
-    unsigned vertexDeclHandle_ = 0;               /* +0xdf8 */
-    uint32_t vertexStateE00_ = 0;                 /* +0xe00 */
-    uint8_t vertexStateE04_ = 0;                  /* +0xe04 */
+    static_assert(sizeof(VertexDeclRecord) == 0x20, "vertex declaration stride");
+
+    std::vector<BufferRecord> vbPoolRegular_;    /* +0xd08..+0xd10 regular VB pool */
+    std::vector<BufferRecord> vbPoolPipeline_;   /* +0xd38..+0xd40 pipeline VB pool */
+    std::vector<VertexDeclRecord> declPoolRegular_; /* +0xd58..+0xd60 regular decl pool */
+    std::vector<VertexDeclRecord> declPoolPipeline_; /* +0xd88..+0xd90 pipeline decl pool */
+
+    unsigned vertexDeclHandle_ = 0;              /* +0xdf8 */
+    uint32_t vertexStateE00_ = 0;                /* +0xe00 */
+    uint8_t vertexStateE04_ = 0;                 /* +0xe04 */
     struct VertexAttribState { uint32_t a, b, c; };
-    VertexAttribState attribState_[16];           /* +0xe08, 12 bytes each */
+    VertexAttribState attribState_[16];          /* +0xe08, 12 bytes each */
+
+    uint32_t attribEnableMask_ = 0;              /* +0x4280 16-bit enable mask */
+    uint8_t attribDivisors_[16] = {};            /* +0x4288 per-slot divisor cache */
+
+    struct AttribSlotCache {
+        uint32_t bufferName = 0;     /* +0x00 */
+        uint32_t size = 0;           /* +0x04 component count */
+        uint32_t type = 0;           /* +0x08 GL type */
+        uint8_t normalized = 0;      /* +0x0c */
+        uint8_t pad0d[3] = {};
+        uint32_t stride = 0;         /* +0x10 */
+        uint64_t offset = 0;         /* +0x18 pointer offset */
+        uint32_t enabled = 0;        /* +0x20 */
+        uint8_t constantSet = 0;     /* +0x24 */
+        uint8_t pad25[3] = {};
+        uint32_t divisor = 0;        /* +0x28 */
+    };
+    static_assert(sizeof(AttribSlotCache) == 0x2c, "attribute slot cache stride");
+    AttribSlotCache attribSlotCache_[16];        /* +0x42a0..+0x44fc per-slot cache */
 
     /* ---- constant registers (slots 51-53) ---- */
     float floatConstants_[2][256][4];             /* +0xedc VS, +0x1edc PS */

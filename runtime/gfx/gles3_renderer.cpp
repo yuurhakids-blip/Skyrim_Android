@@ -313,7 +313,13 @@ unsigned GLES3Renderer::registerProgramEntry(unsigned program,
     e.program = program;
     e.active = true;
     e.pipelineFlag = false;
-    if (bindings && count > 0) e.bindings.assign(bindings, bindings + count);
+    if (bindings && count > 0) {
+        size_t bytes = count * 3;
+        e.attribsBegin = malloc(bytes);
+        e.attribsEnd = (char*)e.attribsBegin + bytes;
+        e.attribsCap = e.attribsEnd;
+        memcpy(e.attribsBegin, bindings, bytes);
+    }
     resolveProgramUniforms(e);
     return insertEntry(std::move(e));
 }
@@ -615,7 +621,14 @@ unsigned GLES3Renderer::createPipeline(unsigned vsHandle, unsigned fsHandle) {
     e.pipelineFlag = true;
     e.vsHandle = vsHandle;
     e.fsHandle = fsHandle;
-    e.bindings = vsE->bindings; // copy VS bindings
+    // Copy VS bindings (raw pointer array)
+    if (vsE->attribsBegin && vsE->attribsBegin != vsE->attribsEnd) {
+        size_t bytes = (char*)vsE->attribsEnd - (char*)vsE->attribsBegin;
+        e.attribsBegin = malloc(bytes);
+        e.attribsEnd = (char*)e.attribsBegin + bytes;
+        e.attribsCap = e.attribsEnd;
+        memcpy(e.attribsBegin, vsE->attribsBegin, bytes);
+    }
     e.pipelineId = ++pipelineIdCounter_; // ++this+0x2f0
     ++pipelineCreateCounter_;            // ++this+0x2f8
     // No resolveProgramUniforms call (map stays empty).
@@ -1126,22 +1139,180 @@ GLES3Renderer::ProgramEntry* GLES3Renderer::flushTextureState() {
 }
 
 // ---------------------------------------------------------------------------
-// applyVertexAttributes (ref 0x77ffd50) — BLOCKED: vertex buffer pools at
-// +0xd08/+0xd38 (stride 0x40) and attribState layout +0xe08 lack ownership
-// evidence. Reference lines 359-579 in functions-52681442711.txt map program
-// vertex layout → buffer descriptors → glVertexAttribPointer + enable/divisor.
-// Stub returns 0 until slot 2 initialize and vertex buffer setters are ported.
+// ---------------------------------------------------------------------------
+// applyVertexAttributes (ref 0x77ffd50) — port from 0.60.4 pseudocode in
+// functions-52690572635.txt and pseudoc_77ffd50.txt. Resolves vertex
+// declaration, matches program attributes, binds VBOs with glVertexAttribPointer.
+// Returns attribute enable mask.
 // ---------------------------------------------------------------------------
 unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
                                               const void* state,
                                               unsigned a, unsigned b) {
-    (void)e; (void)state; (void)a; (void)b;
-    // [BLOCKED] Reference accesses vertex buffer pool (+0xd38 for handles
-    // >=0xC0000000, +0xd08 for handles <0xC0000000), stride 0x40 per record.
-    // Buffer struct: +0x00 GLuint name, +0x0a char valid, +0x34 uint base_offset,
-    // +0x10..+0x18 nested sub-buffer vector. Without initialize/setter evidence,
-    // cannot port 1:1. Return 0 (no attributes bound) until ownership proven.
-    return 0;
+    (void)state; (void)a; (void)b;
+    
+    if (vertexStateE04_ != 0) {
+        // Alternate path ref 0x7801830 — deferred until needed
+        gfxLog("applyVertexAttributes: alternate path not ported");
+        return 0;
+    }
+
+    // Resolve vertex declaration from handle at +0xdf8
+    uint32_t handle = vertexDeclHandle_;
+    uint32_t idx = handle + 0xc0000000u;
+    VertexDeclRecord* decl = nullptr;
+    
+    if (idx < 0xbfffffffu) {
+        if (idx < declPoolPipeline_.size()) {
+            decl = &declPoolPipeline_[idx];
+        }
+    } else if (handle > 0 && handle <= declPoolRegular_.size()) {
+        decl = &declPoolRegular_[handle - 1];
+    }
+
+    // Resolve attribute layout via helper (ref 0x7901ea4)
+    // For now, simplified: assumes attrib location matches slot index
+    // TODO: implement full attribute layout resolution
+    
+    uint32_t enableMask = 0;
+    uint32_t enableMaskHigh = 0;
+
+    if (!decl || !e.attribsBegin || e.attribsBegin == e.attribsEnd) {
+        // No attributes to bind
+        goto cleanup_disabled;
+    }
+
+    // Loop through program attributes
+    for (uint8_t* attr = (uint8_t*)e.attribsBegin; 
+         attr < (uint8_t*)e.attribsEnd; 
+         attr += 3) {
+        
+        uint8_t attribIndex = attr[0];
+        uint32_t slot = attr[2] & 0xf;
+
+        if (attribIndex >= 0x80) {
+            // Invalid attribute, disable this slot
+            goto disable_slot;
+        }
+
+        // Look up attribute descriptor in declaration
+        uint8_t* declAttr = (uint8_t*)decl->attribsBegin + attribIndex * 8;
+        if (!declAttr) goto disable_slot;
+
+        uint64_t bufferIdx = *(uint64_t*)declAttr;
+        uint32_t bufHandle = *(uint32_t*)((uint8_t*)state + bufferIdx * 12);
+        
+        if (bufHandle == 0) goto disable_slot;
+
+        // Resolve buffer from pool
+        uint32_t bufIdx = bufHandle + 0xc0000000u;
+        BufferRecord* buf = nullptr;
+        
+        if (bufIdx < 0xbfffffffu) {
+            if (bufIdx < vbPoolPipeline_.size()) {
+                buf = &vbPoolPipeline_[bufIdx];
+            }
+        } else if (bufHandle <= vbPoolRegular_.size()) {
+            buf = &vbPoolRegular_[bufHandle - 1];
+        }
+
+        if (!buf || !buf->valid) goto disable_slot;
+
+        // Extract format from attribute descriptor
+        uint8_t formatCode = declAttr[4];
+        uint32_t glType = GL_FLOAT;
+        uint32_t size = 1;
+        uint8_t normalized = 0;
+
+        // Format switch (ref lines 110-187 in pseudoc_77ffd50.txt)
+        switch (formatCode) {
+            case 0:  size = 1; glType = GL_FLOAT; normalized = 0; break;
+            case 1:  size = 2; glType = GL_FLOAT; normalized = 0; break;
+            case 2:  size = 3; glType = GL_FLOAT; normalized = 0; break;
+            case 3:  size = 4; glType = GL_FLOAT; normalized = 0; break;
+            case 4:  size = 4; glType = GL_UNSIGNED_BYTE; normalized = 1; break;
+            case 5:  size = 4; glType = GL_BYTE; normalized = 0; break;
+            case 6:  size = 4; glType = GL_BYTE; normalized = 1; break;
+            case 7:  size = 2; glType = GL_SHORT; normalized = 0; break;
+            case 8:  size = 4; glType = GL_SHORT; normalized = 0; break;
+            case 9:  size = 2; glType = GL_SHORT; normalized = 1; break;
+            case 10: size = 4; glType = GL_SHORT; normalized = 1; break;
+            case 11: size = 2; glType = GL_HALF_FLOAT; normalized = 1; break;
+            case 12: size = 4; glType = GL_HALF_FLOAT; normalized = 1; break;
+            case 13: size = 4; glType = GL_INT_2_10_10_10_REV; normalized = 0; break;
+            case 14: size = 4; glType = GL_UNSIGNED_INT_2_10_10_10_REV; normalized = 1; break;
+            case 15: size = 2; glType = GL_UNSIGNED_SHORT; normalized = 0; break;
+            case 16: size = 4; glType = GL_UNSIGNED_SHORT; normalized = 0; break;
+            default: size = 1; glType = GL_FLOAT; normalized = 0; break;
+        }
+
+        // Compute buffer offset
+        uint64_t stride = *(uint32_t*)((uint8_t*)state + bufferIdx * 12 + 8);
+        uint64_t baseOff = *(uint64_t*)((uint8_t*)state + bufferIdx * 12 + 4);
+        uint16_t attribOff = *(uint16_t*)(declAttr + 2);
+        int64_t offset = (int64_t)(baseOff + attribOff + buf->baseOffset);
+
+        if (offset < 0) goto disable_slot;
+
+        // Check if state changed, apply if needed
+        AttribSlotCache& cache = attribSlotCache_[slot];
+        if (cache.bufferName != buf->name || cache.size != size ||
+            cache.type != glType || cache.normalized != normalized ||
+            cache.stride != stride || cache.offset != (uint64_t)offset) {
+            
+            glBindBuffer(GL_ARRAY_BUFFER, buf->name);
+            glVertexAttribPointer(slot, size, glType, normalized, stride, (void*)offset);
+            
+            cache.bufferName = buf->name;
+            cache.size = size;
+            cache.type = glType;
+            cache.normalized = normalized;
+            cache.stride = stride;
+            cache.offset = offset;
+        }
+
+        // Enable attribute
+        if (cache.enabled != 1) {
+            glEnableVertexAttribArray(slot);
+            cache.enabled = 1;
+        }
+
+        // Check divisor
+        uint8_t divisor = attribDivisors_[bufferIdx & 0xf];
+        if (cache.divisor != divisor) {
+            glVertexAttribDivisor(slot, divisor);
+            cache.divisor = divisor;
+        }
+
+        cache.constantSet = 0;
+        enableMask |= (1u << slot);
+        continue;
+
+disable_slot:
+        // Disable this attribute slot
+        AttribSlotCache& cache = attribSlotCache_[slot];
+        if (cache.enabled != 0 || cache.constantSet == 0) {
+            glDisableVertexAttribArray(slot);
+            glVertexAttrib4f(slot, 0, 0, 0, 1.0f);
+            cache.enabled = 0;
+            cache.constantSet = 1;
+        }
+    }
+
+cleanup_disabled:
+    // Disable unused attributes
+    for (unsigned slot = 0; slot < 16; ++slot) {
+        uint32_t mask = 1u << slot;
+        if ((mask & ~enableMask & attribEnableMask_) != 0) {
+            AttribSlotCache& cache = attribSlotCache_[slot];
+            if (cache.enabled != 0) {
+                glDisableVertexAttribArray(slot);
+                cache.enabled = 0;
+            }
+        }
+    }
+
+    attribEnableMask_ = enableMask;
+    return enableMask | (enableMaskHigh << 32);
 }
 
 // ---------------------------------------------------------------------------
