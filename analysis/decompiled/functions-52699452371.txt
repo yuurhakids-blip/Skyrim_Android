@@ -1,0 +1,439 @@
+IMAGE_BASE 00100000
+===== requested 077cd018 mapped 078cd018 =====
+BLOCK .text 01f6ced0..0794957f
+BYTES ff0303d1e82b00fdfd7b06a9fc6f07a9
+INSTRUCTION sub sp,sp,#0xc0
+ENTRY 078cd018  FUN_078cd018
+SIZE 724
+MIN 078cd018 MAX 078cd2eb
+XREF 019ac7d8 INDIRECTION
+XREF 01f68338 DATA
+XREF 07af4060 DATA
+
+undefined8
+FUN_078cd018(long param_1,uint param_2,long param_3,uint param_4,uint param_5,undefined4 param_6)
+
+{
+  ulong uVar1;
+  undefined8 *puVar2;
+  uint uVar3;
+  undefined8 *puVar4;
+  undefined *puVar5;
+  undefined8 *puVar6;
+  bool bVar7;
+  ulong uVar8;
+  void *pvVar9;
+  ulong uVar10;
+  long lVar11;
+  undefined8 *puVar12;
+  undefined8 uVar13;
+  undefined1 auVar14 [16];
+  undefined8 uVar15;
+  undefined8 *local_98;
+  undefined8 *local_90;
+  undefined8 *local_88;
+  float local_80;
+  float fStack_7c;
+  float fStack_78;
+  float fStack_74;
+  
+  uVar8 = FUN_078d6ccc();
+  if ((uVar8 & 1) == 0) {
+    FUN_078d6e98(param_1);
+    puVar5 = PTR_stderr_07af5e08;
+    if ((((param_4 & 1) != 0) && (*(long *)(param_1 + 0x3398) != 0)) &&
+       (*(int *)(*(long *)(*(long *)(param_1 + 0x3398) + 0x18) + 0x20) == 0x72)) {
+      if ((DAT_08c00e84 < 2) &&
+         (DAT_08c00e84 = DAT_08c00e84 + 1, 0 < *(int *)PTR_g_log_level_07af5e00)) {
+        fprintf(*(FILE **)PTR_stderr_07af5e08,"depth probe: R32F target cleared to %08x (%u rects)",
+                (ulong)param_5,(ulong)param_2);
+        fputc(10,*(FILE **)puVar5);
+      }
+      uVar8 = FUN_078d7170(param_1);
+      if ((uVar8 & 1) != 0) {
+        *(undefined4 *)(param_1 + 0x41bc) = *(undefined4 *)(param_1 + 0x35f8);
+      }
+    }
+    local_98 = (undefined8 *)0x0;
+    local_90 = (undefined8 *)0x0;
+    local_88 = (undefined8 *)0x0;
+    uVar13 = NEON_ushl(CONCAT44(param_5,param_5),DAT_001240b0,4);
+    auVar14[0] = (byte)uVar13;
+    auVar14._1_3_ = 0;
+    auVar14[4] = (undefined1)((ulong)uVar13 >> 0x20);
+    auVar14._5_3_ = 0;
+    auVar14[8] = (undefined1)param_5;
+    auVar14._9_3_ = 0;
+    auVar14._12_4_ = param_5 >> 0x18;
+    auVar14 = NEON_ucvtf(auVar14,4);
+    local_80 = auVar14._0_4_ / 255.0;
+    fStack_7c = auVar14._4_4_ / 255.0;
+    fStack_78 = auVar14._8_4_ / 255.0;
+    fStack_74 = auVar14._12_4_ / 255.0;
+    if ((param_2 != 0) && (param_3 != 0)) {
+      uVar8 = 0;
+      do {
+        puVar12 = local_90;
+        puVar6 = local_98;
+        puVar2 = (undefined8 *)(param_3 + uVar8 * 0x10);
+        uVar15 = *puVar2;
+        uVar13 = puVar2[1];
+        uVar13 = CONCAT44((int)((ulong)uVar13 >> 0x20) - (int)((ulong)uVar15 >> 0x20),
+                          (int)uVar13 - (int)uVar15);
+        if (local_90 < local_88) {
+          *local_90 = uVar15;
+          local_90[1] = uVar13;
+          puVar2 = local_90;
+        }
+        else {
+          lVar11 = (long)local_90 - (long)local_98 >> 4;
+          uVar1 = lVar11 + 1;
+          if (uVar1 >> 0x3c != 0) {
+                    /* WARNING: Subroutine does not return */
+            FUN_07892048(&local_98);
+          }
+          uVar10 = (long)local_88 - (long)local_98 >> 3;
+          if (uVar10 <= uVar1) {
+            uVar10 = uVar1;
+          }
+          if (0x7fffffffffffffef < (ulong)((long)local_88 - (long)local_98)) {
+            uVar10 = 0xfffffffffffffff;
+          }
+          if (uVar10 == 0) {
+            pvVar9 = (void *)0x0;
+          }
+          else {
+            if (uVar10 >> 0x3c != 0) {
+                    /* WARNING: Subroutine does not return */
+              FUN_07891748();
+            }
+            pvVar9 = operator_new(uVar10 << 4);
+          }
+          puVar2 = (undefined8 *)((long)pvVar9 + lVar11 * 0x10);
+          puVar2[1] = uVar13;
+          *puVar2 = uVar15;
+          local_98 = puVar2;
+          puVar4 = puVar12;
+          for (; puVar12 != puVar6; puVar12 = puVar12 + -2) {
+            uVar13 = puVar12[-2];
+            local_98[-1] = puVar12[-1];
+            local_98[-2] = uVar13;
+            local_98 = local_98 + -2;
+            puVar4 = puVar6;
+          }
+          local_88 = (undefined8 *)((long)pvVar9 + uVar10 * 0x10);
+          if (puVar4 != (undefined8 *)0x0) {
+            operator_delete(puVar4);
+          }
+        }
+        local_90 = puVar2 + 2;
+        uVar8 = uVar8 + 1;
+      } while (uVar8 != param_2);
+    }
+    puVar2 = local_98;
+    bVar7 = *(long *)(param_1 + 0x33b8) != 0;
+    uVar3 = param_4 & 1;
+    if (bVar7 && (param_4 & 2) != 0) {
+      uVar3 = param_4 & 1 | 2;
+    }
+    if (bVar7 && (param_4 & 4) != 0) {
+      uVar3 = uVar3 | 4;
+    }
+    if (uVar3 != 0) {
+      puVar12 = (undefined8 *)0x0;
+      if ((long)local_90 - (long)local_98 != 0) {
+        puVar12 = local_98;
+      }
+      (**(code **)(**(long **)(param_1 + 0x18) + 0x60))
+                (*(long **)(param_1 + 0x18),uVar3,&local_80,param_6,puVar12,
+                 (ulong)((long)local_90 - (long)local_98) >> 4);
+    }
+    if (puVar2 != (undefined8 *)0x0) {
+      operator_delete(puVar2);
+    }
+  }
+  return 0;
+}
+
+
+===== requested 077ccea0 mapped 078ccea0 =====
+BLOCK .text 01f6ced0..0794957f
+BYTES e80300aac00c8152c00eb172420200b4
+INSTRUCTION mov x8,x0
+ENTRY 078ccea0  FUN_078ccea0
+SIZE 92
+MIN 078ccea0 MAX 078ccefb
+XREF 019ac7c0 INDIRECTION
+XREF 01f6108c DATA
+XREF 07af4038 DATA
+
+undefined8 FUN_078ccea0(long param_1,uint param_2,long *param_3)
+
+{
+  undefined8 uVar1;
+  long lVar2;
+  
+  uVar1 = 0x88760866;
+  if (param_3 != (long *)0x0) {
+    *param_3 = 0;
+    if (param_2 < 4) {
+      param_1 = param_1 + (ulong)param_2 * 8;
+      lVar2 = *(long *)(param_1 + 0x3398);
+      if (lVar2 != 0) {
+        *param_3 = lVar2;
+        (**(code **)(**(long **)(param_1 + 0x3398) + 8))();
+        uVar1 = 0;
+      }
+    }
+    return uVar1;
+  }
+  return 0x8876086c;
+}
+
+
+===== requested 0779f4fc mapped 0789f4fc =====
+BLOCK .text 01f6ced0..0794957f
+BYTES e0031f2ac0035fd6fd7bbda9fc0b00f9
+INSTRUCTION mov w0,wzr
+ENTRY 0789f4fc  createTextureObject
+SIZE 8
+MIN 0789f4fc MAX 0789f503
+XREF Entry Point EXTERNAL
+XREF 019abdb8 INDIRECTION
+XREF 01f5d3c4 DATA
+XREF 078b5fd8 UNCONDITIONAL_CALL
+XREF 07af3e20 DATA
+XREF 07af3e70 DATA
+XREF 07af3f20 DATA
+XREF 07af3f30 DATA
+XREF 07af3f58 DATA
+XREF 07af3f68 DATA
+XREF 07af3fa0 DATA
+XREF 07af3fa8 DATA
+XREF 07af4010 DATA
+XREF 07af4050 DATA
+XREF 07af4058 DATA
+XREF 07af40f8 DATA
+XREF 07af4100 DATA
+XREF 07af4140 DATA
+XREF 07af4148 DATA
+XREF 07af4150 DATA
+XREF 07af4158 DATA
+XREF 07af4170 DATA
+XREF 07af4178 DATA
+XREF 07af4180 DATA
+XREF 07af41b0 DATA
+XREF 07af42a0 DATA
+XREF 07af42a8 DATA
+XREF 07af42b0 DATA
+XREF 07af4348 DATA
+XREF 07af4358 DATA
+XREF 07af4400 DATA
+XREF 07af4408 DATA
+XREF 07af4410 DATA
+XREF 07af4418 DATA
+XREF 07af4420 DATA
+XREF 07af4438 DATA
+XREF 07af4440 DATA
+XREF 07af4450 DATA
+XREF 07af4458 DATA
+XREF 07af4488 DATA
+XREF 07af4630 DATA
+XREF 07af4638 DATA
+XREF 07af4640 DATA
+XREF 07af4648 DATA
+XREF 07af4650 DATA
+XREF 07af4688 DATA
+XREF 07af4690 DATA
+XREF 07af4720 DATA
+XREF 07af4728 DATA
+XREF 07af4730 DATA
+XREF 07af4738 DATA
+XREF 07af4740 DATA
+XREF 07af4758 DATA
+XREF 07af4760 DATA
+XREF 07af4770 DATA
+XREF 07af4778 DATA
+XREF 07af47a8 DATA
+XREF 07af4920 DATA
+XREF 07af4928 DATA
+XREF 07af4930 DATA
+XREF 07af4938 DATA
+XREF 07af4940 DATA
+XREF 07af4958 DATA
+XREF 07af4960 DATA
+XREF 07af4970 DATA
+XREF 07af4978 DATA
+XREF 07af49a8 DATA
+XREF 07af4b20 DATA
+XREF 07af4b28 DATA
+XREF 07af4b30 DATA
+XREF 07af4b38 DATA
+XREF 07af4b40 DATA
+XREF 07af4bf8 DATA
+XREF 07af4c00 DATA
+XREF 07af4c08 DATA
+XREF 07af4c10 DATA
+XREF 07af4c18 DATA
+XREF 07af5290 DATA
+XREF 07af55a8 DATA
+XREF 07af5610 DATA
+XREF 07af5618 DATA
+XREF 07af58c8 DATA
+XREF 07af58d0 DATA
+
+/* gfx::Renderer::createTextureObject(gfx::TexDesc const&) */
+
+undefined8 gfx::Renderer::createTextureObject(TexDesc *param_1)
+
+{
+  return 0;
+}
+
+
+===== requested 077c83d4 mapped 078c83d4 =====
+BLOCK .text 01f6ced0..0794957f
+BYTES 420100b4fd7bbfa9fd030091400000f9
+INSTRUCTION cbz x2,0x078c83fc
+ENTRY 078c83d4  FUN_078c83d4
+SIZE 52
+MIN 078c83d4 MAX 078c8407
+XREF 019ac628 INDIRECTION
+XREF 01f60810 DATA
+XREF 07af4b00 DATA
+XREF 07af4bd8 DATA
+XREF 07af3e08 DATA
+XREF 07af3f08 DATA
+XREF 07af4328 DATA
+XREF 07af43e0 DATA
+XREF 07af4540 DATA
+XREF 07af4610 DATA
+XREF 07af4700 DATA
+XREF 07af4830 DATA
+XREF 07af4900 DATA
+XREF 07af4a30 DATA
+XREF 07af4cb0 DATA
+XREF 07af4d48 DATA
+XREF 07af4ec8 DATA
+XREF 07af4f58 DATA
+XREF 07af4fe8 DATA
+
+undefined8 FUN_078c83d4(long *param_1,undefined8 param_2,undefined8 *param_3)
+
+{
+  if (param_3 != (undefined8 *)0x0) {
+    *param_3 = param_1;
+    (**(code **)(*param_1 + 8))();
+    return 0;
+  }
+  return 0x80004003;
+}
+
+
+===== requested 077c8408 mapped 078c8408 =====
+BLOCK .text 01f6ced0..0794957f
+BYTES 090840b9e80300aa20050011000900b9
+INSTRUCTION ldr w9,[x0, #0x8]
+ENTRY 078c8408  FUN_078c8408
+SIZE 20
+MIN 078c8408 MAX 078c841b
+XREF 019ac630 INDIRECTION
+XREF 01f60838 DATA
+XREF 07af3e10 DATA
+XREF 07af3f10 DATA
+XREF 07af4330 DATA
+XREF 07af43e8 DATA
+XREF 07af4548 DATA
+XREF 07af4618 DATA
+XREF 07af4708 DATA
+XREF 07af4838 DATA
+XREF 07af4908 DATA
+XREF 07af4a38 DATA
+XREF 07af4b08 DATA
+XREF 07af4be0 DATA
+XREF 07af4cb8 DATA
+XREF 07af4d50 DATA
+XREF 07af4ed0 DATA
+XREF 07af4f60 DATA
+XREF 07af4ff0 DATA
+
+void FUN_078c8408(long param_1)
+
+{
+  *(int *)(param_1 + 8) = *(int *)(param_1 + 8) + 1;
+  return;
+}
+
+
+===== requested 077ca9c4 mapped 078ca9c4 =====
+BLOCK .text 01f6ced0..0794957f
+BYTES 610100b4fd7bbfa9fd030091000840f9
+INSTRUCTION cbz x1,0x078ca9f0
+ENTRY 078ca9c4  FUN_078ca9c4
+SIZE 56
+MIN 078ca9c4 MAX 078ca9fb
+XREF 019ac708 INDIRECTION
+XREF 01f60ca4 DATA
+XREF 07af3f38 DATA
+XREF 07af4368 DATA
+XREF 07af43f8 DATA
+XREF 07af4558 DATA
+XREF 07af4628 DATA
+XREF 07af4718 DATA
+XREF 07af4848 DATA
+XREF 07af4918 DATA
+XREF 07af4a48 DATA
+XREF 07af4b18 DATA
+XREF 07af4bf0 DATA
+XREF 07af4cc8 DATA
+XREF 07af4d60 DATA
+XREF 07af4ee0 DATA
+XREF 07af4f70 DATA
+XREF 07af5000 DATA
+
+undefined8 FUN_078ca9c4(long param_1,undefined8 *param_2)
+
+{
+  long *plVar1;
+  
+  if (param_2 != (undefined8 *)0x0) {
+    plVar1 = *(long **)(param_1 + 0x10);
+    *param_2 = plVar1;
+    (**(code **)(*plVar1 + 8))();
+    return 0;
+  }
+  return 0x8876086c;
+}
+
+
+===== requested 077ca9fc mapped 078ca9fc =====
+BLOCK .text 01f6ced0..0794957f
+BYTES e10100b4fd7bbea9f30b00f9fd030091
+INSTRUCTION cbz x1,0x078caa38
+ENTRY 078ca9fc  FUN_078ca9fc
+SIZE 72
+MIN 078ca9fc MAX 078caa43
+XREF 019ac710 INDIRECTION
+XREF 01f60ccc DATA
+XREF 07af3f40 DATA
+
+undefined8 FUN_078ca9fc(long param_1,long param_2)
+
+{
+  undefined8 uVar1;
+  
+  if (param_2 != 0) {
+    uVar1 = (**(code **)(**(long **)(param_1 + 0x18) + 0x20))();
+    FUN_078c9644(uVar1,param_2);
+    return 0;
+  }
+  return 0x8876086c;
+}
+
+
+===== requested 078c88ac mapped 079c88ac =====
+BLOCK .data.rel.ro 0794fe60..07af5aef
+BYTES 00000000800f160400000000a0ad7d00
+DATA_QWORDS 04160f8000000000 007dada000000000 0416117c00000000 007daed000000000 041616b400000000 007daf1000000000 0416180c00000000 007db00000000000 04161bd000000000 007db74000000000 04162c5800000000 007db7e000000000 04162ea400000000 007db88000000000 0416318000000000 007db8d000000000 0416347c00000000 007db90000000000 041635dc00000000 007db97000000000 0416378c00000000 007db9e000000000 0416393800000000 007dbab000000000 0416422c00000000 007dbb2000000000 041643dc00000000 007dbb9000000000 0416458c00000000 007dbc0000000000 0416473c00000000 007dbc7000000000
+INSTRUCTION udf 0x0
+NO FUNCTION
