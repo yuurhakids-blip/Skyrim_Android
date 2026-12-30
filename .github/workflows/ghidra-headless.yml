@@ -16,7 +16,7 @@ on:
       reuse_run_id:
         description: 'Successful Ghidra run containing reusable analyzed project; empty means full analysis'
         required: false
-        default: '52583111700'
+        default: ''
         type: string
       reuse_reference_asset:
         description: 'Reference asset used to create reusable project; must match reference_asset'
