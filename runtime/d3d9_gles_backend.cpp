@@ -27,11 +27,11 @@ GLenum d3d_format_to_gl(uint32_t format, uint32_t* type, uint32_t* size) {
         case D3DFMT_A8R8G8B8:
             *type = GL_UNSIGNED_BYTE;
             *size = 4;
-            return GL8;  // Will use GL_RGBA8 in actual call
+            return GL_RGBA8;
         case D3DFMT_X8R8G8B8:
             *type = GL_UNSIGNED_BYTE;
             *size = 4;
-            return GL8;
+            return GL_RGBA8;
         case D3DFMT_R5G6B5:
             *type = GL_UNSIGNED_SHORT_5_6_5;
             *size = 2;
@@ -39,7 +39,7 @@ GLenum d3d_format_to_gl(uint32_t format, uint32_t* type, uint32_t* size) {
         default:
             *type = GL_UNSIGNED_BYTE;
             *size = 4;
-            return GL8;
+            return GL_RGBA8;
     }
 }
 
@@ -76,10 +76,8 @@ HRESULT GLESDevice::Reset(const D3DPRESENT_PARAMETERS* params) {
 
 void GLESDevice::Present(const RECT* srcRect, const RECT* destRect,
                          HWND destWindow, UINT behavior) {
-    // Swap buffers via SDL (renderer owns window)
-    if (renderer && renderer->getWindow()) {
-        // SDL_GL_SwapWindow handled by SDL renderer
-    }
+    // Swap buffers via SDL (renderer owns window context)
+    // SDL_GL_SwapWindow should be called by the renderer or platform layer
 }
 
 HRESULT GLESDevice::CreateTexture(UINT w, UINT h, UINT levels, UINT usage,
