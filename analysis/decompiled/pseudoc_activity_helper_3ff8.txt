@@ -1,0 +1,43 @@
+
+void fcn.077a3ff8(int64_t arg1,int64_t arg2)
+
+{
+    int64_t iVar1;
+    int64_t iVar2;
+    ulong uVar3;
+    char acStack_991 [1201];
+    uchar auStack_4e0 [1200];
+    
+    func_0x07849b10(1,0x87f4280);
+    if ((arg2 != 0) && (*arg2 != '\0')) {
+        func_0x078496d0(0x87f4290,0x4b0,0x2bf65,arg2);
+    }
+    iVar1 = 0x31e61;
+    if (arg1 != 0) {
+        iVar1 = arg1;
+    }
+    func_0x078496d0(auStack_4e0,0x4b0,0x3c30b,iVar1);
+    iVar1 = func_0x0784a200(auStack_4e0,0x4a29a);
+    if (iVar1 != 0) {
+        func_0x078497a0(acStack_991 + 1,0,0x4b0);
+        iVar2 = func_0x0784a740(acStack_991 + 1,0x4b0,iVar1);
+        if (iVar2 != 0) {
+            for (iVar2 = func_0x07849790(acStack_991 + 1);
+                (iVar2 != 0 && ((acStack_991[iVar2] == '\r' || (acStack_991[iVar2] == '\n')))); iVar2 = iVar2 + -1) {
+                acStack_991[iVar2] = '\0';
+            }
+            if (acStack_991[1] != '\0') {
+                func_0x078496d0(0x87f4740,0x4b0,0x3b0ec,acStack_991 + 1);
+                *0x87f4bf0 = 1;
+            }
+        }
+        func_0x0784a220(iVar1);
+    }
+    if ((*0x87f4740 == '\0') && (*0x87f4290 != '\0')) {
+        func_0x078496d0(0x87f4740,0x4b0,0x3b0ec,0x87f4290);
+    }
+    uVar3 = func_0x0784a1c0(0x27);
+    func_0x077a3dd4(0x3fc3b,uVar3);
+    return;
+}
+

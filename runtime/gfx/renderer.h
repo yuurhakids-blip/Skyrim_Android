@@ -1,19 +1,19 @@
 /*
  * gfx/renderer.h — gfx::Renderer: the 82-slot virtual interface.
  *
- * 1:1 reconstruction from the reference libmain.so
- * (skyrim_gfx-1.9.2b.apk, MD5 72957d797c83dea358fb8f91e8d6f570).
+ * Candidate 82-slot interface under exact 0.60.4 parity audit.
  *
- * Verified directly from the binary (2026-12-29):
- *   ST  gfx::(anon)::GLES3Renderer  vtable @ 0x79f5090, typeinfo 0x79f5330,
- *       "N3gfx12_GLOBAL__N_113GLES3RendererE", alloc 0x4728, factory 0x77e6ab8
- *   WR  gfx::(anon)::QRenderer      vtable @ 0x79f5660, typeinfo 0x79f58f0,
- *       "N3gfx12_GLOBAL__N_19QRendererE", alloc 0x6a0, factory 0x78040e0
- *   MT  gfx::(anon)::MTRenderer     vtable @ 0x79f53a8, typeinfo 0x79f5638,
- *       "N3gfx12_GLOBAL__N_110MTRendererE", alloc 0x10
- * All three: offset-to-top = 0, single inheritance, exactly 82 function
- * entries. Slot N lives at vtable + 8*N. Entries 0/1 are the D1/D0
- * destructor pair (NDK clang order: complete destructor, then deleting).
+ * Pinned reference: Skyrim-0.60.4.apk / libmain.so SHA-256
+ * 5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc.
+ * Ghidra 0.60.4 run 52678661191 independently exports the ST vtable at
+ * 0x79f5090 and QRenderer vtable at 0x79f5660; run 52678844428 exports the
+ * current program/pipeline implementation entry bodies. Slot address evidence
+ * does not prove source-level signature or behavior; each must match 0.60.4
+ * caller/decompile evidence before being marked verified. Do not use 1.9.2b
+ * as ABI, layout, offset, or behavior evidence.
+ *
+ * ST table has 82 entries; slot N is at vtable + 8*N. Current slot declarations
+ * remain candidates until their per-slot 0.60.4 evidence is audited.
  *
  * Factory (createGLES3Renderer @ 0x78040e0):
  *   getenv("GFX_NO_GL_THREAD") == NULL  -> QRenderer (GL-thread queue wrapper;

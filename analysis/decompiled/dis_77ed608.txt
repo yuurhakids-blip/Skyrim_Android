@@ -1,0 +1,67 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077e6ab8 <_ZN3gfx21createGLES3RendererSTEv>:
+ 77ed608:      	cmp	w1, #0x13
+ 77ed60c:      	b.hi	0x77ed6f8 <_ZN3gfx21createGLES3RendererSTEv+0x6c40>
+ 77ed610:      	mov	w8, #0x1c               // =28
+ 77ed614:      	ldrb	w10, [x2]
+ 77ed618:      	nop
+ 77ed61c:      	umaddl	x8, w1, w8, x0
+ 77ed620:      	ldrb	w9, [x8, #0x908]
+ 77ed624:      	add	x8, x8, #0x908
+ 77ed628:      	cmp	w9, w10
+ 77ed62c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed630:      	ldrb	w9, [x8, #0x1]
+ 77ed634:      	ldrb	w10, [x2, #0x1]
+ 77ed638:      	cmp	w9, w10
+ 77ed63c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed640:      	ldrb	w9, [x8, #0x2]
+ 77ed644:      	ldrb	w10, [x2, #0x2]
+ 77ed648:      	cmp	w9, w10
+ 77ed64c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed650:      	ldrb	w9, [x8, #0x3]
+ 77ed654:      	ldrb	w10, [x2, #0x3]
+ 77ed658:      	cmp	w9, w10
+ 77ed65c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed660:      	ldrb	w9, [x8, #0x4]
+ 77ed664:      	ldrb	w10, [x2, #0x4]
+ 77ed668:      	cmp	w9, w10
+ 77ed66c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed670:      	ldrb	w9, [x8, #0x5]
+ 77ed674:      	ldrb	w10, [x2, #0x5]
+ 77ed678:      	cmp	w9, w10
+ 77ed67c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed680:      	ldrb	w9, [x8, #0x6]
+ 77ed684:      	ldrb	w10, [x2, #0x6]
+ 77ed688:      	cmp	w9, w10
+ 77ed68c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed690:      	ldrb	w9, [x8, #0x7]
+ 77ed694:      	ldrb	w10, [x2, #0x7]
+ 77ed698:      	cmp	w9, w10
+ 77ed69c:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed6a0:      	ldrb	w9, [x8, #0x8]
+ 77ed6a4:      	ldrb	w10, [x2, #0x8]
+ 77ed6a8:      	cmp	w9, w10
+ 77ed6ac:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed6b0:      	ldrb	w9, [x8, #0x9]
+ 77ed6b4:      	ldrb	w10, [x2, #0x9]
+ 77ed6b8:      	cmp	w9, w10
+ 77ed6bc:      	b.ne	0x77ed6d0 <_ZN3gfx21createGLES3RendererSTEv+0x6c18>
+ 77ed6c0:      	ldr	s0, [x8, #0xc]
+ 77ed6c4:      	ldr	s1, [x2, #0xc]
+ 77ed6c8:      	fcmp	s0, s1
+ 77ed6cc:      	b.eq	0x77ed6f8 <_ZN3gfx21createGLES3RendererSTEv+0x6c40>
+ 77ed6d0:      	mov	w9, w1
+ 77ed6d4:      	mov	w10, #0x1c              // =28
+ 77ed6d8:      	ldr	q0, [x2]
+ 77ed6dc:      	nop
+ 77ed6e0:      	umaddl	x9, w9, w10, x0
+ 77ed6e4:      	str	q0, [x8]
+ 77ed6e8:      	mov	w8, #0x1                // =1
+ 77ed6ec:      	str	wzr, [x9, #0x920]
+ 77ed6f0:      	strb	w8, [x9, #0x91c]
+ 77ed6f4:      	strb	w8, [x0, #0xc28]
+ 77ed6f8:      	ret

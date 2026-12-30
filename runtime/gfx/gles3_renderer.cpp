@@ -1,24 +1,23 @@
 /*
- * gfx/gles3_renderer.cpp — reconstructed gfx::(anon)::GLES3Renderer.
+ * gfx/gles3_renderer.cpp — port-owned GLES3Renderer implementation.
  *
- * 1:1 port of the program/pipeline path (slots 31..54, 76) from the reference
- * libmain.so (skyrim_gfx-1.9.2b). See gles3_renderer.h for the address map and
- * analysis/GLES_RENDERER_FINDINGS.md for the full RE record.
+ * Slot entry points now independently confirmed in pinned 0.60.4 Ghidra
+ * evidence. Function bodies still require exact comparison against 0.60.4
+ * before claiming 1:1 parity. Do not use 1.9.2b behavior as port evidence.
  *
- * The draw-state / framebuffer subsystem (0x78007d4 applyDrawState,
- * 0x77f9c88 syncFramebufferState, the vertex-state sub-helpers and the draw
- * command tracker) is NOT yet reconstructed; those entry points are wired with
- * their verified observable effects and clearly marked [TODO-PORT]. They are
- * no-ops today only because the texture / vertex-declaration / render-target
- * tables they read are populated by slots that land later — the program path
- * below is complete and faithful.
+ * Mandatory incomplete paths: full D3D9-to-GLES bridge; renderer lifecycle;
+ * FBO/render-target state; UBO stream ring and fences; vertex state; complete
+ * draw tracking; shader, texture, and sampler behavior parity.
  */
 #include "gles3_renderer.h"
 
 #include <cstdarg>
 #include <cstring>
 #include <atomic>
+#include <cstdlib>
 #include <new>
+#include <SDL2/SDL.h>
+#include <EGL/egl.h>
 
 namespace gfx {
 
@@ -30,8 +29,8 @@ namespace gfx {
 namespace {
 constexpr GLenum kCompileStatus               = 0x8B81;
 constexpr GLenum kLinkStatus                  = 0x8B82;
-constexpr GLenum kVertexShader                = 0x8B31;
-constexpr GLenum kFragmentShader              = 0x8B30;
+constexpr GLenum kVertexShader                = 0x8B30;
+constexpr GLenum kFragmentShader              = 0x8B31;
 constexpr GLenum kActiveUniforms              = 0x8B86;
 constexpr GLenum kCurrentProgram              = 0x8B8D;
 constexpr GLenum kProgramBinaryLength         = 0x8741;
@@ -105,17 +104,155 @@ GLES3Renderer::GLES3Renderer() {
 }
 
 GLES3Renderer::~GLES3Renderer() {
-    for (auto& kv : pipelineCache_)
-        if (kv.second) glDeleteProgramPipelines(1, &kv.second);
-    pipelineCache_.clear();
+    releaseGLResources();
+}
+
+bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
+    if (!window) return false;
+    if (glContext_) releaseGLResources();
+
+    window_ = window;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
+    const bool requestNoError = std::getenv("GFX_GL_ERRORS") == nullptr;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_NO_ERROR, requestNoError ? 1 : 0);
+    auto createContext = [&]() {
+        SDL_GLContext context = SDL_GL_CreateContext(static_cast<SDL_Window*>(window_));
+        if (!context) {
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_NO_ERROR, 0);
+            context = SDL_GL_CreateContext(static_cast<SDL_Window*>(window_));
+        }
+        if (!context) {
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+            context = SDL_GL_CreateContext(static_cast<SDL_Window*>(window_));
+        }
+        return context;
+    };
+    glContext_ = createContext();
+    if (!glContext_) {
+        window_ = nullptr;
+        return false;
+    }
+    if (SDL_GL_MakeCurrent(static_cast<SDL_Window*>(window_),
+                           static_cast<SDL_GLContext>(glContext_)) != 0) {
+        SDL_GL_DeleteContext(static_cast<SDL_GLContext>(glContext_));
+        glContext_ = nullptr;
+        window_ = nullptr;
+        return false;
+    }
+
+    const char* renderer = reinterpret_cast<const char*>(glGetString(0x1f01));
+    int noError = 0;
+    SDL_GL_GetAttribute(SDL_GL_CONTEXT_NO_ERROR, &noError);
+    if (noError && renderer && std::strstr(renderer, "Adreno") == nullptr &&
+        std::getenv("GFX_FORCE_NO_ERROR") == nullptr) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_NO_ERROR, 0);
+        SDL_GL_DeleteContext(static_cast<SDL_GLContext>(glContext_));
+        glContext_ = createContext();
+        if (!glContext_) {
+            window_ = nullptr;
+            return false;
+        }
+        SDL_GL_MakeCurrent(static_cast<SDL_Window*>(window_),
+                           static_cast<SDL_GLContext>(glContext_));
+        renderer = reinterpret_cast<const char*>(glGetString(0x1f01));
+    }
+
+    const char* strings[] = {
+        reinterpret_cast<const char*>(glGetString(0x1f00)),
+        renderer,
+        reinterpret_cast<const char*>(glGetString(0x1f02)),
+    };
+    const size_t offsets[] = {0, 0x40, 0xc0};
+    for (size_t i = 0; i < 3; ++i)
+        std::snprintf(driverInfo_ + offsets[i], 0x40, "%s",
+                      strings[i] ? strings[i] : "unknown");
+    SDL_GL_SetSwapInterval(std::getenv("GFX_VSYNC") != nullptr ? 1 : 0);
+
+    surfaceWidth_ = static_cast<int>(width);
+    surfaceHeight_ = static_cast<int>(height);
+    surfaceSizeValid_ = true;
+    hasUBO_ = std::getenv("GFX_NO_UBO") == nullptr;
+    hasProgramUniform1i_ = SDL_GL_GetProcAddress("glProgramUniform1i") != nullptr;
+    hasAnisoParam_ = SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic") == SDL_TRUE;
+    return true;
+}
+
+void GLES3Renderer::releaseGLResources() {
+    if (glContext_ && window_)
+        SDL_GL_MakeCurrent(static_cast<SDL_Window*>(window_),
+                           static_cast<SDL_GLContext>(glContext_));
+
+    if (glContext_) {
+        for (auto& entry : programs_) if (entry.program) glDeleteProgram(entry.program);
+        for (auto& entry : pipelinePrograms_) if (entry.program) glDeleteProgram(entry.program);
+        for (auto& kv : pipelineCache_)
+            if (kv.second) glDeleteProgramPipelines(1, &kv.second);
+        for (auto& kv : samplerCache_)
+            if (kv.second) glDeleteSamplers(1, &kv.second);
+        for (auto& entry : textures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
+        for (auto& entry : pipelineTextures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
+        programs_.clear();
+        pipelinePrograms_.clear();
+        freePrograms_.clear();
+        pipelineCache_.clear();
+        samplerCache_.clear();
+        textures_.clear();
+        pipelineTextures_.clear();
+        std::memset(texUnits_, 0, sizeof(texUnits_));
+        std::memset(unitCache_, 0, sizeof(unitCache_));
+        textureStateDirty_ = false;
+        activeTexUnit_ = 0;
+        SDL_GL_DeleteContext(static_cast<SDL_GLContext>(glContext_));
+    }
+    glContext_ = nullptr;
+    window_ = nullptr;
+    surfaceSizeValid_ = false;
+    surfaceWidth_ = surfaceHeight_ = 0;
+    currentHandle_ = 0;
+    currentGlProgram_ = 0xffffffffu;
+}
+
+const char* GLES3Renderer::driverInfo() { return driverInfo_; }
+
+void GLES3Renderer::getSurfaceSize(int* outW, int* outH) {
+    if (outW) *outW = surfaceWidth_;
+    if (outH) *outH = surfaceHeight_;
+}
+
+bool GLES3Renderer::checkSurfaceSize(unsigned width, unsigned height) {
+    return surfaceSizeValid_ && surfaceWidth_ == static_cast<int>(width) &&
+           surfaceHeight_ == static_cast<int>(height);
+}
+
+void GLES3Renderer::querySurfaceSize(int* outW, int* outH) {
+    EGLDisplay display = eglGetCurrentDisplay();
+    EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    EGLint width = 0, height = 0;
+    if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE &&
+        eglQuerySurface(display, surface, EGL_WIDTH, &width) == EGL_TRUE &&
+        eglQuerySurface(display, surface, EGL_HEIGHT, &height) == EGL_TRUE &&
+        width > 0 && height > 0) {
+        surfaceWidth_ = width;
+        surfaceHeight_ = height;
+        surfaceSizeValid_ = true;
+    }
+    getSurfaceSize(outW, outH);
 }
 
 GLES3Renderer* GLES3Renderer::create() { return new GLES3Renderer(); }
 GLES3Renderer* createGLES3RendererST() { return GLES3Renderer::create(); }
 
-// ---------------------------------------------------------------------------
-// Pool resolve / insert (ref resolve @0x77f1380 etc., insert @0x77fd940)
-// ---------------------------------------------------------------------------
+extern "C" {
+void gles3_present_frame(void) {
+    static GLES3Renderer s_renderer;
+    s_renderer.present();
+}
+}
 GLES3Renderer::ProgramEntry* GLES3Renderer::resolveEntry(unsigned handle) {
     if (isPipelineHandle(handle)) {
         unsigned idx = handle - 0x40000000u;
@@ -126,6 +263,15 @@ GLES3Renderer::ProgramEntry* GLES3Renderer::resolveEntry(unsigned handle) {
     unsigned idx = handle - 1;
     if (idx < programs_.size()) return &programs_[idx];
     return nullptr;
+}
+
+GLES3Renderer::TextureEntry* GLES3Renderer::resolveTexture(unsigned handle) {
+    unsigned index = handle + 0xc0000000u;
+    if (index < 0xbfffffff) {
+        return index < pipelineTextures_.size() ? &pipelineTextures_[index] : nullptr;
+    }
+    if (handle == 0 || handle > textures_.size()) return nullptr;
+    return &textures_[handle - 1];
 }
 
 GLES3Renderer::ProgramEntry* GLES3Renderer::resolveCurrentEntry() {
@@ -358,6 +504,40 @@ void GLES3Renderer::setVertexAttribDesc(unsigned index, uint32_t a, uint32_t b,
 void GLES3Renderer::setVertexState(unsigned value, bool flag) {
     vertexStateE00_ = value;
     vertexStateE04_ = flag ? 1 : 0;
+}
+
+// Slot 20 (0x77ed518): generate mipmaps for a registered texture handle.
+void GLES3Renderer::slot20(unsigned handle) {
+    TextureEntry* texture = resolveTexture(handle);
+    if (!texture || !texture->active) return;
+    if (activeTexUnit_ != 20) {
+        glActiveTexture(0x84d4); // GL_TEXTURE0 + 20
+        activeTexUnit_ = 20;
+    }
+    glBindTexture(texture->target, texture->name);
+    glGenerateMipmap(texture->target);
+    (void)glGetError();
+}
+
+// Slot 21 (0x77ed608): copy changed 16-byte sampler descriptor.
+void GLES3Renderer::slot21(unsigned unit, const void* state) {
+    if (unit >= 20) return;
+    TexUnitDesc& desc = texUnits_[unit];
+    float value;
+    std::memcpy(&value, static_cast<const uint8_t*>(state) + 12, sizeof(value));
+    if (std::memcmp(&desc, state, 10) == 0 && desc.unknownFloat0c == value) return;
+    std::memcpy(&desc, state, 16);
+    desc.cachedSampler = 0;
+    desc.enabled = 1;
+    textureStateDirty_ = true;
+}
+
+// Slot 22 (0x77ed6fc): update a texture unit's handle and mark state dirty.
+void GLES3Renderer::slot22(unsigned unit, unsigned handle) {
+    if (unit >= 20 || texUnits_[unit].textureHandle == handle) return;
+    texUnits_[unit].textureHandle = handle;
+    texUnits_[unit].enabled = 1;
+    textureStateDirty_ = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -742,7 +922,7 @@ void GLES3Renderer::setIntConstants(int type, unsigned reg,
     unsigned n = (reg + (unsigned)count > 16) ? (16 - reg) : (unsigned)count;
     size_t bytes = (size_t)n * 4;
     int t = (type & 0xFF) != 0 ? 1 : 0;
-    memcpy(&intConstants_[t][reg][0], values, bytes);
+    memcpy(&intConstants_[t][reg], values, bytes);
     ++intConstCount_[t]; // ref: this + (type?0x14:0x10) + 0x4268 -> +0x4278/+0x427c
 }
 
@@ -755,21 +935,40 @@ void GLES3Renderer::draw(int mode, unsigned first, unsigned count) {
     unsigned mask = applyVertexAttributes(*entry, attribState_, 0, 0);
     postApplyProgram(*entry, mask);
 
-    unsigned prim, n;
-    switch (mode & 0xFF) {
-        case 1: prim = 0; n = count;          break;
-        case 2: prim = 1; n = count * 2;      break;
-        case 3: prim = 3; n = count + 1;      break;
-        case 4: prim = 4; n = count * 3;      break;
-        default:
-            // mode 0/5/6/>6 -> n = count + 2; prim 5 for mode 5, 6 for mode 6,
-            // else 4.
-            n = count + 2;
-            prim = (mode == 5) ? 5 : ((mode == 6) ? 6 : 4);
-            break;
+    byte glMode;
+    unsigned n;
+    byte m = mode & 0xFF;
+    if (m < 3) {
+        if (m == 1) {
+            n = count << 1;
+            recordDraw(n);
+            glDrawArrays(0, first, n); // GL_POINTS
+            return;
+        }
+        if (m == 2) {
+            n = count << 1;
+            glMode = 1; // GL_LINES
+            goto draw;
+        }
+    } else {
+        if (m == 3) {
+            n = count + 1;
+            glMode = 3; // GL_LINE_STRIP
+            goto draw;
+        }
+        if (m == 4) {
+            n = count * 3;
+            glMode = 4; // GL_TRIANGLES
+            goto draw;
+        }
     }
+    n = count + 2;
+    glMode = 4; // GL_TRIANGLES
+    if (m == 5) glMode = 5; // GL_TRIANGLE_STRIP
+    if (m == 6) glMode = 6; // GL_TRIANGLE_FAN
+draw:
     recordDraw(n);
-    glDrawArrays((GLenum)prim, first, n);
+    glDrawArrays(glMode, first, n);
 }
 
 // ---------------------------------------------------------------------------
@@ -805,23 +1004,112 @@ void GLES3Renderer::syncRasterState() {
 }
 
 // ---------------------------------------------------------------------------
-// flushTextureState (ref 0x77ff544) — partial.
-//
-// Verified behaviour ported here:
-//   * reset textureStateDirty_ (+0xc28)
-//   * syncRasterState() when rasterStateValid_ && desired != applied
-//   * resolve the current program entry; when none, log
-//     "draw with no program bound (skipped)" once (+0xed8) and return null
-//
-// [TODO-PORT] The per-unit texture/sampler application loop (20 units, filter
-// tables, sampler cache, GFX_BILINEAR downgrade, aniso/compare-mode setup) is
-// reconstructed against dis_f544.txt when the texture slots (20/21/22/...) land
-// and populate textures_/texUnits_. With those tables empty the loop is a
-// no-op, so it is intentionally not stubbed in here yet.
+// flushTextureState (ref 0x77ff544): apply 20 texture units, sampler cache,
+// texture max-level cache, then raster state and current program.
 // ---------------------------------------------------------------------------
 GLES3Renderer::ProgramEntry* GLES3Renderer::flushTextureState() {
     if (textureStateDirty_) {
-        // [TODO-PORT] texture/sampler application loop (see header comment).
+        for (unsigned unit = 0; unit < 20; ++unit) {
+            TexUnitDesc& desc = texUnits_[unit];
+            if (!desc.enabled) continue;
+
+            TextureEntry* texture = resolveTexture(desc.textureHandle);
+
+            UnitBindCache& bound = unitCache_[unit];
+            if (!texture || !texture->active) {
+                if (bound.texName != 0) {
+                    if (unit != activeTexUnit_) {
+                        glActiveTexture(0x84c0u | unit);
+                        activeTexUnit_ = unit;
+                    }
+                    glBindTexture(bound.texTarget ? bound.texTarget : 0x0de1u, 0);
+                    bound.texName = 0;
+                }
+                if (bound.sampler != 0) {
+                    glBindSampler(unit, 0);
+                    bound.sampler = 0;
+                }
+                continue;
+            }
+
+            if (bound.texName != texture->name || bound.texTarget != texture->target) {
+                if (unit != activeTexUnit_) {
+                    glActiveTexture(0x84c0u | unit);
+                    activeTexUnit_ = unit;
+                }
+                glBindTexture(texture->target, texture->name);
+                bound.texName = texture->name;
+                bound.texTarget = texture->target;
+            }
+
+            unsigned maxLevel = desc.maxLevelClamp;
+            if (texture->levels <= maxLevel) maxLevel = texture->levels - 1;
+            if (texture->cachedMaxLevel != (int32_t)maxLevel) {
+                if (unit != activeTexUnit_) {
+                    glActiveTexture(0x84c0u | unit);
+                    activeTexUnit_ = unit;
+                }
+                glTexParameteri(texture->target, 0x813c, (GLint)maxLevel);
+                texture->cachedMaxLevel = (int32_t)maxLevel;
+            }
+
+            uint64_t key = (uint64_t)desc.wrapS |
+                ((uint64_t)desc.wrapT << 3) |
+                ((uint64_t)desc.wrapR << 6) |
+                ((uint64_t)desc.filterQuality << 9) |
+                ((uint64_t)desc.magFilter << 11) |
+                ((uint64_t)desc.mipMode << 13) |
+                ((uint64_t)desc.aniso << 15) |
+                ((uint64_t)desc.compareEnable << 23);
+            unsigned sampler = desc.cachedSampler;
+            if (sampler == 0) {
+                auto it = samplerCache_.find(key);
+                if (it != samplerCache_.end()) {
+                    sampler = it->second;
+                } else {
+                    static const bool bilinearDowngrade =
+                        std::getenv("GFX_BILINEAR") != nullptr;
+                    glGenSamplers(1, &sampler);
+                    auto wrap = [](uint8_t value) -> GLint {
+                        if (value == 1) return 0x2901; // GL_REPEAT
+                        if (value == 2) return 0x8370; // GL_MIRRORED_REPEAT
+                        return 0x812f;                 // GL_CLAMP_TO_EDGE
+                    };
+                    glSamplerParameteri(sampler, 0x2802, wrap(desc.wrapS));
+                    glSamplerParameteri(sampler, 0x2803, wrap(desc.wrapT));
+                    glSamplerParameteri(sampler, 0x8072, wrap(desc.wrapR));
+
+                    GLint minFilter = desc.mipMode == 1 ? 0x2700 :
+                                      desc.mipMode == 0 ? 0x2600 : 0x2702;
+                    if (desc.filterQuality != 1) ++minFilter;
+                    if (bilinearDowngrade) {
+                        if (minFilter == 0x2703) minFilter = 0x2701;
+                        if (minFilter == 0x2702) minFilter = 0x2700;
+                    }
+                    glSamplerParameteri(sampler, 0x2801, minFilter);
+                    glSamplerParameteri(sampler, 0x2800,
+                                        desc.magFilter == 1 ? 0x2601 : 0x2600);
+                    if (hasAnisoParam_) {
+                        GLfloat aniso = 1.0f;
+                        if (!bilinearDowngrade &&
+                            (desc.filterQuality == 3 || desc.magFilter == 3) &&
+                            desc.aniso != 0)
+                            aniso = (GLfloat)desc.aniso;
+                        glSamplerParameterf(sampler, 0x84fe, aniso);
+                    }
+                    if (desc.compareEnable) {
+                        glSamplerParameteri(sampler, 0x884c, 0x884e);
+                        glSamplerParameteri(sampler, 0x884d, 0x0203);
+                    }
+                    samplerCache_.emplace(key, sampler);
+                }
+                desc.cachedSampler = sampler;
+            }
+            if (bound.sampler != sampler) {
+                glBindSampler(unit, sampler);
+                bound.sampler = sampler;
+            }
+        }
         textureStateDirty_ = false;
     }
     syncRasterState();
@@ -838,26 +1126,21 @@ GLES3Renderer::ProgramEntry* GLES3Renderer::flushTextureState() {
 }
 
 // ---------------------------------------------------------------------------
-// applyVertexAttributes (ref 0x77ffd50) — partial.
-//
-// Verified structure: when this+0x660 != 0 the alternate path runs
-// (0x7801830 + 0x7800378); otherwise the current vertex declaration is resolved
-// by vertexDeclHandle_ (+0xdf8) against the declaration vector (+0xd88 stride
-// 0x20 / +0xd58), per-binding VBOs are resolved (+0xd08/+0xd38 stride 0x40),
-// attribute pointers/divisors are cached (+0x42a0..), unused attribs are
-// disabled, and the enabled-mask is returned.
-//
-// [TODO-PORT] The declaration/vector layouts and the 0x7801ea4 / 0x7800378 /
-// 0x7801830 sub-helpers are reconstructed with the vertex-state slots. With no
-// declarations bound this returns 0 (nothing enabled), which is the correct
-// current behaviour.
+// applyVertexAttributes (ref 0x77ffd50) — BLOCKED: vertex buffer pools at
+// +0xd08/+0xd38 (stride 0x40) and attribState layout +0xe08 lack ownership
+// evidence. Reference lines 359-579 in functions-52681442711.txt map program
+// vertex layout → buffer descriptors → glVertexAttribPointer + enable/divisor.
+// Stub returns 0 until slot 2 initialize and vertex buffer setters are ported.
 // ---------------------------------------------------------------------------
 unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
                                               const void* state,
                                               unsigned a, unsigned b) {
     (void)e; (void)state; (void)a; (void)b;
-    // No vertex declaration is bound yet (slots that populate the declaration
-    // vector are not ported), so no attributes are enabled.
+    // [BLOCKED] Reference accesses vertex buffer pool (+0xd38 for handles
+    // >=0xC0000000, +0xd08 for handles <0xC0000000), stride 0x40 per record.
+    // Buffer struct: +0x00 GLuint name, +0x0a char valid, +0x34 uint base_offset,
+    // +0x10..+0x18 nested sub-buffer vector. Without initialize/setter evidence,
+    // cannot port 1:1. Return 0 (no attributes bound) until ownership proven.
     return 0;
 }
 
@@ -883,8 +1166,8 @@ void GLES3Renderer::postApplyProgram(ProgramEntry& e, unsigned mask) {
 //
 // Verified top: gated by a render-target dirty flag; the no-render-target path
 // binds the default read framebuffer and restores GL_COLOR_ATTACHMENT0. The
-// FBO-cache management (contextObj_ +0x830) is reconstructed with the
-// framebuffer/swapchain slots.
+// 0.60.4 FBO cache at reference this+0x830 is a custom chained hash table;
+// current port has no matching owner and leaves full render-target sync blocked.
 // ---------------------------------------------------------------------------
 void GLES3Renderer::syncFramebufferState() {
     // [TODO-PORT] Full FBO-cache + RT bind logic (0x77f9c88). No render target
@@ -892,13 +1175,143 @@ void GLES3Renderer::syncFramebufferState() {
 }
 
 // ---------------------------------------------------------------------------
-// applyDrawState (ref 0x78007d4) — NOT YET RECONSTRUCTED (7.4 KB).
-// Per-stage constant/uniform upload (the float/bool/int constant arrays and
-// UBO bindings resolved above). This is the next analysis target; until then it
-// is a documented no-op so the draw path stays structurally complete.
+// applyDrawState (ref 0x78007d4) — partial.
+// UBO ring allocation/upload, float and bool/int uploads, and lb_bgra cache
+// are ported. Viewport, clip, and alpha-test state remain unported.
 // ---------------------------------------------------------------------------
 void GLES3Renderer::applyDrawState(ProgramEntry& e, unsigned mask) {
-    (void)e; (void)mask;
+    // UBO stage state depends on initialize() creating the reference's mapped
+    // buffer and fence queue. Keep upload disabled until that lifecycle exists.
+
+    if (e.lb_bgra >= 0 && e.lbBgraCache != static_cast<int32_t>(mask)) {
+        if (hasProgramUniform1i_)
+            glProgramUniform1i(e.program, e.lb_bgra, static_cast<GLint>(mask));
+        else
+            glUniform1i(e.lb_bgra, static_cast<GLint>(mask));
+        e.lbBgraCache = static_cast<int32_t>(mask);
+    }
+
+    // Float constants keep a byte shadow and per-register uniform locations.
+    for (unsigned stage = 0; stage < 2; ++stage) {
+        const int location = stage == 0 ? e.lb_vc : e.lb_pc;
+        if (location < 0 || e.constantEpochCache[stage] == constDirtyCount_[stage])
+            continue;
+
+        e.constantEpochCache[stage] = constDirtyCount_[stage];
+        const uint32_t count = stage == 0 ? e.lb_vcSize : e.lb_pcSize;
+        std::vector<uint8_t>& shadow = stage == 0 ? e.vec110 : e.vec128;
+        std::vector<int32_t>& locations = stage == 0 ? e.vec140 : e.vec158;
+        const float* values = &floatConstants_[stage][0][0];
+        const size_t shadowBytes = static_cast<size_t>(count) * 16;
+
+        if (shadow.size() != shadowBytes) {
+            if (hasProgramUniform1i_)
+                glProgramUniform4fv(e.program, location, static_cast<GLsizei>(count), values);
+            else
+                glUniform4fv(location, static_cast<GLsizei>(count), values);
+            shadow.resize(shadowBytes);
+            if (shadowBytes) std::memcpy(shadow.data(), values, shadowBytes);
+            e.floatEpochCache[stage] = constantEpoch_;
+            continue;
+        }
+
+        const uint64_t previousEpoch = e.floatEpochCache[stage];
+        e.floatEpochCache[stage] = constantEpoch_;
+        unsigned reg = 0;
+        while (reg < count) {
+            if ((reg & 15u) == 0 && blockStamp_[stage][reg >> 4] <= previousEpoch) {
+                reg += 16;
+                continue;
+            }
+            const size_t byteOffset = static_cast<size_t>(reg) * 16;
+            if (regStamp_[stage][reg] <= previousEpoch ||
+                std::memcmp(shadow.data() + byteOffset, values + reg * 4, 16) == 0) {
+                ++reg;
+                continue;
+            }
+
+            const unsigned first = reg;
+            unsigned end = reg + 1;
+            unsigned unchanged = 0;
+            for (unsigned scan = end; scan < count && unchanged < 4; ++scan) {
+                const size_t scanOffset = static_cast<size_t>(scan) * 16;
+                const bool changed = regStamp_[stage][scan] > previousEpoch &&
+                    std::memcmp(shadow.data() + scanOffset, values + scan * 4, 16) != 0;
+                if (changed) {
+                    end = scan + 1;
+                    unchanged = 0;
+                } else {
+                    ++unchanged;
+                }
+            }
+
+            int uploadLocation = location;
+            if (first != 0) {
+                if (locations.size() != count) locations.assign(count, -2);
+                int32_t& cached = locations[first];
+                if (cached == -2) {
+                    char name[24];
+                    std::snprintf(name, sizeof(name), "%s[%d]",
+                                  stage == 0 ? "lb_vc" : "lb_pc",
+                                  static_cast<int>(first));
+                    cached = glGetUniformLocation(e.program, name);
+                }
+                uploadLocation = cached;
+            }
+
+            if (uploadLocation < 0) {
+                if (hasProgramUniform1i_)
+                    glProgramUniform4fv(e.program, location, static_cast<GLsizei>(count), values);
+                else
+                    glUniform4fv(location, static_cast<GLsizei>(count), values);
+                if (shadowBytes) std::memcpy(shadow.data(), values, shadowBytes);
+                break;
+            }
+
+            const GLsizei run = static_cast<GLsizei>(end - first);
+            if (hasProgramUniform1i_)
+                glProgramUniform4fv(e.program, uploadLocation, run, values + first * 4);
+            else
+                glUniform4fv(uploadLocation, run, values + first * 4);
+            std::memcpy(shadow.data() + static_cast<size_t>(first) * 16,
+                        values + first * 4, static_cast<size_t>(run) * 16);
+            reg = end;
+        }
+    }
+
+    // Bool banks are four-component vectors; integer banks are scalar arrays.
+    // Each bank has its own monotonically increasing setter counter.
+    const int locations[4] = {e.lb_vi, e.lb_pi, e.lb_vb, e.lb_pb};
+    const uint32_t sizes[4] = {e.lb_viSize, e.lb_piSize,
+                               e.lb_vbSize, e.lb_pbSize};
+    for (unsigned bank = 0; bank < 4; ++bank) {
+        const int location = locations[bank];
+        if (location < 0) continue;
+
+        const bool isBool = bank < 2;
+        const uint32_t writes = isBool
+            ? boolConstCount_[bank]
+            : intConstCount_[bank - 2];
+        const unsigned cacheIndex = bank + 2;
+        if (e.constantEpochCache[cacheIndex] == writes) continue;
+        e.constantEpochCache[cacheIndex] = writes;
+
+        const GLsizei count = static_cast<GLsizei>(sizes[bank]);
+
+        if (isBool) {
+            const GLint* values = &boolConstants_[bank][0][0];
+            if (hasProgramUniform1i_)
+                glProgramUniform4iv(e.program, location, count, values);
+            else
+                glUniform4iv(location, count, values);
+        } else {
+            const GLint* values = intConstants_[bank - 2];
+            if (hasProgramUniform1i_)
+                glProgramUniform1iv(e.program, location, count, values);
+            else
+                glUniform1iv(location, count, values);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,122 @@
+
+void fcn.077f97fc(int64_t arg1)
+
+{
+    int64_t iVar1;
+    uint uVar2;
+    ulong *puVar3;
+    ulong uVar4;
+    int64_t iVar5;
+    uint64_t uVar6;
+    ulong *puVar7;
+    float *pfVar8;
+    uint64_t uVar9;
+    ulong *puVar10;
+    ulong *puVar11;
+    int64_t iVar12;
+    ulong *puVar13;
+    float fVar14;
+    ulong uVar15;
+    float fVar16;
+    float fVar17;
+    uint64_t uVar18;
+    int iVar19;
+    
+    if ((*(arg1 + 0x1d0) != 0) && (*(arg1 + 0x1e4) != 0)) {
+        uVar4 = func_0x0784b790(0x9117,0);
+        puVar10 = *(arg1 + 0x1f0);
+        uVar2 = *(arg1 + 0x1e4);
+        if (puVar10 < *(arg1 + 0x1f8)) {
+            *puVar10 = uVar4;
+            puVar13 = puVar10 + 2;
+            *(puVar10 + 1) = uVar2;
+        }
+        else {
+            puVar11 = *(arg1 + 0x1e8);
+            iVar12 = puVar10 - puVar11 >> 4;
+            uVar18 = iVar12 + 1;
+            if (uVar18 >> 0x3c != 0) {
+                func_0x07792048();
+code_r0x077f9924:
+                iVar12 = func_0x07791748();
+                *(iVar12 + 0x10) = *(iVar12 + 0x10) + 1;
+                if (*(iVar12 + 8) == '\0') {
+                    uVar18 = NEON_fmov(0x3f800000,4);
+                    iVar5 = 0;
+                    *(iVar12 + 0xd8) = 0;
+                    uVar4 = *0x243a0;
+                    fVar16 = *(iVar12 + 0x8b0) - *(iVar12 + 0x8ac);
+                    uVar15 = *(iVar12 + 0x8a4);
+                    uVar9 = NEON_scvtf(uVar15,4);
+                    uVar18 = uVar18 ^ (uVar18 ^ uVar9) & CONCAT44(-(0 < uVar15 >> 0x20),-(0 < uVar15));
+                    pfVar8 = iVar12 + 0x18;
+                    fVar17 = 1.0 / fVar16;
+                    if (fVar16 == 0.0) {
+                        fVar17 = 0.0;
+                    }
+                    fVar16 = uVar18 >> 0x20;
+                    do {
+                        if ((*(iVar12 + 0xc) >> (iVar5 & 0x1f) & 1) != 0) {
+                            iVar1 = iVar12 + *(iVar12 + 0xd8) * 0x10;
+                            *(iVar12 + 0xd8) = *(iVar12 + 0xd8) + 1;
+                            fVar14 = uVar18;
+                            *(iVar1 + 0x78) =
+                                 CONCAT44(((*pfVar8 >> 0x20) * (uVar4 >> 0x20)) / fVar16,(*pfVar8 * uVar4) / fVar14);
+                            iVar19 = *(iVar12 + 0x89c);
+                            *(iVar1 + 0x80) = fVar17 * pfVar8[2];
+                            *(iVar1 + 0x84) =
+                                 pfVar8[3] +
+                                 -(pfVar8[2] * *(iVar12 + 0x8ac)) +
+                                 fVar17 * (*pfVar8 +
+                                          (-1.0 - (iVar19 + iVar19) / fVar14) *
+                                          pfVar8[1] * ((*(iVar12 + 0x8a0) + *(iVar12 + 0x8a0)) / fVar16 + 1.0));
+                        }
+                        iVar5 = iVar5 + 1;
+                        pfVar8 = pfVar8 + 4;
+                    } while (iVar5 != 6);
+                }
+                return;
+            }
+            uVar6 = *(arg1 + 0x1f8) - puVar11;
+            uVar9 = uVar6 >> 3;
+            if (uVar9 <= uVar18) {
+                uVar9 = uVar18;
+            }
+            if (0x7fffffffffffffef < uVar6) {
+                uVar9 = 0xfffffffffffffff;
+            }
+            if (uVar9 == 0) {
+                iVar5 = 0;
+            }
+            else {
+                if (uVar9 >> 0x3c != 0) goto code_r0x077f9924;
+                iVar5 = func_0x0784ac90(uVar9 << 4);
+            }
+            puVar7 = iVar5 + iVar12 * 0x10;
+            puVar13 = puVar7 + 2;
+            *puVar7 = uVar4;
+            *(puVar7 + 1) = uVar2;
+            if (puVar10 != puVar11) {
+                do {
+                    puVar3 = puVar10 + -1;
+                    uVar4 = puVar10[-2];
+                    puVar10 = puVar10 + -2;
+                    puVar7[-1] = *puVar3;
+                    puVar7[-2] = uVar4;
+                    puVar7 = puVar7 + -2;
+                } while (puVar10 != puVar11);
+                puVar10 = *(arg1 + 0x1e8);
+            }
+            *(arg1 + 0x1e8) = puVar7;
+            *(arg1 + 0x1f0) = puVar13;
+            *(arg1 + 0x1f8) = iVar5 + uVar9 * 0x10;
+            if (puVar10 != NULL) {
+                func_0x0784ac60(puVar10);
+            }
+        }
+        *(arg1 + 0x1f0) = puVar13;
+        *(arg1 + 0x1e4) = 0;
+    }
+    return;
+}
+

@@ -72,6 +72,10 @@ Contoh perintah r2:
 Hasil `.c` ada di `output/`, log di `logs/`.
 
 
+## Bukti tambahan 0.60.4
+
+- `dis_createGLES3RendererST_0604.txt`: raw R2 disassembly, first 100 instructions at ELF `0x77e6ab8`, from pinned 0.60.4 `libmain.so`. Use with Ghidra exports under `analysis/ghidra/0.60.4/`; do not treat as another version's ABI.
+
 ## Catatan
 - libmain.so 127 MB, decompile per fungsi bisa bermenit-berjam.
 - Simpan semua output `.c` untuk analisa bersama.

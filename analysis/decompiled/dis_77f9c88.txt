@@ -1,0 +1,100 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077f540c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_>:
+ 77f9c88:      	sub	sp, sp, #0xc0
+ 77f9c8c:      	stp	x29, x30, [sp, #0x60]
+ 77f9c90:      	stp	x28, x27, [sp, #0x70]
+ 77f9c94:      	stp	x26, x25, [sp, #0x80]
+ 77f9c98:      	stp	x24, x23, [sp, #0x90]
+ 77f9c9c:      	stp	x22, x21, [sp, #0xa0]
+ 77f9ca0:      	stp	x20, x19, [sp, #0xb0]
+ 77f9ca4:      	add	x29, sp, #0x60
+ 77f9ca8:      	ldrb	w8, [x0, #0x800]
+ 77f9cac:      	cbz	w8, 0x77fae2c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x5a20>
+ 77f9cb0:      	ldrb	w8, [x0, #0x248]
+ 77f9cb4:      	mov	x19, x0
+ 77f9cb8:      	strb	wzr, [x0, #0x800]
+ 77f9cbc:      	cbz	w8, 0x77f9cd0 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48c4>
+ 77f9cc0:      	ldr	x8, [x19, #0x830]
+ 77f9cc4:      	ldr	x9, [x19, #0x250]
+ 77f9cc8:      	cmp	x8, x9
+ 77f9ccc:      	b.eq	0x77f9cec <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48e0>
+ 77f9cd0:      	ldrb	w8, [x19, #0x249]
+ 77f9cd4:      	cbz	w8, 0x77f9d04 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48f8>
+ 77f9cd8:      	ldr	w8, [x19, #0x7c4]
+ 77f9cdc:      	ldr	w9, [x19, #0x7f4]
+ 77f9ce0:      	orr	x8, x9, x8, lsl #32
+ 77f9ce4:      	str	x8, [x19, #0x2d0]
+ 77f9ce8:      	b	0x77f9d04 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48f8>
+ 77f9cec:      	ldr	w8, [x19, #0x7c4]
+ 77f9cf0:      	ldr	w9, [x19, #0x7f4]
+ 77f9cf4:      	mov	x0, x19
+ 77f9cf8:      	orr	x1, x9, x8, lsl #32
+ 77f9cfc:      	str	x1, [x19, #0x2d0]
+ 77f9d00:      	bl	0x77f5660 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x254>
+ 77f9d04:      	ldr	w8, [x19, #0x7c4]
+ 77f9d08:      	cmn	w8, #0x1
+ 77f9d0c:      	b.ne	0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d10:      	ldr	w8, [x19, #0x7d0]
+ 77f9d14:      	cbnz	w8, 0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d18:      	ldr	w8, [x19, #0x7dc]
+ 77f9d1c:      	cbnz	w8, 0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d20:      	ldr	w8, [x19, #0x7e8]
+ 77f9d24:      	cbnz	w8, 0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d28:      	ldr	w8, [x19, #0x7f4]
+ 77f9d2c:      	cmn	w8, #0x1
+ 77f9d30:      	b.ne	0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d34:      	mov	x0, x19
+ 77f9d38:      	bl	0x77f55c0 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x1b4>
+ 77f9d3c:      	ldr	w8, [x19, #0x14c]
+ 77f9d40:      	cmp	w8, w0
+ 77f9d44:      	b.ne	0x77f9d58 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x494c>
+ 77f9d48:      	ldr	x8, [x19, #0x150]
+ 77f9d4c:      	ldr	x9, [x19, #0x830]
+ 77f9d50:      	cmp	x8, x9
+ 77f9d54:      	b.eq	0x77f9d9c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4990>
+ 77f9d58:      	ldr	w8, [x19, #0x148]
+ 77f9d5c:      	cmp	w8, #0x18
+ 77f9d60:      	b.lo	0x77f9d8c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4980>
+ 77f9d64:      	ldr	x8, [x19, #0x150]
+ 77f9d68:      	ldr	x9, [x19, #0x830]
+ 77f9d6c:      	cmp	x8, x9
+ 77f9d70:      	b.ne	0x77f9d8c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4980>
+ 77f9d74:      	mov	w20, w0
+ 77f9d78:      	bl	0x784bab0 <glFlush@plt>
+ 77f9d7c:      	ldr	w8, [x19, #0x23c]
+ 77f9d80:      	mov	w0, w20
+ 77f9d84:      	add	w8, w8, #0x1
+ 77f9d88:      	str	w8, [x19, #0x23c]
+ 77f9d8c:      	ldr	x8, [x19, #0x830]
+ 77f9d90:      	str	wzr, [x19, #0x148]
+ 77f9d94:      	str	w0, [x19, #0x14c]
+ 77f9d98:      	str	x8, [x19, #0x150]
+ 77f9d9c:      	mov	x0, x19
+ 77f9da0:      	bl	0x77f55c0 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x1b4>
+ 77f9da4:      	mov	w1, w0
+ 77f9da8:      	mov	w0, #0x8d40             // =36160
+ 77f9dac:      	bl	0x784b6f0 <glBindFramebuffer@plt>
+ 77f9db0:      	mov	w8, #0x8ce0             // =36064
+ 77f9db4:      	sub	x1, x29, #0x14
+ 77f9db8:      	mov	w0, #0x1                // =1
+ 77f9dbc:      	stur	w8, [x29, #-0x14]
+ 77f9dc0:      	bl	0x784b710 <glDrawBuffers@plt>
+ 77f9dc4:      	b	0x77fae2c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x5a20>
+ 77f9dc8:      	ldr	x20, [x19, #0x830]
+ 77f9dcc:      	ldrb	w8, [x20, #0x58]
+ 77f9dd0:      	cbz	w8, 0x77f9e64 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4a58>
+ 77f9dd4:      	ldr	x21, [x20, #0x28]
+ 77f9dd8:      	cbz	x21, 0x77f9df4 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49e8>
+ 77f9ddc:      	add	x1, x21, #0x50
+ 77f9de0:      	mov	w0, #0x1                // =1
+ 77f9de4:      	bl	0x784b5f0 <glDeleteFramebuffers@plt>
+ 77f9de8:      	ldr	x21, [x21]
+ 77f9dec:      	cbnz	x21, 0x77f9ddc <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49d0>
+ 77f9df0:      	ldr	x20, [x19, #0x830]
+ 77f9df4:      	ldr	w8, [x20, #0x30]
+ 77f9df8:      	ldr	w9, [x19, #0x22c]
+ 77f9dfc:      	add	w8, w9, w8

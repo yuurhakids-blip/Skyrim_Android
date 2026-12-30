@@ -1,0 +1,79 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+000000000780050c <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_>:
+ 7801fdc:      	ldp	x20, x19, [sp, #0x20]
+ 7801fe0:      	ldr	x21, [sp, #0x10]
+ 7801fe4:      	ldp	x29, x30, [sp], #0x30
+ 7801fe8:      	ret
+ 7801fec:      	stp	x29, x30, [sp, #-0x40]!
+ 7801ff0:      	str	x23, [sp, #0x10]
+ 7801ff4:      	stp	x22, x21, [sp, #0x20]
+ 7801ff8:      	stp	x20, x19, [sp, #0x30]
+ 7801ffc:      	mov	x29, sp
+ 7802000:      	mov	x19, x0
+ 7802004:      	ldr	x8, [x0, #0x10]
+ 7802008:      	ldr	x0, [x0]
+ 780200c:      	mov	x20, x1
+ 7802010:      	mov	x21, x2
+ 7802014:      	sub	x9, x8, x0
+ 7802018:      	cmp	x9, x1
+ 780201c:      	b.hs	0x7802084 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1b78>
+ 7802020:      	cbz	x0, 0x7802038 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1b2c>
+ 7802024:      	str	x0, [x19, #0x8]
+ 7802028:      	bl	0x784ac60 <_ZdlPv@plt>
+ 780202c:      	mov	x8, xzr
+ 7802030:      	stp	xzr, xzr, [x19]
+ 7802034:      	str	xzr, [x19, #0x10]
+ 7802038:      	tbnz	x20, #0x3f, 0x78020e4 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1bd8>
+ 780203c:      	lsl	x9, x8, #1
+ 7802040:      	mov	x10, #0x3fffffffffffffff // =4611686018427387903
+ 7802044:      	cmp	x9, x20
+ 7802048:      	csel	x9, x9, x20, hi
+ 780204c:      	cmp	x8, x10
+ 7802050:      	mov	x8, #0x7fffffffffffffff // =9223372036854775807
+ 7802054:      	csel	x22, x9, x8, lo
+ 7802058:      	mov	x0, x22
+ 780205c:      	bl	0x784ac90 <_Znwm@plt>
+ 7802060:      	add	x8, x0, x22
+ 7802064:      	stp	x0, x0, [x19]
+ 7802068:      	mov	x2, x20
+ 780206c:      	str	x8, [x19, #0x10]
+ 7802070:      	mov	x23, x0
+ 7802074:      	ldrb	w1, [x21]
+ 7802078:      	bl	0x78497a0 <memset@plt>
+ 780207c:      	add	x8, x23, x20
+ 7802080:      	b	0x78020cc <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1bc0>
+ 7802084:      	ldr	x8, [x19, #0x8]
+ 7802088:      	sub	x22, x8, x0
+ 780208c:      	cmp	x22, x20
+ 7802090:      	csel	x2, x22, x20, lo
+ 7802094:      	cbz	x2, 0x78020a0 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1b94>
+ 7802098:      	ldrb	w1, [x21]
+ 780209c:      	bl	0x78497a0 <memset@plt>
+ 78020a0:      	subs	x22, x20, x22
+ 78020a4:      	b.ls	0x78020c4 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1bb8>
+ 78020a8:      	ldr	x20, [x19, #0x8]
+ 78020ac:      	ldrb	w1, [x21]
+ 78020b0:      	mov	x2, x22
+ 78020b4:      	mov	x0, x20
+ 78020b8:      	bl	0x78497a0 <memset@plt>
+ 78020bc:      	add	x8, x20, x22
+ 78020c0:      	b	0x78020cc <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x1bc0>
+ 78020c4:      	ldr	x8, [x19]
+ 78020c8:      	add	x8, x8, x20
+ 78020cc:      	str	x8, [x19, #0x8]
+ 78020d0:      	ldp	x20, x19, [sp, #0x30]
+ 78020d4:      	ldr	x23, [sp, #0x10]
+ 78020d8:      	ldp	x22, x21, [sp, #0x20]
+ 78020dc:      	ldp	x29, x30, [sp], #0x40
+ 78020e0:      	ret
+ 78020e4:      	mov	x0, x19
+ 78020e8:      	bl	0x7792048 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE11__do_rehashILb1EEEvm+0x8cc>
+ 78020ec:      	stp	x29, x30, [sp, #-0x40]!
+ 78020f0:      	str	x23, [sp, #0x10]
+ 78020f4:      	stp	x22, x21, [sp, #0x20]
+ 78020f8:      	stp	x20, x19, [sp, #0x30]
+ 78020fc:      	mov	x29, sp

@@ -32,10 +32,27 @@
 extern "C" {
 /* GLES 3.1 — declared unconditionally (compatible redeclaration). */
 void glProgramUniform1i(GLuint program, GLint location, GLint v0);
+void glProgramUniform1iv(GLuint program, GLint location, GLsizei count,
+                         const GLint* value);
+void glProgramUniform4iv(GLuint program, GLint location, GLsizei count,
+                         const GLint* value);
+void glProgramUniform4fv(GLuint program, GLint location, GLsizei count,
+                         const GLfloat* value);
+void glUniform1iv(GLint location, GLsizei count, const GLint* value);
+void glUniform4iv(GLint location, GLsizei count, const GLint* value);
 void glGetActiveUniform(GLuint program, GLuint index, GLsizei bufSize,
                         GLsizei* length, GLint* size, GLenum* type,
                         GLchar* name);
 void glGetActiveUniformBlockiv(GLuint program, GLuint uniformBlockIndex,
                                GLenum pname, GLint* params);
 void glDrawBuffers(GLsizei n, const GLenum* bufs);
+void glBindFramebuffer(GLenum target, GLuint framebuffer);
+void glFlush(void);
+void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget,
+                            GLuint texture, GLint level);
+void glFramebufferRenderbuffer(GLenum target, GLenum attachment,
+                               GLenum renderbuffertarget,
+                               GLuint renderbuffer);
+void glEnable(GLenum cap);
+void glDisable(GLenum cap);
 }

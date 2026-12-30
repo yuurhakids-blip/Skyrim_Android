@@ -10,8 +10,6 @@ import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.symbol.Reference;
 import java.io.FileWriter;
 import java.io.PrintWriter;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 public class ExportEvidence extends GhidraScript {
     @Override
@@ -35,17 +33,10 @@ public class ExportEvidence extends GhidraScript {
                 StringBuilder hex = new StringBuilder();
                 for (int b = 0; b < byteCount; b++) hex.append(String.format("%02x", rawBytes[b] & 0xff));
                 out.println("BYTES " + hex);
-                if (block != null && !block.isExecute()) {
-                    byte[] table = new byte[256];
-                    int tableCount = currentProgram.getMemory().getBytes(mapped, table);
-                    ByteBuffer qwords = ByteBuffer.wrap(table).order(ByteOrder.LITTLE_ENDIAN);
-                    out.print("DATA_QWORDS");
-                    for (int offset = 0; offset + 8 <= tableCount; offset += 8)
-                        out.print(" " + String.format("%016x", qwords.getLong(offset)));
-                    out.println();
-                }
                 Instruction instruction = currentProgram.getListing().getInstructionAt(mapped);
                 out.println("INSTRUCTION " + (instruction == null ? "NONE" : instruction));
+                for (Reference ref : currentProgram.getReferenceManager().getReferencesTo(mapped))
+                    out.println("TARGET_XREF " + ref.getFromAddress() + " " + ref.getReferenceType());
                 if (function == null) {
                     out.println("NO FUNCTION");
                     continue;
@@ -55,6 +46,15 @@ public class ExportEvidence extends GhidraScript {
                 out.println("MIN " + function.getBody().getMinAddress() + " MAX " + function.getBody().getMaxAddress());
                 for (Reference ref : currentProgram.getReferenceManager().getReferencesTo(function.getEntryPoint()))
                     out.println("XREF " + ref.getFromAddress() + " " + ref.getReferenceType());
+                InstructionIterator instructions = currentProgram.getListing().getInstructions(function.getBody(), true);
+                while (instructions.hasNext()) {
+                    Instruction ins = instructions.next();
+                    if (ins.getFlowType().isCall()) {
+                        StringBuilder flows = new StringBuilder();
+                        for (Address flow : ins.getFlows()) flows.append(" ").append(flow);
+                        out.println("CALL " + ins.getAddress() + " " + ins + flows);
+                    }
+                }
                 DecompileResults result = decompiler.decompileFunction(function, 120, monitor);
                 if (result.decompileCompleted() && result.getDecompiledFunction() != null)
                     out.println(result.getDecompiledFunction().getC());

@@ -1,0 +1,66 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077e6ab8 <_ZN3gfx21createGLES3RendererSTEv>:
+ 77ed518:      	stp	x29, x30, [sp, #-0x20]!
+ 77ed51c:      	stp	x20, x19, [sp, #0x10]
+ 77ed520:      	mov	x29, sp
+ 77ed524:      	mov	w8, #-0x40000000        // =-1073741824
+ 77ed528:      	mov	w9, #0xfffe             // =65534
+ 77ed52c:      	add	w8, w1, w8
+ 77ed530:      	movk	w9, #0xbfff, lsl #16
+ 77ed534:      	cmp	w8, w9
+ 77ed538:      	b.hi	0x77ed578 <_ZN3gfx21createGLES3RendererSTEv+0x6ac0>
+ 77ed53c:      	ldr	x10, [x0, #0x8f0]
+ 77ed540:      	ldr	x9, [x0, #0x8e8]
+ 77ed544:      	mov	x11, #0x8ba3            // =35747
+ 77ed548:      	movk	x11, #0xba2e, lsl #16
+ 77ed54c:      	sub	x10, x10, x9
+ 77ed550:      	movk	x11, #0xa2e8, lsl #32
+ 77ed554:      	asr	x10, x10, #2
+ 77ed558:      	movk	x11, #0x2e8b, lsl #48
+ 77ed55c:      	mul	x10, x10, x11
+ 77ed560:      	cmp	x10, x8
+ 77ed564:      	b.ls	0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed568:      	mov	w10, #0x2c              // =44
+ 77ed56c:      	umaddl	x19, w8, w10, x9
+ 77ed570:      	cbnz	x19, 0x77ed5b8 <_ZN3gfx21createGLES3RendererSTEv+0x6b00>
+ 77ed574:      	b	0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed578:      	cbz	w1, 0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed57c:      	ldr	x9, [x0, #0x8c0]
+ 77ed580:      	ldr	x8, [x0, #0x8b8]
+ 77ed584:      	mov	x10, #0x8ba3            // =35747
+ 77ed588:      	movk	x10, #0xba2e, lsl #16
+ 77ed58c:      	sub	x9, x9, x8
+ 77ed590:      	movk	x10, #0xa2e8, lsl #32
+ 77ed594:      	asr	x9, x9, #2
+ 77ed598:      	movk	x10, #0x2e8b, lsl #48
+ 77ed59c:      	mul	x9, x9, x10
+ 77ed5a0:      	cmp	x9, w1, uxtw
+ 77ed5a4:      	b.lo	0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed5a8:      	sub	w9, w1, #0x1
+ 77ed5ac:      	mov	w10, #0x2c              // =44
+ 77ed5b0:      	umaddl	x19, w9, w10, x8
+ 77ed5b4:      	cbz	x19, 0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed5b8:      	ldrb	w8, [x19, #0x20]
+ 77ed5bc:      	cbz	w8, 0x77ed5fc <_ZN3gfx21createGLES3RendererSTEv+0x6b44>
+ 77ed5c0:      	ldr	w8, [x0, #0xc2c]
+ 77ed5c4:      	cmp	w8, #0x14
+ 77ed5c8:      	b.eq	0x77ed5e0 <_ZN3gfx21createGLES3RendererSTEv+0x6b28>
+ 77ed5cc:      	mov	x20, x0
+ 77ed5d0:      	mov	w0, #0x84d4             // =34004
+ 77ed5d4:      	bl	0x784b060 <glActiveTexture@plt>
+ 77ed5d8:      	mov	w8, #0x14               // =20
+ 77ed5dc:      	str	w8, [x20, #0xc2c]
+ 77ed5e0:      	ldp	w1, w0, [x19]
+ 77ed5e4:      	bl	0x784afa0 <glBindTexture@plt>
+ 77ed5e8:      	ldr	w0, [x19, #0x4]
+ 77ed5ec:      	bl	0x784b840 <glGenerateMipmap@plt>
+ 77ed5f0:      	ldp	x20, x19, [sp, #0x10]
+ 77ed5f4:      	ldp	x29, x30, [sp], #0x20
+ 77ed5f8:      	b	0x784b830 <glGetError@plt>
+ 77ed5fc:      	ldp	x20, x19, [sp, #0x10]
+ 77ed600:      	ldp	x29, x30, [sp], #0x20
+ 77ed604:      	ret

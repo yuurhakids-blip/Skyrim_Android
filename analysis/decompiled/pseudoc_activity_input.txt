@@ -1,0 +1,22 @@
+
+void fcn.077c7950(int64_t arg1)
+
+{
+    int64_t iVar1;
+    uint *puVar2;
+    ulong uVar3;
+    uchar auStack_14 [4];
+    
+    auStack_14[0] = 8;
+    iVar1 = fcn.0784a1f0(*(*(arg1 + 0x38) + 0xc4),auStack_14,1);
+    if (iVar1 == 1) {
+        return;
+    }
+    puVar2 = fcn.07849ae0();
+    uVar3 = fcn.0784a5a0(*puVar2);
+    //WARNING: Could not recover jumptable at 0x0784ae7c. Too many branches
+    //WARNING: Treating indirect jump as call
+    (**0x79f7058)(6,0x30272,0x483be,uVar3);
+    return;
+}
+

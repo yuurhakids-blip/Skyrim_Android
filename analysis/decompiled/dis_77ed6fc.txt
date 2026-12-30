@@ -1,0 +1,22 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077e6ab8 <_ZN3gfx21createGLES3RendererSTEv>:
+ 77ed6fc:      	cmp	w1, #0x13
+ 77ed700:      	b.hi	0x77ed738 <_ZN3gfx21createGLES3RendererSTEv+0x6c80>
+ 77ed704:      	mov	w8, #0x1c               // =28
+ 77ed708:      	umaddl	x8, w1, w8, x0
+ 77ed70c:      	ldr	w9, [x8, #0x918]
+ 77ed710:      	cmp	w9, w2
+ 77ed714:      	b.eq	0x77ed738 <_ZN3gfx21createGLES3RendererSTEv+0x6c80>
+ 77ed718:      	mov	w9, w1
+ 77ed71c:      	mov	w10, #0x1c              // =28
+ 77ed720:      	add	x8, x8, #0x918
+ 77ed724:      	umaddl	x9, w9, w10, x0
+ 77ed728:      	mov	w10, #0x1               // =1
+ 77ed72c:      	str	w2, [x8]
+ 77ed730:      	strb	w10, [x9, #0x91c]
+ 77ed734:      	strb	w10, [x0, #0xc28]
+ 77ed738:      	ret

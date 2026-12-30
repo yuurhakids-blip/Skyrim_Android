@@ -2,8 +2,13 @@
 /gen/*
 !gen/jni.c
 # RE analysis: commit small artifacts (docs, decompiled text, tools),
-# never the huge binaries (GitHub 100MB/file limit; libmain.so is 123MB)
+# never private Ghidra projects/evidence or reference binaries.
+/analysis/ghidra/
 /analysis/raw/
+/analysis/apk_contents/
+/analysis/apk_java/
+analysis/apk_contents/
+analysis/apk_java/
 /analysis/patch/
 /analysis/mods/
 # Game files

@@ -1,0 +1,34 @@
+
+void fcn.077c7a58(int64_t arg1)
+
+{
+    int64_t iVar1;
+    uint *puVar2;
+    ulong uVar3;
+    int64_t iVar4;
+    int64_t var_1ch;
+    uchar auStack_4 [4];
+    
+    iVar4 = *(arg1 + 0x38);
+    func_0x078496c0(iVar4 + 0x68);
+    auStack_4[0] = 0xf;
+    iVar1 = func_0x0784a1f0(*(iVar4 + 0xc4),auStack_4,1);
+    if (iVar1 != 1) {
+        puVar2 = func_0x07849ae0();
+        uVar3 = func_0x0784a5a0(*puVar2);
+        func_0x0784ae70(6,0x30272,0x483be,uVar3);
+    }
+    while (*(iVar4 + 0x108) == 0) {
+        func_0x0784a2b0(iVar4 + 0x90,iVar4 + 0x68);
+    }
+    func_0x07849720(iVar4 + 0x68);
+    func_0x0784a540(*(iVar4 + 0xc0));
+    func_0x0784a540(*(iVar4 + 0xc4));
+    func_0x0784b310(iVar4 + 0x90);
+    func_0x07849890(iVar4 + 0x68);
+    //WARNING: Could not recover jumptable at 0x0784978c. Too many branches
+    //WARNING: Treating indirect jump as call
+    (**0x79f64e0)(iVar4);
+    return;
+}
+

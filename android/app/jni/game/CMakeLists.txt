@@ -3,8 +3,7 @@ get_filename_component(PORT ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
 file(GLOB GEN_SRC ${PORT}/gen/*.c)
 file(GLOB RT_SRC ${PORT}/runtime/*.c)
 file(GLOB RT_CXX ${PORT}/runtime/*.cpp)
-# Reconstructed gfx:: engine (runtime/gfx) — GLES3 renderer ported 1:1 from the
-# reference libmain.so. GLOB above is non-recursive, so pick this up explicitly.
+# Reconstructed gfx:: engine (runtime/gfx) — partial GLES3 implementation.
 file(GLOB GFX_SRC ${PORT}/runtime/gfx/*.cpp)
 
 add_library(lbgen OBJECT ${GEN_SRC})
@@ -30,4 +29,5 @@ target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-ch
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
 # Link exactly like the reference libmain.so: DT_NEEDED libEGL.so + libGLESv3.so
 # (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
+# Keep current D3D9 bridge linked to DXVK until GLES bridge is complete.
 target_link_libraries(main PRIVATE SDL2 dxvk_d3d9 m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)

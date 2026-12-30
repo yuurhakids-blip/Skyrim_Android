@@ -1,0 +1,78 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077f540c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_>:
+ 77f5660:      	sub	sp, sp, #0xa0
+ 77f5664:      	stp	x29, x30, [sp, #0x40]
+ 77f5668:      	stp	x28, x27, [sp, #0x50]
+ 77f566c:      	stp	x26, x25, [sp, #0x60]
+ 77f5670:      	stp	x24, x23, [sp, #0x70]
+ 77f5674:      	stp	x22, x21, [sp, #0x80]
+ 77f5678:      	stp	x20, x19, [sp, #0x90]
+ 77f567c:      	add	x29, sp, #0x40
+ 77f5680:      	mov	x19, x1
+ 77f5684:      	mov	x20, x0
+ 77f5688:      	stur	x1, [x29, #-0x8]
+ 77f568c:      	bl	0x77f648c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x1080>
+ 77f5690:      	ldr	w8, [x0]
+ 77f5694:      	mov	x21, x0
+ 77f5698:      	cbz	w8, 0x77f5700 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x2f4>
+ 77f569c:      	ldr	x8, [x21, #0x8]
+ 77f56a0:      	cmp	x8, x19
+ 77f56a4:      	b.ne	0x77f56b0 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x2a4>
+ 77f56a8:      	ldr	w9, [x21, #0x10]
+ 77f56ac:      	cbz	w9, 0x77f596c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x560>
+ 77f56b0:      	cmp	x8, x19
+ 77f56b4:      	mov	w0, #0x88bf             // =35007
+ 77f56b8:      	cset	w24, ne
+ 77f56bc:      	bl	0x784ba20 <glEndQuery@plt>
+ 77f56c0:      	ldp	x22, x8, [x21, #0x48]
+ 77f56c4:      	ldr	w15, [x21]
+ 77f56c8:      	ldr	x26, [x21, #0x8]
+ 77f56cc:      	ldr	w23, [x21, #0x10]
+ 77f56d0:      	ldr	w28, [x21, #0x18]
+ 77f56d4:      	ldr	x14, [x21, #0x20]
+ 77f56d8:      	ldrb	w13, [x21, #0x14]
+ 77f56dc:      	cmp	x22, x8
+ 77f56e0:      	b.hs	0x77f570c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x300>
+ 77f56e4:      	str	w15, [x22]
+ 77f56e8:      	add	x25, x22, #0x28
+ 77f56ec:      	str	x26, [x22, #0x8]
+ 77f56f0:      	stp	w23, w28, [x22, #0x10]
+ 77f56f4:      	str	x14, [x22, #0x18]
+ 77f56f8:      	strb	w13, [x22, #0x20]
+ 77f56fc:      	b	0x77f580c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x400>
+ 77f5700:      	ldr	x25, [x21, #0x48]
+ 77f5704:      	mov	w24, #0x1               // =1
+ 77f5708:      	b	0x77f5814 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x408>
+ 77f570c:      	str	w24, [sp, #0x14]
+ 77f5710:      	ldr	x24, [x21, #0x40]
+ 77f5714:      	mov	x11, #-0x3333333333333334 // =-3689348814741910324
+ 77f5718:      	movk	x11, #0xcccd
+ 77f571c:      	sub	x9, x22, x24
+ 77f5720:      	asr	x9, x9, #3
+ 77f5724:      	mul	x25, x9, x11
+ 77f5728:      	mov	x9, #0x6666666666666666 // =7378697629483820646
+ 77f572c:      	movk	x9, #0x666, lsl #48
+ 77f5730:      	add	x10, x25, #0x1
+ 77f5734:      	cmp	x10, x9
+ 77f5738:      	b.hi	0x77f598c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x580>
+ 77f573c:      	sub	x8, x8, x24
+ 77f5740:      	mov	x12, #0x3333333333333333 // =3689348814741910323
+ 77f5744:      	asr	x8, x8, #3
+ 77f5748:      	movk	x12, #0x333, lsl #48
+ 77f574c:      	mul	x8, x8, x11
+ 77f5750:      	lsl	x11, x8, #1
+ 77f5754:      	cmp	x11, x10
+ 77f5758:      	csel	x10, x11, x10, hi
+ 77f575c:      	cmp	x8, x12
+ 77f5760:      	csel	x27, x10, x9, lo
+ 77f5764:      	cbz	x27, 0x77f5798 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x38c>
+ 77f5768:      	cmp	x27, x9
+ 77f576c:      	str	w15, [sp, #0x4]
+ 77f5770:      	str	x14, [sp, #0x8]
+ 77f5774:      	str	w13, [sp, #0x10]
+ 77f5778:      	b.hi	0x77f5990 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x584>
+ 77f577c:      	add	x8, x27, x27, lsl #2

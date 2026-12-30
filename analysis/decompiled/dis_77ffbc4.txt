@@ -1,0 +1,105 @@
+
+ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077ff1b0 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_>:
+ 77ffbc4:      	stp	x29, x30, [sp, #-0x30]!
+ 77ffbc8:      	str	x21, [sp, #0x10]
+ 77ffbcc:      	stp	x20, x19, [sp, #0x20]
+ 77ffbd0:      	mov	x29, sp
+ 77ffbd4:      	mov	w19, w2
+ 77ffbd8:      	mov	x21, x1
+ 77ffbdc:      	mov	x20, x0
+ 77ffbe0:      	bl	0x77f9c88 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x487c>
+ 77ffbe4:      	ldrb	w8, [x21, #0x170]
+ 77ffbe8:      	cbz	w8, 0x77ffd24 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb74>
+ 77ffbec:      	ldr	w8, [x21, #0x174]
+ 77ffbf0:      	mov	w9, #-0x40000000        // =-1073741824
+ 77ffbf4:      	mov	w10, #0xfffe            // =65534
+ 77ffbf8:      	movk	w10, #0xbfff, lsl #16
+ 77ffbfc:      	add	w9, w8, w9
+ 77ffc00:      	cmp	w9, w10
+ 77ffc04:      	b.hi	0x77ffc44 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xa94>
+ 77ffc08:      	ldr	x10, [x20, #0xde0]
+ 77ffc0c:      	ldr	x8, [x20, #0xdd8]
+ 77ffc10:      	mov	x11, #0x58d1            // =22737
+ 77ffc14:      	movk	x11, #0x1a1f, lsl #16
+ 77ffc18:      	sub	x10, x10, x8
+ 77ffc1c:      	movk	x11, #0x43eb, lsl #32
+ 77ffc20:      	asr	x10, x10, #3
+ 77ffc24:      	movk	x11, #0x7d63, lsl #48
+ 77ffc28:      	mul	x10, x10, x11
+ 77ffc2c:      	cmp	x10, x9
+ 77ffc30:      	b.ls	0x77ffc90 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xae0>
+ 77ffc34:      	mov	w10, #0x188             // =392
+ 77ffc38:      	umaddl	x1, w9, w10, x8
+ 77ffc3c:      	cbnz	x1, 0x77ffc84 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xad4>
+ 77ffc40:      	b	0x77ffc90 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xae0>
+ 77ffc44:      	cbz	w8, 0x77ffc90 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xae0>
+ 77ffc48:      	ldr	x10, [x20, #0xdb0]
+ 77ffc4c:      	ldr	x9, [x20, #0xda8]
+ 77ffc50:      	mov	x11, #0x58d1            // =22737
+ 77ffc54:      	movk	x11, #0x1a1f, lsl #16
+ 77ffc58:      	sub	x10, x10, x9
+ 77ffc5c:      	movk	x11, #0x43eb, lsl #32
+ 77ffc60:      	asr	x10, x10, #3
+ 77ffc64:      	movk	x11, #0x7d63, lsl #48
+ 77ffc68:      	mul	x10, x10, x11
+ 77ffc6c:      	cmp	x10, x8
+ 77ffc70:      	b.lo	0x77ffc90 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xae0>
+ 77ffc74:      	sub	w8, w8, #0x1
+ 77ffc78:      	mov	w10, #0x188             // =392
+ 77ffc7c:      	umaddl	x1, w8, w10, x9
+ 77ffc80:      	cbz	x1, 0x77ffc90 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xae0>
+ 77ffc84:      	mov	x0, x20
+ 77ffc88:      	mov	w2, w19
+ 77ffc8c:      	bl	0x78007d4 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x2c8>
+ 77ffc90:      	ldr	w8, [x21, #0x178]
+ 77ffc94:      	mov	w9, #-0x40000000        // =-1073741824
+ 77ffc98:      	mov	w10, #-0x40000001       // =-1073741825
+ 77ffc9c:      	add	w9, w8, w9
+ 77ffca0:      	cmp	w9, w10
+ 77ffca4:      	b.hs	0x77ffce4 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb34>
+ 77ffca8:      	ldr	x10, [x20, #0xde0]
+ 77ffcac:      	ldr	x8, [x20, #0xdd8]
+ 77ffcb0:      	mov	x11, #0x58d1            // =22737
+ 77ffcb4:      	movk	x11, #0x1a1f, lsl #16
+ 77ffcb8:      	sub	x10, x10, x8
+ 77ffcbc:      	movk	x11, #0x43eb, lsl #32
+ 77ffcc0:      	asr	x10, x10, #3
+ 77ffcc4:      	movk	x11, #0x7d63, lsl #48
+ 77ffcc8:      	mul	x10, x10, x11
+ 77ffccc:      	cmp	x10, x9
+ 77ffcd0:      	b.ls	0x77ffd40 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb90>
+ 77ffcd4:      	mov	w10, #0x188             // =392
+ 77ffcd8:      	umaddl	x21, w9, w10, x8
+ 77ffcdc:      	cbnz	x21, 0x77ffd24 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb74>
+ 77ffce0:      	b	0x77ffd40 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb90>
+ 77ffce4:      	cbz	w8, 0x77ffd40 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb90>
+ 77ffce8:      	ldr	x10, [x20, #0xdb0]
+ 77ffcec:      	ldr	x9, [x20, #0xda8]
+ 77ffcf0:      	mov	x11, #0x58d1            // =22737
+ 77ffcf4:      	movk	x11, #0x1a1f, lsl #16
+ 77ffcf8:      	sub	x10, x10, x9
+ 77ffcfc:      	movk	x11, #0x43eb, lsl #32
+ 77ffd00:      	asr	x10, x10, #3
+ 77ffd04:      	movk	x11, #0x7d63, lsl #48
+ 77ffd08:      	mul	x10, x10, x11
+ 77ffd0c:      	cmp	x10, x8
+ 77ffd10:      	b.lo	0x77ffd40 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb90>
+ 77ffd14:      	sub	w8, w8, #0x1
+ 77ffd18:      	mov	w10, #0x188             // =392
+ 77ffd1c:      	umaddl	x21, w8, w10, x9
+ 77ffd20:      	cbz	x21, 0x77ffd40 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEiEENS_22__unordered_map_hasherIS7_S8_NS_4hashIS7_EENS_8equal_toIS7_EELb1EEENS_21__unordered_map_equalIS7_S8_SD_SB_Lb1EEENS5_IS8_EEE25__emplace_unique_key_argsIS7_JRKNS_21piecewise_construct_tENS_5tupleIJOS7_EEENSN_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS8_PvEEEEbEERKT_DpOT0_+0xb90>
+ 77ffd24:      	mov	x0, x20
+ 77ffd28:      	mov	x1, x21
+ 77ffd2c:      	mov	w2, w19
+ 77ffd30:      	ldp	x20, x19, [sp, #0x20]
+ 77ffd34:      	ldr	x21, [sp, #0x10]
+ 77ffd38:      	ldp	x29, x30, [sp], #0x30
+ 77ffd3c:      	b	0x78007d4 <_ZNSt6__ndk112__hash_tableINS_17__hash_value_typeImjEENS_22__unordered_map_hasherImS2_NS_4hashImEENS_8equal_toImEELb1EEENS_21__unordered_map_equalImS2_S7_S5_Lb1EEENS_9allocatorIS2_EEE25__emplace_unique_key_argsImJRKNS_21piecewise_construct_tENS_5tupleIJRKmEEENSI_IJEEEEEENS_4pairINS_15__hash_iteratorIPNS_11__hash_nodeIS2_PvEEEEbEERKT_DpOT0_+0x2c8>
+ 77ffd40:      	ldp	x20, x19, [sp, #0x20]
+ 77ffd44:      	ldr	x21, [sp, #0x10]
+ 77ffd48:      	ldp	x29, x30, [sp], #0x30
+ 77ffd4c:      	ret

@@ -1,5 +1,23 @@
 # GLES Renderer Analysis — skyrim_gfx-1.9.2b.apk vs Port
-# Tanggal: 2026-12-29 | Sumber: libmain.so MD5 72957d797c83dea358fb8f91e8d6f570
+# Tanggal: 2026-12-30 | Sumber utama: libmain.so 1.9.2b MD5 72957d797c83dea358fb8f91e8d6f570; tambahan: libmain_0.60.4.so SHA-256 0396c1066775a153879b6e26340fd5e7ba4de5879a83be69c97509aac70bd515.
+
+## Historical analysis boundary
+
+This file's main tables and address map describe `skyrim_gfx-1.9.2b.apk` only. They are not port specifications. Current port baseline is exclusively `Skyrim-0.60.4.apk`; see `analysis/GLES_0604_PORT.md`. Do not copy any listed old offsets/layout/ABI into runtime without fresh 0.60.4 proof.
+
+## Evidence 0.60.4 addendum
+
+Current trace policy: use Ghidra headless through GitHub Actions as sole analysis workflow. Do not run redundant R2 checks unless requested. Keep older R2 evidence below as historical records, not a requirement for new traces.
+
+Ghidra Actions runs `52645233754`, `52652205496`, `52672171982`, `52672644549`, and `52673393546` target `libmain_0.60.4.so`. Exports `analysis/decompiled/functions-52672171982.txt`, `analysis/decompiled/functions-52672644549.txt`, and `analysis/decompiled/functions-52673393546.txt` cover alternate FBO caller, SKSE callback, and slot-2 initialization path. Slot-2 failure returns and cleanup remain partially unresolved; see `analysis/GLES_0604_PORT.md`. Earlier exports and project archive retained under ignored `analysis/ghidra/0.60.4/`. Do not assume older 1.9.2b address map matches 0.60.4. APK extraction and JADX output retained under ignored `analysis/apk_contents/0.60.4/` and `analysis/apk_java/0.60.4/`.
+
+**Run provenance:** Both runs used workflow `Ghidra headless reference analysis`, `workflow_dispatch`, branch `main`, commit `b7d44bafe3eb399df12d35fedb5dbea33b70e0a1`. Input APK `/storage/emulated/0/Download/Skyrim-0.60.4.apk` SHA-256 `3fdf765480a7d43627b027b89324604804019beb50922e7f369e266ce507e72f`; extracted `libmain.so` SHA-256 `5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc`. Workflow run pages: `https://github.com/yuurhakids-blip/Skyrim_Android/actions/runs/52645233754` and `https://github.com/yuurhakids-blip/Skyrim_Android/actions/runs/52652205496`. Exports/project ZIPs recorded under `analysis/ghidra/0.60.4/`; runs used `analysis/tools/ExportEvidence.java` and Ghidra 12.1.3 (workflow command passes requested target addresses; see `.github/workflows/ghidra-headless.yml`).
+
+**R2 cross-check:** first 16 instruction bytes matched for `Direct3DCreate9` `0x77c826c` (`fd7bbea9f30b00f9fd030091681100b0`), `B_IDirect3D9_CreateDevice` `0x76b97f8` (`ff4303d1fd7b07a9fc6f08a9fa6709a9`), `SetRenderState` `0x779e42c`, `SetRenderTarget` `0x779dc70`, `CreateTexture` `0x779c31c`, `DrawPrimitive` `0x779e4cc`, `DrawIndexedPrimitive` `0x779e594`, and `Present` `0x76ba2bc` against local R2 reads. This validates those entry bytes only, not full function boundaries, ABI, caller flow, or object layouts.
+
+**Important correction:** Ghidra evidence alone does not establish renderer flow; earlier claim that it did was too strong. Full 0.60.4 project/export still needs byte-level and call-site cross-check before porting. No runtime code change justified yet.
+
+Confirmed 0.60.4 facts: `Direct3DCreate9` at `0x77c826c` starts with bytes `fd7bbea9f30b00f9fd030091681100b0`; custom GLES log string present; `B_IDirect3D9_CreateDevice` at `0x76b97f8` and device methods (`SetRenderState` `0x779e42c`, `SetRenderTarget` `0x779dc70`, `CreateTexture` `0x779c31c`, `DrawPrimitive` `0x779e4cc`, `DrawIndexedPrimitive` `0x779e594`, `Present` `0x76ba2bc`) exist. These symbols do not establish full bridge ABI or permit port without matching call/field evidence.
 
 ## KESIMPULAN UTAMA
 Port kita BELUM 1:1. Arsitektur rendering berbeda total:
@@ -268,7 +286,8 @@ Artinya: QRenderer = wrapper GL-thread (queue), MTRenderer = pass-through main-t
 ENV VARS referensi (semua terverifikasi via strings + xref):
 - `GFX_SHADER_CACHE`  (0x386d4) — path file shader cache
 - `GFX_NO_SHADER_CACHE` (0x308d6) — matikan cache
-- `GFX_FORCE_NO_ERROR` (0x46934) — paksa error-checking off
+- `GFX_FORCE_NO_ERROR` (0x46934) — cegah retry ke context dengan error checking
+- `GFX_GL_ERRORS` (0x2f195) — jika ada, minta context dengan error checking
 - `GFX_VSYNC` (0x2f1c3) → SDL_GL_SetSwapInterval
 - `GFX_NO_GL_THREAD` (0x308c5) → MTRenderer path
 - `GFX_NO_OCCLUSION` (0x47265) → QRenderer+0x2e0
@@ -277,20 +296,17 @@ ENV VARS referensi (semua terverifikasi via strings + xref):
   (jika no-UBO) / "uniform blocks from the stream ring" (jika UBO)
 
 ## 3. SLOT 2 (initialize, ST 0x77e7824, 1621L) — DETAIL
-1. SDL_GL_CreateContext(*(this+0x45a8)) → simpan di +0x45b0; gagal → log
-   "could not create an OpenGL ES 3 context: %s" (0x43153), return 0.
-2. Log "startup: context current: %s / %s / %s" (0x50eed) dgn
-   glGetString(0x1F00/0x1F01/0x1F02) = GL_VENDOR/GL_RENDERER/GL_VERSION.
-3. SDL_GL_GetAttribute(0x1a = SDL_GL_CONTEXT_NO_ERROR); jika context dibuat
-   dgn NO_ERROR && renderer BUKAN Adreno (strstr "Adreno" @ 0x397e8, func 0x78497e0=strstr)
-   && !getenv("GFX_FORCE_NO_ERROR") → recreate context TANPA NO_ERROR
-   (SetAttribute(0x1a,0); fallback SetAttribute(0x12 = MINOR_VERSION, 0));
-   log "GL error checking kept on (%s is not Adreno)" (0x3c539).
-4. SDL_GL_SetSwapInterval(getenv("GFX_VSYNC") != NULL).
-5. Isi blob driverInfo: snprintf(this+0x45b8/+0x45f8/+0x4678, 0x40, "%s",
-   glGetString(VENDOR/RENDERER/VERSION) ?: str@0x2bb8d).
-6. Init buffer/pool, +0x684 = glGetIntegerv-ish(0x8a34) clamp min 0x10,
-   +0x703 = !getenv("GFX_NO_UBO"), log "shader constants: %s". Return 1.
+1. Sebelum create, `SDL_GL_CONTEXT_NO_ERROR = (getenv("GFX_GL_ERRORS") == NULL)`.
+   Jika create gagal, retry dengan no-error=0; jika gagal lagi, retry minor version 0.
+   Semua gagal → log `could not create an OpenGL ES 3 context: %s` dan return 0.
+2. Log vendor/renderer/version. Query `SDL_GL_CONTEXT_NO_ERROR`; bila aktif,
+   renderer bukan Adreno, dan `GFX_FORCE_NO_ERROR` tidak ada, delete context lalu
+   coba ulang dengan no-error=0 (minor version 0 jadi fallback). Log error-checking.
+3. `SDL_GL_SetSwapInterval(getenv("GFX_VSYNC") != NULL)`.
+4. Isi blob driverInfo dari `glGetString(VENDOR/RENDERER/VERSION)` pada
+   `this+0x45b8`, `this+0x45f8`, `this+0x4678`, tiap slot berukuran 0x40.
+5. Init buffer/pool, alignment dari `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT` clamp min 0x10,
+   +0x703 = `!getenv("GFX_NO_UBO")`, log mode shader constants. Return 1.
 
 ## 4. SLOT 4 (driverInfo) + SHADER CACHE KEY
 - ST slot4 = return this+0x45b8; WR slot4 = return this+0x330 (blob sendiri).
@@ -550,6 +566,16 @@ Texture unit setters now partially feed that loop: slot 21 (`0x77ed608`) compare
 - Evidence ZIP: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52597576755/ghidra-evidence-52597576755.zip`.
 
 ## 14. Follow-up Ghidra evidence runs
+
+- Run `52662732682` completed successfully. Actual private release asset is `ghidra-evidence-52662732682.zip` (not `ghidra-analysis-...`); downloaded from `ref-1.9.2b` in `yuurhakids-blip/skyrim-reference-artifacts`. It contains `functions.txt` only, not Ghidra project. Saved export as `analysis/decompiled/functions-52662732682.txt`; ZIP SHA-256 `539dc6b9240b1836d30ce60f17406257fa34d39fffcf75a6df8970223194fe85`. Targets were constructor `0x77e6ab8`, helper `0x77f55c0`, cleanup helper `0x77f4a04`, fence queue `0x77f97fc`, and hash/map helper `0x77f4b3c`.
+- Constructor/resource ownership mapping is summarized in `analysis/GLES_0604_PORT.md`. Header no longer labels `surfaceSizeValid_` as reference `+0x4704`; that field is the backbuffer GL texture name. R2 `-A` xrefs now map FBO/hash/fence/cleanup helper callers to vtable slots and allocator. C++ member offsets need not overlay reference object; remaining blockers are behavior and resource lifecycle, not class layout. No speculative runtime lifecycle code added.
+### Ghidra Actions artifact storage and workflow behavior
+
+- `gh run download` reads artifacts attached to Actions run. This workflow does **not** call `actions/upload-artifact`; successful outputs go to private GitHub Release `ref-1.9.2b` in `yuurhakids-blip/skyrim-reference-artifacts`.
+- Run `52662732682` used default `reuse_run_id=''`, so workflow downloaded private release asset `libmain.so`, created a fresh Ghidra project, analyzed/exported requested targets, then uploaded `ghidra-analysis-52662732682.zip` to that release. ZIP contains project and `functions.txt`; binary is not included.
+- Runs with nonempty `reuse_run_id` download `ghidra-analysis-${REUSE_RUN_ID}.zip` from same release, reuse saved project with `-noanalysis`, export `functions.txt`, and upload `ghidra-evidence-${GITHUB_RUN_ID}.zip` to release.
+- To retrieve run `52662732682`: `gh release download ref-1.9.2b -R yuurhakids-blip/skyrim-reference-artifacts -p ghidra-analysis-52662732682.zip -D /data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52662732682`. Requires authorized access to private repo. Extract there only after confirming target directory and archive contents. Workflow definition: `.github/workflows/ghidra-headless.yml`.
+
 
 - Run `52600576630` completed successfully in 55 seconds using cached analyzed project. Re-exported slot 2 `0x77e7824`, slot 3 `0x77e9554`, UBO allocator `0x78013e4`, fence helper `0x77f97fc`, FBO sync `0x77f9c88`, draw-state `0x78007d4`, vertex helpers `0x7801830`/`0x7801ea4`, tracker `0x7800398`, and pipeline comparator `0x77d6aac`. Exact target bytes and mapped addresses align with R2. Private export: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52600576630/functions.txt`.
 - Run `52600972890` completed successfully in 49 seconds. Re-exported slots 9–30 (`0x77eba54` through `0x77efc90`); exact target bytes and mapped addresses align with R2. Private export: `/data/data/com.termux/files/usr/tmp/opencode/ghidra-actions-52600972890/functions.txt`.

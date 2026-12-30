@@ -1,0 +1,62 @@
+
+/data/data/com.termux/files/usr/tmp/opencode/ref_apk/lib/arm64-v8a/libmain.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000077f540c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_>:
+ 77f9c40:      	ldr	w9, [x19, #0x14]
+ 77f9c44:      	ldr	w8, [x19, #0xc]
+ 77f9c48:      	tbnz	w9, #0x1f, 0x77f9c60 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4854>
+ 77f9c4c:      	tst	w9, #0x20
+ 77f9c50:      	and	w9, w8, #0x20
+ 77f9c54:      	cset	w10, eq
+ 77f9c58:      	eor	w9, w10, w9, lsr #5
+ 77f9c5c:      	tbnz	w9, #0x0, 0x77f9c74 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4868>
+ 77f9c60:      	mov	w0, #0x3005             // =12293
+ 77f9c64:      	tbz	w8, #0x5, 0x77f9c70 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4864>
+ 77f9c68:      	bl	0x784af40 <glEnable@plt>
+ 77f9c6c:      	b	0x77f9c74 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x4868>
+ 77f9c70:      	bl	0x784af30 <glDisable@plt>
+ 77f9c74:      	ldr	w8, [x19, #0xc]
+ 77f9c78:      	str	w8, [x19, #0x14]
+ 77f9c7c:      	ldr	x19, [sp, #0x10]
+ 77f9c80:      	ldp	x29, x30, [sp], #0x20
+ 77f9c84:      	ret
+ 77f9c88:      	sub	sp, sp, #0xc0
+ 77f9c8c:      	stp	x29, x30, [sp, #0x60]
+ 77f9c90:      	stp	x28, x27, [sp, #0x70]
+ 77f9c94:      	stp	x26, x25, [sp, #0x80]
+ 77f9c98:      	stp	x24, x23, [sp, #0x90]
+ 77f9c9c:      	stp	x22, x21, [sp, #0xa0]
+ 77f9ca0:      	stp	x20, x19, [sp, #0xb0]
+ 77f9ca4:      	add	x29, sp, #0x60
+ 77f9ca8:      	ldrb	w8, [x0, #0x800]
+ 77f9cac:      	cbz	w8, 0x77fae2c <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x5a20>
+ 77f9cb0:      	ldrb	w8, [x0, #0x248]
+ 77f9cb4:      	mov	x19, x0
+ 77f9cb8:      	strb	wzr, [x0, #0x800]
+ 77f9cbc:      	cbz	w8, 0x77f9cd0 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48c4>
+ 77f9cc0:      	ldr	x8, [x19, #0x830]
+ 77f9cc4:      	ldr	x9, [x19, #0x250]
+ 77f9cc8:      	cmp	x8, x9
+ 77f9ccc:      	b.eq	0x77f9cec <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48e0>
+ 77f9cd0:      	ldrb	w8, [x19, #0x249]
+ 77f9cd4:      	cbz	w8, 0x77f9d04 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48f8>
+ 77f9cd8:      	ldr	w8, [x19, #0x7c4]
+ 77f9cdc:      	ldr	w9, [x19, #0x7f4]
+ 77f9ce0:      	orr	x8, x9, x8, lsl #32
+ 77f9ce4:      	str	x8, [x19, #0x2d0]
+ 77f9ce8:      	b	0x77f9d04 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x48f8>
+ 77f9cec:      	ldr	w8, [x19, #0x7c4]
+ 77f9cf0:      	ldr	w9, [x19, #0x7f4]
+ 77f9cf4:      	mov	x0, x19
+ 77f9cf8:      	orr	x1, x9, x8, lsl #32
+ 77f9cfc:      	str	x1, [x19, #0x2d0]
+ 77f9d00:      	bl	0x77f5660 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x254>
+ 77f9d04:      	ldr	w8, [x19, #0x7c4]
+ 77f9d08:      	cmn	w8, #0x1
+ 77f9d0c:      	b.ne	0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d10:      	ldr	w8, [x19, #0x7d0]
+ 77f9d14:      	cbnz	w8, 0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>
+ 77f9d18:      	ldr	w8, [x19, #0x7dc]
+ 77f9d1c:      	cbnz	w8, 0x77f9dc8 <_ZNSt6__ndk16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEENS4_IS6_EEE21__push_back_slow_pathIS6_EEPS6_OT_+0x49bc>

@@ -1,0 +1,40 @@
+
+bool fcn.077ec9f4(int64_t arg1,int64_t arg2,uchar noname_2 [16],int64_t arg3)
+
+{
+    uint32_t uVar1;
+    uint8_t uVar2;
+    uint64_t uVar3;
+    uint32_t uVar4;
+    uint32_t in_w2;
+    
+    uVar4 = arg2;
+    uVar1 = uVar4 - 1 & 0xff;
+    if ((0x1b < uVar1) || ((in_w2 & 1) == 0)) {
+        return uVar1 < 0x1c;
+    }
+    if ((arg3 & 0xff) == 2) {
+        return false;
+    }
+    uVar3 = fcn.07817288(arg2 & 0xffffffff);
+    if ((uVar3 & 1) == 0) {
+        if (0x18 < (uVar4 & 0xff)) {
+            return true;
+        }
+        uVar1 = 1 << (uVar4 & 0x1f);
+        if ((uVar1 & 0x1800e00) == 0) {
+            if ((uVar1 & 0x38000) == 0) {
+                if ((1 << (uVar4 & 0x1f) & 0x1c0000U) == 0) {
+                    return true;
+                }
+                uVar2 = *(arg1 + 0x46fe);
+            }
+            else {
+                uVar2 = *(arg1 + 0x46fe) | *(arg1 + 0x46ff);
+            }
+            return uVar2 != 0;
+        }
+    }
+    return false;
+}
+

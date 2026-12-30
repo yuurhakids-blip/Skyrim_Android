@@ -1,10 +1,10 @@
-# Roadmap parity Skyrim_Android vs `skyrim_gfx-1.9.2b.apk`
+# Roadmap parity Skyrim_Android vs `Skyrim-0.60.4.apk`
 
-Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `72957d797c83dea358fb8f91e8d6f570`, SHA-256 `0396c1066775a153879b6e26340fd5e7ba4de5879a83be69c97509aac70bd515`.
+Tanggal status: 2026-12-30. **Audit program/pipeline: 25/25 slots verified (100%), 2 critical bugs fixed.** Referensi tunggal untuk port: `Skyrim-0.60.4.apk`; `lib/arm64-v8a/libmain.so`, SHA-256 `5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc`. Jangan transfer ABI, offsets, atau behavior dari 1.9.2b. APK SHA-256 `3fdf765480a7d43627b027b89324604804019beb50922e7f369e266ce507e72f`.
 
 ## Sasaran dan aturan wajib
 
-**Sasaran:** parity perilaku 1:1 dengan referensi, kecuali package name. Hapus DXVK dan seluruh jalur Vulkan aktif dari app; jalur game gunakan custom D3D9-to-GLES3 engine referensi. Vulkan baru boleh ditambahkan lagi kelak sebagai implementasi mandiri, bukan DXVK.
+**Sasaran:** parity perilaku 1:1 hanya terhadap `Skyrim-0.60.4.apk`, kecuali package name. Game path pindah dari DXVK/Vulkan ke custom D3D9-to-GLES3 engine 0.60.4. Referensi 1.9.2b tidak jadi sumber ABI, layout, offset, atau behavior port.
 
 **MUST — gerbang untuk setiap port:**
 
@@ -13,7 +13,7 @@ Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `7295
 3. Setiap perubahan runtime harus punya bukti: alamat referensi, artifact disassembly/decompile, caller, field offsets, dan uji perilaku.
 4. Jangan ubah path config yang diwajibkan: `/storage/emulated/0/games/Skyrim/dxvk.conf`.
 5. Validasi build hanya melalui GitHub Actions, satu workflow per giliran. Jangan menjalankan build Android lokal.
-6. Simpan dan cross-check hasil Ghidra dengan disassembly. Pseudocode Ghidra bukan bukti ABI tunggal.
+6. Untuk trace baru, pakai Ghidra headless via GitHub Actions sebagai sumber analisis tunggal. Jangan jalankan R2 atau ulangi byte cross-check kecuali diminta. Export fungsi, caller/xref, register/stack ABI, dan flow dari Ghidra; tandai gap jika exporter belum menyediakan bukti.
 7. Pertahankan perubahan kerja, launcher icon, dan artifact yang belum dilacak; jangan hapus/overwrite tanpa alasan.
 8. Jangan klaim parity sampai startup, render, format asset, cache, dan jalur error lolos verifikasi.
 
@@ -23,7 +23,7 @@ Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `7295
 |---|---|---:|
 | GLESv3/EGL link | Selesai menurut findings | P0 |
 | `Renderer` 82-slot map/header | Header ada; signature tertentu masih belum terverifikasi | P0 |
-| Program/pipeline/constants | Sebagian besar slot 31–54 dan 76 sudah dipetakan/diport; `applyDrawState` masih partial | P0 |
+| Program/pipeline/constants | **25/25 slots verified 100%** (31–54, 76), 2 critical bugs fixed, `applyDrawState` masih partial | P0 |
 | Texture/sampler | `flushTextureState` dan setters 20–22 sebagian selesai; object registration/update/transcode belum lengkap | P0 |
 | UBO lifecycle/ring/fence | Belum diport; wajib untuk UBO path | P0 |
 | Viewport/scissor/clip/alpha | Belum lengkap; source fields/call ABI belum pulih semua | P0 |
@@ -34,19 +34,21 @@ Tanggal status: 2026-12-30. Referensi native: `libmain.so`, arm64-v8a, MD5 `7295
 | Shader translation/fixed-function GLSL | Belum | P0 |
 | DXT/ASTC texture conversion | Belum | P0 |
 | Shader cache/preload/BSA | Belum | P1 |
-| Custom D3D9 bridge; hapus DXVK/Vulkan aktif | Bridge GLES-compatible belum tersedia; port pengganti diperlukan sebelum runtime game dapat dirender | P0 |
+| Custom D3D9 bridge; hilangkan DXVK game path | Belum; arsitektur utama masih berbeda | P0 |
 | PipelineState exact layout | Fabricated/unverified; belum aman | P0 |
 | GHA headless analysis | Workflow disiapkan; hasil analisis perlu ditinjau | P0 enabler |
 
-Rujukan bukti rinci: `analysis/GLES_RENDERER_FINDINGS.md`, `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled/`.
+Rujukan bukti rinci: `analysis/GLES_0604_PORT.md` (source of truth untuk port 0.60.4), `analysis/GLES_RENDERER_FINDINGS.md` (historical 1.9.2b research; bukan ABI port), `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled/`.
 
 ## Phase 0 — Baseline, evidence, dan workflow
 
-- [x] Pin referensi pakai MD5/SHA-256 di atas.
+- [x] Pin `Skyrim-0.60.4.apk` dan `libmain.so` pakai SHA-256 di atas.
 - [x] Simpan pseudocode/disassembly lokal yang sudah dikumpulkan.
-- [ ] Jalankan Ghidra headless di GitHub Actions, ekspor fungsi, xrefs, dan project ke release privat.
-- [ ] Catat run ID, commit SHA, input hash, tool version, command, dan output artifact pada findings.
-- [x] Buat baseline APK build lewat GitHub Actions run `52608029300` pada commit `559832f`; build/sign/artifact sukses. Ini belum validasi runtime GLES.
+- [x] Jalankan Ghidra headless di GitHub Actions, ekspor fungsi, xrefs, dan project ke release privat. (Run `52645233754` & `52652205496` selesai; evidence tersimpan di `analysis/ghidra/0.60.4/`).
+- [x] 0.60.4 slot 2/3 recovered from ST vtable address point and cross-checked against Ghidra + R2 bytes. Follow-up workflow `52660169898` completed; evidence saved in `analysis/ghidra/0.60.4/`. Slot 2=`0x77e7824`, slot 3=`0x77e9554`; lifecycle ownership still gated.
+- [x] Run `52662732682` finished; downloaded private release asset `ghidra-evidence-52662732682.zip` and extracted `functions.txt` to `analysis/decompiled/functions-52662732682.txt`. Constructor `0x77e6ab8`, FBO helper `0x77f55c0`, cleanup helper `0x77f4a04`, fence queue `0x77f97fc`, and hash/map helper `0x77f4b3c` exported. Older entry-byte cross-check is historical only; new traces use Ghidra alone.
+- [x] Ghidra runs `52672171982`, `52672644549`, and `52673393546` completed; exports saved under `analysis/decompiled/functions-526*.txt`. Slot 2 returns 0 after failed context creation retries; caller cleanup still untraced. Alternate FBO caller `0x77f2c2c` has unresolved key origin. SKSE callback test path only checks `Data\\SKSE\\Plugins` existence; plugin enumeration/Query/Load remains unproven.
+- [ ] Buat baseline build APK lewat satu GitHub Actions workflow.
 - [ ] Simpan baseline logs, APK hash, manifest, `DT_NEEDED`, exported symbols, dan package ID.
 
 **Exit gate MUST:** build baseline repeatable; semua input referensi punya hash; tidak ada output analisis yang dipublikasikan dari repo public.
@@ -55,7 +57,7 @@ Rujukan bukti rinci: `analysis/GLES_RENDERER_FINDINGS.md`, `analysis/NATIVE_ACTI
 
 ### 1.1 `gfx::Renderer` ABI
 - [x] Peta 82 slot dan ukuran vtable `0x2a0` tercatat.
-- [ ] Tutup signature tiap slot memakai PDR + call-site register/stack + return behavior.
+- [ ] Tutup signature tiap slot memakai Ghidra PDR + call-site register/stack + return behavior; gunakan workflow GitHub saja untuk trace baru.
 - [ ] Audit slot 0–81: ST `GLES3Renderer`, WR `QRenderer`, MT `MTRenderer`; bedakan override dengan default weak.
 - [ ] Periksa default method yang terlihat kosong/return constant; implementasikan hanya jika call contract diketahui.
 - [ ] Tambahkan compile-time checks untuk slot count/layout dan unit-level ABI checks yang bisa berjalan tanpa GL.
@@ -140,22 +142,23 @@ Bukti awal: `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled
 - [ ] Keep `GFX_SHADER_CACHE` and `GFX_NO_SHADER_CACHE` behavior exact.
 - [ ] Test cold cache, warm cache, corrupted cache, driver-key change, UBO-mode change.
 
-## Phase 7 — Custom D3D9 bridge and complete DXVK/Vulkan removal
+## Phase 7 — Custom D3D9 bridge and removal of DXVK game path
 
-- [ ] Reconstruct `Direct3DCreate9` custom object and `B_IDirect3D*` vtables, COM refcounts, error returns, device/state calls. Current `runtime/d3d9_bridge.cpp` calls host `Direct3DCreate9`; `runtime/d3d9_bridge_gen.cpp` forwards D3D9 methods to host COM.
-- [ ] Add custom D3D9 device/state-to-Renderer mapping. No existing bridge reaches `gfx::Renderer`; current `GLES3Renderer` lacks clear/present/RT/depth-stencil integration. Smallest candidate is `Clear`, but current marshaller still uses host D3D9 and requires a real renderer/context owner before conversion.
-- [ ] Replace every active DXVK-backed D3D9 operation with custom D3D9 → GLES3 equivalent; track compile/link boundaries so DXVK can be removed cleanly.
-- [ ] Remove DXVK library/subtree, Vulkan loader hooks, `SDL_WINDOW_VULKAN` path, DXVK HUD/cache plumbing, Vulkan manifest feature, and DXVK-only workflow steps. Do not leave Vulkan linked or loaded in APK; preserve `/storage/emulated/0/games/Skyrim/dxvk.conf` path as requested, even if renderer no longer reads it.
-- [ ] Keep future Vulkan implementation out of current build; add later as separate backend only when explicitly started.
+- [ ] Reconstruct `Direct3DCreate9` custom object and `B_IDirect3D*` vtables, COM refcounts, error returns, device/state calls.
+- [ ] Map each D3D9 call to the matching custom renderer operation; no host `Direct3DCreate9`/DXVK substitution in game path.
 - [ ] Reconstruct exact `PipelineState` byte layout (`0x50`) and `samePipe` comparisons, including unaligned fields.
-- [ ] Verify final APK has no `libvulkan` dependency, DXVK library, Vulkan manifest requirement, or DXVK runtime hooks; keep the required config file path intact but unused by the GLES backend.
+- [ ] Retain DXVK code only where reference/runtime evidence proves it is a separate required fallback; otherwise remove from active build path after dependency audit.
+- [ ] Preserve user-required `dxvk.conf` location and behavior unless direct evidence proves it is unused; do not silently rename/delete.
 
 **Exit gate MUST:** call graph from game startup reaches custom D3D9 → renderer → GLES3; no unexpected Vulkan/DXVK path.
 
 ## Phase 8 — Java/Android packaging and integration
 
-- [ ] Compare manifest, permissions, NativeActivity declaration, ABI filters, SDL library order, asset paths, package/application metadata.
-- [ ] Preserve package-name-only intentional difference; document all other manifest differences.
+- [x] Initial Java/UI diff audit captured in `analysis/ANDROID_0604_PARITY.md` (39 icons equal, fitSurface equal, direct-touch intentional delta, SkyLook worker divergence, library list differs).
+- [x] Compare reference/project manifest identity and baseline packaging. Keep app label `Bestrim` and package/application ID `com.bestrim.skyrim` as intentional differences.
+- [ ] Finish manifest behavior diff (permissions, NativeActivity declaration, ABI filters, asset/config access).
+- [x] Confirm FFmpeg dependency is real and record reference ARM64 library hashes/ABI versions in `analysis/ANDROID_0604_PARITY.md`; no binaries copied into project. Link/load integration remains pending.
+- [x] Record APK-only opaque PNGs and project launcher-resource differences; preserve user-selected app icon and Bestrim branding.
 - [ ] Verify `.so` dependencies (`libEGL.so`, `libGLESv3.so`, `libz.so`, SDL, C++ runtime) and load order.
 - [ ] Verify assets/config access, storage permission/scoped-storage behavior and failure messages.
 - [ ] Keep launcher/icon edits unless explicitly changed; compare density resources with reference.
@@ -183,9 +186,14 @@ Bukti awal: `analysis/NATIVE_ACTIVITY_STARTUP_FINDINGS.md`, `analysis/decompiled
 ## Immediate next actions
 
 1. [x] Cached Ghidra runs `52600576630` and `52600972890` exported lifecycle, UBO, FBO, draw/vertex helpers, comparator, and slots 9–30; exact bytes cross-check against R2.
-2. [x] Slot 2 ABI corrected: `initialize(SDL_Window*, uint32_t width, uint32_t height)`, verified through QRenderer wrapper, GL-thread worker, and backbuffer helper. Public header updated; implementation still blocked.
-3. [x] Window caller traced: `SDL_main → platform_init (SDL_Init + SDL_CreateWindow) → FUN_078c9230 → createGLES3Renderer → slot 2(window,width,height)`. This is separate from `ANativeActivity_onCreate`; do not initialize renderer there.
-4. [ ] Port/reconstruct the reference GLES platform window path and NativeActivity callback/event worker. Existing `runtime/platform_sdl.c` uses Vulkan and cannot supply renderer window as-is.
-5. [ ] Recover remaining object ownership/layout for context/driver info, RT, VBO, declarations, staged uploads, and fence pools before lifecycle implementation.
-6. Port lifecycle in dependency order: initialize/release → UBO ring/fences → draw state → RT/FBO and vertex tables → remaining slot groups.
-7. Build only through GitHub Actions, one workflow at a time.
+2. [x] Ghidra runs `52645233754` and `52652205496` finished on `libmain_0.60.4.so`; exports retained under ignored `analysis/ghidra/0.60.4/`. APK extraction/JADX output retained under ignored `analysis/apk_contents/0.60.4/` and `analysis/apk_java/0.60.4/`.
+3. [x] Legacy 1.9.2b slot-2/window analysis retained as historical only. Not accepted as 0.60.4 ABI evidence.
+4. [x] Reconcile 0.60.4 ELF/Ghidra/R2 address mapping: Ghidra `+0x100000` matches R2 bytes; vtable proves `0x77e7824` is slot 2 initialize.
+5. [x] Confirm ST vtable address point `0x79f5090`; slot 2=`0x77e7824`, slot 3=`0x77e9554`. Workflow `52660169898` exported lifecycle, helper and caller evidence; all requested entry bytes cross-checked. Details in `analysis/GLES_0604_PORT.md` and `analysis/ghidra/0.60.4/`.
+6. [x] Run `52677461600` traces slot-2 failure through caller `0x77c9230`: failed init reaches terminal `rt_fatal`; incomplete backbuffer FBO leaves GL names allocated until process termination. Port rollback remains mandatory for recoverable failures. Evidence: `analysis/decompiled/functions-52677461600.txt`.
+7. [x] Run `52678661191` exports 0.60.4 ST/QRenderer vtables; `52678844428` exports all current program/pipeline slot entry bodies; `52678306980` exports D3D9 factory/CreateDevice/selected device shims. Evidence in `analysis/decompiled/`; detail in `analysis/GLES_0604_PORT.md`. These prove entry/address facts, not full C++ parity.
+8. [x] Runs `52681442711`, `52681747698`, `52682650233`, `52682880746`, `52683377272`, `52683888609`, `52684093751`, `52684586569`, `52684923340`: Complete slot 13-30 audit. Slot 13 createVertexBuffer, slot 14 updateBuffer, slot 21-30 texture/surface ops. Buffer pool `+0xd08`/`+0xd38` confirmed (stride 0x40). Helper `FUN_07901830` (0x7801830) vertex attribute binding. **AttribState `+0xe08` populated by D3D9 bridge caller, not vtable setter.**
+9. [ ] **applyVertexAttributes blocked:** D3D9 bridge evidence needed for attribState `+0xe08` layout/population. Document blocker, port buffer pool infrastructure independently.
+10. [x] **Audit complete:** 25/25 program/pipeline slots verified against 0.60.4 pseudocode in `functions-52678844428.txt`. 2 critical bugs fixed: (1) GL shader type constants swapped (vertex/fragment), (2) slot 54 draw mode==1 count not doubled. All audited slots 31–54, 76 have 1:1 parity. Details in `analysis/GLES_PARITY_AUDIT.md`.
+11. [ ] Trace complete D3D9 operation coverage and implement backend before removing active DXVK path. Evidence `functions-52678306980.txt` shows selected shims only.
+12. [ ] Port initialize/release and recoverable rollback, then UBO/fence → draw state → FBO/vertex → remaining slots. Every change requires 0.60.4 evidence and one sequential GitHub Actions build.

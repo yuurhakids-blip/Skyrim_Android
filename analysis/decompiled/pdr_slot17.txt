@@ -1,0 +1,416 @@
+┌ 1152: fcn.077ecac4 (int64_t arg1, int64_t arg2);
+│ `- args(x0, x1) vars(22:sp[0x8..0xc0])
+│ 0x077ecac4      28044039       ldrb w8, [x1, 1]                      ; arg2
+│ 0x077ecac8      08050051       sub w8, w8, 1
+│ 0x077ecacc      1f6d0071       cmp w8, 0x1b
+│ 0x077ecad0      48110054       b.hi case.default.0x77ecb00
+| // true: 0x077eccf8  false: 0x077ecad4
+│ 0x077ecad4      ff0303d1       sub sp, sp, 0xc0
+│ 0x077ecad8      fd7b0aa9       stp x29, x30, [var_a0h]
+│ 0x077ecadc      f44f0ba9       stp x20, x19, [var_b0h]
+│ 0x077ecae0      fd830291       add x29, sp, 0xa0
+│ 0x077ecae4      c965fcf0       adrp x9, 0x4a7000
+│ 0x077ecae8      29712d91       add x9, x9, 0xb5c
+│ 0x077ecaec      f40301aa       mov x20, x1                           ; arg2
+│ 0x077ecaf0      aa000010       adr x10, case.0x77ecb00.0             ; case.0x77ecb00.2
+│                                                                      ; 0x77ecb04
+│ 0x077ecaf4      2b696838       ldrb w11, [x9, x8]
+│ 0x077ecaf8      4a090b8b       add x10, x10, x11, lsl 2
+│ 0x077ecafc      f30300aa       mov x19, x0                           ; arg1
+│ ;-- switch:
+│ 0x077ecb00      40011fd6       br x10                                ; switch table (28 cases) at 0x4a7b5c
+
+│ ;-- case 0:                                                          ; from 0x077ecb00
+│ ; CODE XREFS from fcn.077ecac4 @ 0x77ecaf0(r), 0x77ecb00(x)
+│ 0x077ecb04      c841fc90       adrp x8, 0x24000
+│ 0x077ecb08      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb0c      0099c13d       ldr q0, [x8, 0x660]
+│ 0x077ecb10      7f000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 1:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb14      c841fc90       adrp x8, 0x24000
+│ 0x077ecb18      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb1c      0099c13d       ldr q0, [x8, 0x660]
+│ 0x077ecb20      50000014       b 0x77ecc60
+| // true: 0x077ecc60
+│ ;-- case 20...21:                                                    ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb24      c841fc90       adrp x8, 0x24000
+│ 0x077ecb28      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb2c      0095c13d       ldr q0, [x8, 0x650]
+│ 0x077ecb30      77000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 26:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb34      c841fc90       adrp x8, 0x24000
+│ 0x077ecb38      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb3c      0091c13d       ldr q0, [x8, 0x640]
+│ 0x077ecb40      73000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 19:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb44      c841fcb0       adrp x8, 0x25000
+│ 0x077ecb48      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb4c      0019c03d       ldr q0, [x8, 0x60]
+│ 0x077ecb50      6f000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 27:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb54      c841fcb0       adrp x8, 0x25000
+│ 0x077ecb58      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb5c      00d5c03d       ldr q0, [x8, 0x350]
+│ 0x077ecb60      6b000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 16:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb64      c841fc90       adrp x8, 0x24000
+│ 0x077ecb68      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecb6c      0065c13d       ldr q0, [x8, 0x590]
+│ 0x077ecb70      67000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 10:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb74      68208352       mov w8, 0x1903
+│ 0x077ecb78      c941fc90       adrp x9, 0x24000
+│ 0x077ecb7c      000d040e       dup v0.2s, w8
+│ 0x077ecb80      21ddc33d       ldr q1, [x9, 0xf70]
+│ 0x077ecb84      88208352       mov w8, 0x1904
+│ 0x077ecb88      a1039e3c       stur q1, [var_20h]
+│ 0x077ecb8c      a0031ffc       stur d0, [var_10h]
+│ 0x077ecb90      63000014       b 0x77ecd1c
+| // true: 0x077ecd1c
+│ ;-- case 14:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecb94      2004000f       movi v0.2s, 1
+│ 0x077ecb98      c841fcb0       adrp x8, 0x25000
+│ 0x077ecb9c      01f1c03d       ldr q1, [x8, 0x3c0]
+│ 0x077ecba0      3e000014       b 0x77ecc98
+| // true: 0x077ecc98
+│ ;-- case 4:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecba4      c841fc90       adrp x8, 0x24000
+│ 0x077ecba8      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecbac      00e1c33d       ldr q0, [x8, 0xf80]
+│ 0x077ecbb0      57000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 5:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecbb4      c841fc90       adrp x8, 0x24000
+│ 0x077ecbb8      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecbbc      0039c33d       ldr q0, [x8, 0xce0]
+│ 0x077ecbc0      53000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 7:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecbc4      c841fc90       adrp x8, 0x24000
+│ 0x077ecbc8      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecbcc      007dc33d       ldr q0, [x8, 0xdf0]
+│ 0x077ecbd0      4f000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 8:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecbd4      c841fcb0       adrp x8, 0x25000
+│ 0x077ecbd8      bf031ff8       stur xzr, [var_10h]
+│ 0x077ecbdc      0075c03d       ldr q0, [x8, 0x1d0]
+│ 0x077ecbe0      68208352       mov w8, 0x1903
+│ 0x077ecbe4      a0039e3c       stur q0, [var_20h]
+│ 0x077ecbe8      4d000014       b 0x77ecd1c
+| // true: 0x077ecd1c
+│ ;-- case 11:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecbec      08df8852       mov w8, 0x46f8
+│ 0x077ecbf0      686a6838       ldrb w8, [x19, x8]
+│ 0x077ecbf4      88f8ff34       cbz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077ecbf8
+│ 0x077ecbf8      68667139       ldrb w8, [x19, 0xc59]
+│ 0x077ecbfc      48f8ff35       cbnz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077ecc00
+│ 0x077ecc00      c841fc90       adrp x8, 0x24000
+│ 0x077ecc04      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecc08      008dc23d       ldr q0, [x8, 0xa30]
+│ 0x077ecc0c      40000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 12:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc10      08df8852       mov w8, 0x46f8
+│ 0x077ecc14      686a6838       ldrb w8, [x19, x8]
+│ 0x077ecc18      68f7ff34       cbz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077ecc1c
+│ 0x077ecc1c      68667139       ldrb w8, [x19, 0xc59]
+│ 0x077ecc20      28f7ff35       cbnz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077ecc24
+│ 0x077ecc24      c841fc90       adrp x8, 0x24000
+│ 0x077ecc28      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecc2c      00f9c13d       ldr q0, [x8, 0x7e0]
+│ 0x077ecc30      37000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 25:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc34      c841fcb0       adrp x8, 0x25000
+│ 0x077ecc38      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecc3c      00a9c03d       ldr q0, [x8, 0x2a0]
+│ 0x077ecc40      33000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 24:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc44      c841fcb0       adrp x8, 0x25000
+│ 0x077ecc48      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecc4c      00edc03d       ldr q0, [x8, 0x3b0]
+│ 0x077ecc50      2f000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 6:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc54      c841fc90       adrp x8, 0x24000
+│ 0x077ecc58      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecc5c      0039c33d       ldr q0, [x8, 0xce0]
+| // true: 0x077ecc60
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb20(x)
+│ 0x077ecc60      21ed42fd       ldr d1, [x9, 0x5d8]
+│ 0x077ecc64      22000014       b 0x77eccec
+| // true: 0x077eccec
+│ ;-- case 9:                                                          ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc68      c941fc90       adrp x9, 0x24000
+│ 0x077ecc6c      68208352       mov w8, 0x1903
+│ 0x077ecc70      213dc23d       ldr q1, [x9, 0x8f0]
+│ 0x077ecc74      000d040e       dup v0.2s, w8
+│ 0x077ecc78      08000014       b 0x77ecc98
+| // true: 0x077ecc98
+│ ;-- case 15:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc7c      c841fc90       adrp x8, 0x24000
+│ 0x077ecc80      a941fcf0       adrp x9, 0x23000
+│ 0x077ecc84      00fdc33d       ldr q0, [x8, 0xff0]
+│ 0x077ecc88      18000014       b 0x77ecce8
+| // true: 0x077ecce8
+│ ;-- case 17:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecc8c      c841fc90       adrp x8, 0x24000
+│ 0x077ecc90      2004000f       movi v0.2s, 1
+│ 0x077ecc94      0165c23d       ldr q1, [x8, 0x990]
+| // true: 0x077ecc98
+│ ; CODE XREFS from fcn.077ecac4 @ 0x77ecba0(x), 0x77ecc78(x)
+│ 0x077ecc98      a1039e3c       stur q1, [var_20h]
+│ 0x077ecc9c      28008052       mov w8, 1
+│ 0x077ecca0      a0031ffc       stur d0, [var_10h]
+│ 0x077ecca4      1e000014       b 0x77ecd1c
+| // true: 0x077ecd1c
+│ ;-- case 13:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecca8      08df8852       mov w8, 0x46f8
+│ 0x077eccac      686a6838       ldrb w8, [x19, x8]
+│ 0x077eccb0      a8f2ff34       cbz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077eccb4
+│ 0x077eccb4      68667139       ldrb w8, [x19, 0xc59]
+│ 0x077eccb8      68f2ff35       cbnz w8, case.0x77ecb00.0
+| // true: 0x077ecb04  false: 0x077eccbc
+│ 0x077eccbc      c841fc90       adrp x8, 0x24000
+│ 0x077eccc0      8941fcf0       adrp x9, 0x1f000
+│ 0x077eccc4      000dc33d       ldr q0, [x8, 0xc30]
+│ 0x077eccc8      11000014       b 0x77ecd0c
+| // true: 0x077ecd0c
+│ ;-- case 18:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecccc      c841fc90       adrp x8, 0x24000
+│ 0x077eccd0      a941fcf0       adrp x9, 0x23000
+│ 0x077eccd4      00bdc13d       ldr q0, [x8, 0x6f0]
+│ 0x077eccd8      04000014       b 0x77ecce8
+| // true: 0x077ecce8
+│ ;-- case 22:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077eccdc      c841fc90       adrp x8, 0x24000
+│ 0x077ecce0      a941fcf0       adrp x9, 0x23000
+│ 0x077ecce4      00adc33d       ldr q0, [x8, 0xeb0]
+| // true: 0x077ecce8
+│ ; CODE XREFS from fcn.077ecac4 @ 0x77ecc88(x), 0x77eccd8(x)
+│ 0x077ecce8      21dd40fd       ldr d1, [x9, 0x1b8]
+| // true: 0x077eccec
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecc64(x)
+│ 0x077eccec      a0039e3c       stur q0, [var_20h]
+│ 0x077eccf0      28008052       mov w8, 1
+│ 0x077eccf4      09000014       b 0x77ecd18
+| // true: 0x077ecd18
+│ ;-- default:                                                         ; from 0x77ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077eccf8      e0031f2a       mov w0, wzr                           ; arg1
+│ 0x077eccfc      c0035fd6       ret
+
+│ ;-- case 23:                                                         ; from 0x077ecb00
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecb00(x)
+│ 0x077ecd00      c841fc90       adrp x8, 0x24000
+│ 0x077ecd04      8941fcf0       adrp x9, 0x1f000
+│ 0x077ecd08      00f5c23d       ldr q0, [x8, 0xbd0]
+| // true: 0x077ecd0c
+│ ; XREFS: CODE 0x077ecb10  CODE 0x077ecb30  CODE 0x077ecb40  
+│ ; XREFS: CODE 0x077ecb50  CODE 0x077ecb60  CODE 0x077ecb70  
+│ ; XREFS: CODE 0x077ecbb0  CODE 0x077ecbc0  CODE 0x077ecbd0  
+│ ; XREFS: CODE 0x077ecc0c  CODE 0x077ecc30  CODE 0x077ecc40  
+│ ; XREFS: CODE 0x077ecc50  CODE 0x077eccc8  
+│ 0x077ecd0c      21ed42fd       ldr d1, [x9, 0x5d8]
+│ 0x077ecd10      c8208352       mov w8, 0x1906
+│ 0x077ecd14      a0039e3c       stur q0, [var_20h]
+| // true: 0x077ecd18
+│ ; CODE XREF from fcn.077ecac4 @ 0x77eccf4(x)
+│ 0x077ecd18      a1031ffc       stur d1, [var_10h]
+| // true: 0x077ecd1c
+│ ; CODE XREFS from fcn.077ecac4 @ 0x77ecb90(x), 0x77ecbe8(x), 0x77ecca4(x)
+│ 0x077ecd1c      a8831fb8       stur w8, [var_8h]
+│ 0x077ecd20      881240b9       ldr w8, [x20, 0x10]
+│ 0x077ecd24      e8050034       cbz w8, 0x77ecde0
+| // true: 0x077ecde0  false: 0x077ecd28
+│ 0x077ecd28      8841fcf0       adrp x8, 0x1f000
+│ 0x077ecd2c      8102c03d       ldr q1, [x20]
+│ 0x077ecd30      e2430191       add x2, sp, 0x50
+│ 0x077ecd34      00a941fd       ldr d0, [x8, 0x350]
+│ 0x077ecd38      880a40f9       ldr x8, [x20, 0x10]
+│ 0x077ecd3c      a38300d1       sub x3, x29, 0x20
+│ 0x077ecd40      e00313aa       mov x0, x19
+│ 0x077ecd44      e10314aa       mov x1, x20
+│ 0x077ecd48      ffcb0139       strb wzr, [var_72h]
+│ 0x077ecd4c      e83700f9       str x8, [var_68h]
+│ 0x077ecd50      28008052       mov w8, 1
+│ 0x077ecd54      ff7700b9       str wzr, [var_72h]
+│ 0x077ecd58      ff7307b8       stur wzr, [var_72h]
+│ 0x077ecd5c      e02b00fd       str d0, [var_50h]
+│ 0x077ecd60      e183853c       stur q1, [var_58h]
+│ 0x077ecd64      e8e30079       strh w8, [sp, 0x70]
+│ 0x077ecd68      633d0094       bl 0x77fc2f4
+│ 0x077ecd6c      f63d0094       bl 0x77fc544
+│ 0x077ecd70      e1430191       add x1, sp, 0x50
+│ 0x077ecd74      20008052       mov w0, 1
+│ 0x077ecd78      8e780194       bl 0x784afb0
+│ 0x077ecd7c      682e4cb9       ldr w8, [x19, 0xc2c]
+│ 0x077ecd80      1f510071       cmp w8, 0x14
+│ 0x077ecd84      a0000054       b.eq 0x77ecd98
+| // true: 0x077ecd98  false: 0x077ecd88
+│ 0x077ecd88      809a9052       mov w0, 0x84d4
+│ 0x077ecd8c      b5780194       bl 0x784b060
+│ 0x077ecd90      88028052       mov w8, 0x14
+│ 0x077ecd94      682e0cb9       str w8, [x19, 0xc2c]
+| // true: 0x077ecd98
+│ 0x077ecd98      e1034a29       ldp w1, w0, [var_50h]
+│ 0x077ecd9c      81780194       bl 0x784afa0
+│ 0x077ecda0      88024039       ldrb w8, [x20]
+│ 0x077ecda4      e05740b9       ldr w0, [var_50h]
+│ 0x077ecda8      811240b9       ldr w1, [x20, 0x10]
+│ 0x077ecdac      a2035eb8       ldur w2, [var_20h]
+│ 0x077ecdb0      1f090071       cmp w8, 2
+│ 0x077ecdb4      a1010054       b.ne 0x77ecde8
+| // true: 0x077ecde8  false: 0x077ecdb8
+│ 0x077ecdb8      84224129       ldp w4, w8, [x20, 8]
+│ 0x077ecdbc      830640b9       ldr w3, [x20, 4]
+│ 0x077ecdc0      1f050071       cmp w8, 1
+│ 0x077ecdc4      05859f1a       csinc w5, w8, wzr, hi
+│ 0x077ecdc8      967a0194       bl 0x784b820
+│ 0x077ecdcc      997a0194       bl 0x784b830
+│ 0x077ecdd0      00040034       cbz w0, 0x77ece50
+| // true: 0x077ece50  false: 0x077ecdd4
+│ 0x077ecdd4      e1430191       add x1, sp, 0x50
+│ 0x077ecdd8      20008052       mov w0, 1
+│ 0x077ecddc      6d780194       bl 0x784af90
+| // true: 0x077ecde0
+│ 0x077ecde0      e0031f2a       mov w0, wzr                           ; arg1
+│ 0x077ecde4      54000014       b 0x77ecf34
+| // true: 0x077ecf34
+│ 0x077ecde8      e8eb4139       ldrb w8, [var_7ah]
+│ 0x077ecdec      e35f40b9       ldr w3, [var_58h]
+│ 0x077ecdf0      08020034       cbz w8, 0x77ece30
+| // true: 0x077ece30  false: 0x077ecdf4
+│ 0x077ecdf4      e06340bd       ldr s0, [var_60h]
+│ 0x077ecdf8      6100231e       ucvtf s1, w3
+│ 0x077ecdfc      02102c1e       fmov s2, 0.50000000
+│ 0x077ece00      632641bd       ldr s3, [x19, 0x124]
+│ 0x077ece04      642a41bd       ldr s4, [x19, 0x128]
+│ 0x077ece08      00d8217e       ucvtf s0, s0
+│ 0x077ece0c      2108031f       fmadd s1, s1, s3, s2
+│ 0x077ece10      0008041f       fmadd s0, s0, s4, s2
+│ 0x077ece14      2800391e       fcvtzu w8, s1
+│ 0x077ece18      0900391e       fcvtzu w9, s0
+│ 0x077ece1c      1f050071       cmp w8, 1
+│ 0x077ece20      03859f1a       csinc w3, w8, wzr, hi
+│ 0x077ece24      3f050071       cmp w9, 1
+│ 0x077ece28      24859f1a       csinc w4, w9, wzr, hi
+│ 0x077ece2c      06000014       b 0x77ece44
+| // true: 0x077ece44
+│ 0x077ece30      e8e74139       ldrb w8, [var_72h]
+│ 0x077ece34      e46340b9       ldr w4, [var_60h]
+│ 0x077ece38      68000034       cbz w8, 0x77ece44
+| // true: 0x077ece44  false: 0x077ece3c
+│ 0x077ece3c      88040011       add w8, w4, 1
+│ 0x077ece40      047d0153       lsr w4, w8, 1
+| // true: 0x077ece44
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ece2c(x)
+│ 0x077ece44      1f7a0194       bl 0x784b6c0
+│ 0x077ece48      7a7a0194       bl 0x784b830
+│ 0x077ece4c      40fcff35       cbnz w0, 0x77ecdd4
+| // true: 0x077ecdd4  false: 0x077ece50
+│ 0x077ece50      e05740b9       ldr w0, [var_50h]
+│ 0x077ece54      a2c35eb8       ldur w2, [var_14h]
+│ 0x077ece58      41c89152       mov w1, 0x8e42
+│ 0x077ece5c      61780194       bl 0x784afe0
+│ 0x077ece60      e05740b9       ldr w0, [var_50h]
+│ 0x077ece64      a2035fb8       ldur w2, [var_10h]
+│ 0x077ece68      61c89152       mov w1, 0x8e43
+│ 0x077ece6c      5d780194       bl 0x784afe0
+│ 0x077ece70      e05740b9       ldr w0, [var_50h]
+│ 0x077ece74      a2435fb8       ldur w2, [var_10h]
+│ 0x077ece78      81c89152       mov w1, 0x8e44
+│ 0x077ece7c      59780194       bl 0x784afe0
+│ 0x077ece80      e05740b9       ldr w0, [var_50h]
+│ 0x077ece84      a2835fb8       ldur w2, [var_8h]
+│ 0x077ece88      a1c89152       mov w1, 0x8e45
+│ 0x077ece8c      55780194       bl 0x784afe0
+│ 0x077ece90      8002c03d       ldr q0, [x20]
+│ 0x077ece94      890a40f9       ldr x9, [x20, 0x10]
+│ 0x077ece98      eaeb4139       ldrb w10, [var_7ah]
+│ 0x077ece9c      e85f40b9       ldr w8, [var_58h]
+│ 0x077ecea0      e00f803d       str q0, [var_30h]
+│ 0x077ecea4      e92300f9       str x9, [var_40h]
+│ 0x077ecea8      2a020034       cbz w10, 0x77eceec
+| // true: 0x077eceec  false: 0x077eceac
+│ 0x077eceac      e06340bd       ldr s0, [var_60h]
+│ 0x077eceb0      0101231e       ucvtf s1, w8
+│ 0x077eceb4      02102c1e       fmov s2, 0.50000000
+│ 0x077eceb8      632641bd       ldr s3, [x19, 0x124]
+│ 0x077ecebc      642a41bd       ldr s4, [x19, 0x128]
+│ 0x077ecec0      00d8217e       ucvtf s0, s0
+│ 0x077ecec4      2108031f       fmadd s1, s1, s3, s2
+│ 0x077ecec8      0008041f       fmadd s0, s0, s4, s2
+│ 0x077ececc      2800391e       fcvtzu w8, s1
+│ 0x077eced0      0900391e       fcvtzu w9, s0
+│ 0x077eced4      1f050071       cmp w8, 1
+│ 0x077eced8      08859f1a       csinc w8, w8, wzr, hi
+│ 0x077ecedc      3f050071       cmp w9, 1
+│ 0x077ecee0      e83700b9       str w8, [var_30h]
+│ 0x077ecee4      29859f1a       csinc w9, w9, wzr, hi
+│ 0x077ecee8      07000014       b 0x77ecf04
+| // true: 0x077ecf04
+│ 0x077eceec      eae74139       ldrb w10, [var_72h]
+│ 0x077ecef0      e96340b9       ldr w9, [var_60h]
+│ 0x077ecef4      e83700b9       str w8, [var_30h]
+│ 0x077ecef8      6a000034       cbz w10, 0x77ecf04
+| // true: 0x077ecf04  false: 0x077ecefc
+│ 0x077ecefc      28050011       add w8, w9, 1
+│ 0x077ecf00      097d0153       lsr w9, w8, 1
+| // true: 0x077ecf04
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecee8(x)
+│ 0x077ecf04      e1034a29       ldp w1, w0, [var_50h]
+│ 0x077ecf08      e2c30091       add x2, sp, 0x30
+│ 0x077ecf0c      a38300d1       sub x3, x29, 0x20
+│ 0x077ecf10      e93b00b9       str w9, [var_38h]
+│ 0x077ecf14      d03d0094       bl 0x77fc654
+│ 0x077ecf18      e08742ad       ldp q0, q1, [var_50h]
+│ 0x077ecf1c      60e22291       add x0, x19, 0x8b8
+│ 0x077ecf20      e2c3c63c       ldur q2, [var_6ch]
+│ 0x077ecf24      e1030091       mov x1, sp
+│ 0x077ecf28      e00700ad       stp q0, q1, [sp]
+│ 0x077ecf2c      e2c3813c       stur q2, [var_1ch]
+│ 0x077ecf30      753e0094       bl 0x77fc904
+| // true: 0x077ecf34
+│ ; CODE XREF from fcn.077ecac4 @ 0x77ecde4(x)
+│ 0x077ecf34      f44f4ba9       ldp x20, x19, [var_b0h]
+│ 0x077ecf38      fd7b4aa9       ldp x29, x30, [var_a0h]
+│ 0x077ecf3c      ff030391       add sp, sp, 0xc0
+└ 0x077ecf40      c0035fd6       ret
+

@@ -1,0 +1,45 @@
+
+ulong fcn.077c8014(int64_t arg1)
+
+{
+    ulong uVar1;
+    uchar auStack_34 [2];
+    uchar auStack_32 [2];
+    
+    uVar1 = func_0x0784b320();
+    *(arg1 + 0x20) = uVar1;
+    func_0x0784b2d0(uVar1,*(*(arg1 + 0x18) + 0x40));
+    func_0x0784b2e0(*(arg1 + 0x20),auStack_32);
+    func_0x0784b2f0(*(arg1 + 0x20),auStack_34);
+    *(arg1 + 0xd8) = arg1;
+    *(arg1 + 0xe0) = 0x77c8140;
+    *(arg1 + 0xe8) = 2;
+    *(arg1 + 0xd0) = 1;
+    *(arg1 + 0xf0) = arg1;
+    *(arg1 + 0xf8) = 0x77c81f8;
+    uVar1 = func_0x0784b330(1);
+    func_0x0784b340(uVar1,*(arg1 + 0xc0),1,1,0,arg1 + 0xd0);
+    *(arg1 + 0x38) = uVar1;
+    func_0x078496c0(arg1 + 0x68);
+    *(arg1 + 0x100) = 1;
+    func_0x0784a2a0(arg1 + 0x90);
+    func_0x07849720(arg1 + 0x68);
+    func_0x077ba360(arg1);
+    func_0x078496c0(arg1 + 0x68);
+    if (*(arg1 + 0x28) != 0) {
+        func_0x07849780();
+        *(arg1 + 0x28) = 0;
+        *(arg1 + 0x30) = 0;
+    }
+    func_0x07849720(arg1 + 0x68);
+    func_0x078496c0(arg1 + 0x68);
+    if (*(arg1 + 0x40) != 0) {
+        func_0x0784b2b0();
+    }
+    func_0x0784b350(*(arg1 + 0x20));
+    *(arg1 + 0x108) = 1;
+    func_0x0784a2a0(arg1 + 0x90);
+    func_0x07849720(arg1 + 0x68);
+    return 0;
+}
+

@@ -1,35 +1,25 @@
 /*
- * gfx/gles3_renderer.h — reconstructed gfx::(anon)::GLES3Renderer.
+ * gfx/gles3_renderer.h — port-owned implementation of 0.60.4 GLES renderer.
  *
- * Reference: libmain.so (skyrim_gfx-1.9.2b, MD5 72957d797c83dea358fb8f91e8d6f570),
- * factory createGLES3RendererST @ 0x77e6ab8 (alloc 0x4728), vtable @ 0x79f5090,
- * 82 slots.
+ * Reference baseline: pinned libmain.so SHA-256
+ * 5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc.
+ * Ghidra vtable evidence: run 52678661191; slot 31..54 and 76 entry evidence:
+ * run 52678844428. Addresses and entries match 0.60.4. This does not prove full
+ * behavior parity; audit every method against 0.60.4 pseudocode. Never use
+ * 1.9.2b as ABI, layout, offset, or behavior evidence.
  *
- * This file ports the program/pipeline path (slots 31..54 and the pool/state
- * helpers they call) 1:1 from the disassembly:
- *   slot 31 0x77efe44   slot 32 0x77efe4c   slot 33 0x77efe6c
- *   slot 34 0x77efe78   slot 35 0x77efeb8   slot 36 0x77f01fc
- *   slot 37 0x77f0210   slot 38 0x77f0250   slot 39 0x77f0660
- *   slot 40 0x77f0840   slot 41 0x77f0ad4   slot 42 0x77f0c50
- *   slot 43 0x77f0ee4   slot 44 0x77f0fc8   slot 45 0x77f10d0 (Renderer default)
- *   slot 46 0x77f1120   slot 47 0x77f12b8   slot 48 0x77f1330 (Renderer default)
- *   slot 49 0x77f1380   slot 50 0x77f1438   slot 51 0x77f1698
- *   slot 52 0x77f1880   slot 53 0x77f1900   slot 54 0x77f1978
- *   slot 76 0x77f40fc
- * Helpers: 0x77fe490 resolveProgramUniforms, 0x77fe854 setSamplerUniform,
- *          0x77fe8ec compileShader, 0x77fe9e0 applyCurrentProgram,
- *          0x77fd940 insertEntry, 0x77fe02c moveAssignEntry, 0x77f4934 ~Entry,
- *          0x77f4a88 gfxLog, 0x77f9b20 syncRasterState,
- *          0x77ff544 flushTextureState, 0x77ffd50 applyVertexAttributes,
- *          0x77ffbc4 postApplyProgram, 0x7800398 recordDraw.
+ * 0.60.4 slots 31..54 and 76:
+ *   31 0x77efe44  32 0x77efe4c  33 0x77efe6c  34 0x77efe78
+ *   35 0x77efeb8  36 0x77f01fc  37 0x77f0210  38 0x77f0250
+ *   39 0x77f0660  40 0x77f0840  41 0x77f0ad4  42 0x77f0c50
+ *   43 0x77f0ee4  44 0x77f0fc8  45 0x77f10d0 (Renderer default)
+ *   46 0x77f1120  47 0x77f12b8  48 0x77f1330 (Renderer default)
+ *   49 0x77f1380  50 0x77f1438  51 0x77f1698  52 0x77f1880
+ *   53 0x77f1900  54 0x77f1978  76 0x77f40fc
  *
- * NOT yet ported (draw-state / framebuffer subsystem — next analysis step):
- *   0x78007d4 applyDrawState (7.4 KB, per-stage constant/uniform upload),
- *   0x77f9c88 syncFramebufferState (FBO cache + RT bind),
- *   0x7801830 / 0x7801ea4 / 0x7800378 (vertex-state sub-helpers),
- *   0x77f6ba8 / 0x77f68e8 / 0x77f5660 / 0x77f648c (draw command tracker).
- * They are declared and called with their verified observable effects; bodies
- * are marked [TODO-PORT] where the reference is not yet reconstructed.
+ * Incomplete: draw-state, framebuffer, vertex-state, command tracking,
+ * D3D9-to-GLES bridge, and exact behavior audit of implemented methods.
+ * Bodies marked [TODO-PORT] are not parity implementations.
  */
 #pragma once
 
@@ -37,6 +27,7 @@
 #include "gl.h"
 
 #include <cstdio>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -49,11 +40,21 @@ public:
     GLES3Renderer();
     ~GLES3Renderer() override;
 
+    bool initialize(void* window, uint32_t width, uint32_t height) override;
+    void releaseGLResources() override;
+    const char* driverInfo() override;
+    void getSurfaceSize(int* outW, int* outH) override;
+    bool checkSurfaceSize(unsigned width, unsigned height) override;
+    void querySurfaceSize(int* outW, int* outH) override;
+
     /* ---- program/pipeline path (slots 31..54) ---- */
     void setVertexDecl(unsigned handle) override;
     void setVertexAttribDesc(unsigned index, uint32_t a, uint32_t b,
                              uint32_t c) override;
     void setVertexState(unsigned value, bool flag) override;
+    void slot20(unsigned textureHandle) override;
+    void slot21(unsigned unit, const void* state) override;
+    void slot22(unsigned unit, unsigned handle) override;
     unsigned createProgramFromSources(const char* vsSource,
                                       const char* fsSource,
                                       const AttribBinding* bindings,
@@ -113,7 +114,7 @@ private:
         unsigned program = 0;                  /* +0x00 GL program name */
         bool active = false;                   /* +0x04 */
         std::vector<AttribBinding> bindings;   /* +0x08 */
-        int32_t unknown20 = -1;                /* +0x20 */
+        uint64_t vertexDeclCacheId = ~uint64_t{0}; /* +0x20 */
         std::vector<uint8_t> vec28;            /* +0x28 [UNVERIFIED, always empty so far] */
 
         int32_t lb_vc = -1, lb_pc = -1, lb_vi = -1,
@@ -121,21 +122,31 @@ private:
         uint32_t lb_vcSize = 0, lb_pcSize = 0, lb_viSize = 0,
                  lb_piSize = 0, lb_vbSize = 0, lb_pbSize = 0; /* +0x58..0x6c */
 
-        int32_t field80 = -1;                  /* +0x80 (packed with srgb below) */
+        int32_t constantEpochCache[6] = {};   /* +0x70..+0x84 */
         int32_t lb_srgb = -1;                  /* +0x88 */
-        int32_t lb_clip = -1, lb_clipW = -1, lb_clipN = -1;   /* +0x90..0x98 */
-        int32_t lb_bgra = -1, lb_vp = -1, lb_atest = -1;      /* +0xa0..0xa8 */
-        float defC0 = 0.0f;                    /* +0xc0 (0.0f in a fresh entry) */
-        float negOnes[4] = {-1.0f, -1.0f, -1.0f, -1.0f}; /* +0xc4 */
-        float fieldD0 = 0.0f;                  /* +0xd0 (copied by slot 38) */
+        int32_t lb_clip = -1, lb_clipW = -1, lb_clipN = -1;   /* +0x90..+0x98 */
+        int32_t clipStateCache = -1;           /* +0x9c */
+        int32_t lb_bgra = -1;                  /* +0xa0 */
+        int32_t lb_vp = -1;                    /* +0xa4 */
+        int32_t lb_atest = -1;                 /* +0xa8 */
+        int32_t lbBgraCache = 0;               /* +0xac */
+        int32_t viewportWidthCache = 0;        /* +0xb0 */
+        int32_t viewportHeightCache = 0;       /* +0xb4 */
+        int32_t viewportModeCache = 0;         /* +0xb8 */
+        int32_t viewportTargetHeightCache = 0; /* +0xbc */
+        int32_t viewportScaledCache = 0;       /* +0xc0 */
+        uint32_t viewportVecCache0[2] = {};    /* +0xc4 */
+        uint32_t viewportVecCache1[2] = {};    /* +0xcc */
         std::unordered_map<std::string, int> uniformLoc; /* +0xd8 name->location */
+        uint64_t unknownF0 = 0;                /* +0xf0 */
         float one = 1.0f;                      /* +0xf8 */
-        float field100 = 0.0f;                 /* +0x100 */
+        uint32_t unknownFC = 0;                /* +0xfc */
+        uint64_t floatEpochCache[2] = {};      /* +0x100/+0x108, float stage snapshots */
 
-        std::vector<uint8_t> vec110;           /* +0x110 [UNVERIFIED, empty] */
-        std::vector<uint8_t> vec128;           /* +0x128 [UNVERIFIED, empty] */
-        std::vector<uint8_t> vec140;           /* +0x140 [UNVERIFIED, empty] */
-        std::vector<uint8_t> vec158;           /* +0x158 [UNVERIFIED, empty] */
+        std::vector<uint8_t> vec110;           /* +0x110 VS float shadow bytes */
+        std::vector<uint8_t> vec128;           /* +0x128 PS float shadow bytes */
+        std::vector<int32_t> vec140;           /* +0x140 VS register uniform locations */
+        std::vector<int32_t> vec158;           /* +0x158 PS register uniform locations */
 
         bool pipelineFlag = false;             /* +0x170 */
         unsigned vsHandle = 0;                 /* +0x174 */
@@ -145,6 +156,19 @@ private:
         uint32_t psUbSize = 0;                 /* +0x184 */
     };
     static_assert(sizeof(AttribBinding) == 3, "AttribBinding is 3 bytes");
+    static_assert(offsetof(ProgramEntry, bindings) == 0x08, "ProgramEntry bindings offset");
+    static_assert(offsetof(ProgramEntry, vec28) == 0x28, "ProgramEntry vec28 offset");
+    static_assert(offsetof(ProgramEntry, constantEpochCache) == 0x70,
+                  "ProgramEntry epoch cache offset");
+    static_assert(offsetof(ProgramEntry, uniformLoc) == 0xd8,
+                  "ProgramEntry uniform map offset");
+    static_assert(offsetof(ProgramEntry, floatEpochCache) == 0x100,
+                  "ProgramEntry float epoch cache offset");
+    static_assert(offsetof(ProgramEntry, vec110) == 0x110,
+                  "ProgramEntry constant cache offset");
+    static_assert(offsetof(ProgramEntry, pipelineFlag) == 0x170,
+                  "ProgramEntry pipeline fields offset");
+    static_assert(sizeof(ProgramEntry) == 0x188, "ProgramEntry reference stride");
 
     /* Pool handle encoding (verified):
      *   normal   : 1-based index into programs_  (handle = index + 1)
@@ -154,7 +178,9 @@ private:
         return (uint32_t)(h - 0x40000000u) <= 0xBFFFFFFFu;
     }
 
+    struct TextureEntry;
     ProgramEntry* resolveEntry(unsigned handle);
+    TextureEntry* resolveTexture(unsigned handle);
     ProgramEntry* resolveCurrentEntry();
     /* Inserts `entry` into the pool and returns its handle (ref 0x77fd940). */
     unsigned insertEntry(ProgramEntry entry);
@@ -178,7 +204,7 @@ private:
                                    unsigned a, unsigned b); /* 0x77ffd50 */
     void postApplyProgram(ProgramEntry& e, unsigned mask);  /* 0x77ffbc4 */
     void syncFramebufferState();                  /* 0x77f9c88 [PARTIAL] */
-    void applyDrawState(ProgramEntry& e, unsigned mask); /* 0x78007d4 [TODO] */
+    void applyDrawState(ProgramEntry& e, unsigned mask); /* 0x78007d4 [PARTIAL] */
     void recordDraw(unsigned count);              /* 0x7800398 */
 
     /* ---- program pool (this+0xda8) ---- */
@@ -203,13 +229,39 @@ private:
     unsigned currentHandle_ = 0;                  /* +0xdfc */
     unsigned currentGlProgram_ = 0xFFFFFFFFu;     /* +0x668 (-1 = none cached) */
     bool warnedNoProgram_ = false;                /* +0xed8 */
-    /* Pipeline cache (pipelineId -> GL pipeline name). Reference stores it in
-     * a heap object at this+0x830 (bucket array +0x60, count +0x68); a flat
-     * map is behaviourally identical. */
+    /* Port-owned pipeline cache. Not aliased to the 0.60.4 FBO cache at
+     * reference this+0x830; that cache has separate, unported ownership. */
     std::unordered_map<unsigned, unsigned> pipelineCache_;
-    void* contextObj_ = nullptr;                  /* +0x830 (FBO/RT cache obj) */
 
     /* ---- vertex state slots 31-33 ---- */
+    struct VertexDeclStorage {
+        uint8_t opaque00[0x18] = {}; // declaration payload semantics not fully ported
+        uint64_t cacheId = 0;        // +0x18, consumed by declaration-map cache
+    };
+    struct VertexBindingStorage {
+        uint8_t opaque00[0x40] = {}; // binding-record field offsets not proven here
+    };
+    struct VertexBindingCache {
+        uint32_t buffer = 0;         // cached VBO name, +0x00
+        uint32_t reserved04 = 0;
+        int64_t offset = 0;          // glBindVertexBuffer offset, +0x08
+        uint32_t stride = 0;         // byte stride, +0x10
+        uint32_t divisor = 0;        // glVertexBindingDivisor value, +0x14
+    };
+    struct VertexAttribCache {
+        uint32_t size = 0;           // glVertexAttribFormat component count
+        uint32_t type = 0;           // GL type
+        uint8_t normalized = 0;
+        uint8_t reserved0d[3] = {};
+        uint32_t relativeOffset = 0; // glVertexAttribFormat relative offset, +0x0c
+        uint32_t binding = 0;        // glVertexAttribBinding binding index, +0x10
+        uint32_t enabled = 0;        // +0x14
+        uint8_t constantValueSet = 0; // +0x18
+        uint8_t reserved19[3] = {};
+    };
+    static_assert(sizeof(VertexDeclStorage) == 0x20, "vertex declaration stride");
+    static_assert(sizeof(VertexBindingCache) == 0x18, "vertex binding cache stride");
+    static_assert(sizeof(VertexAttribCache) == 0x1c, "vertex attribute cache stride");
     unsigned vertexDeclHandle_ = 0;               /* +0xdf8 */
     uint32_t vertexStateE00_ = 0;                 /* +0xe00 */
     uint8_t vertexStateE04_ = 0;                  /* +0xe04 */
@@ -218,8 +270,10 @@ private:
 
     /* ---- constant registers (slots 51-53) ---- */
     float floatConstants_[2][256][4];             /* +0xedc VS, +0x1edc PS */
-    uint8_t boolConstants_[2][16][16];            /* +0x3fe8 VS, +0x40e8 PS */
-    int32_t intConstants_[2][16][4];              /* +0x41e8 VS, +0x4228 PS */
+    int32_t boolConstants_[2][16][4];            /* +0x3fe8 VS, +0x40e8 PS; 16 ivec4s per stage */
+    static_assert(sizeof(boolConstants_) == 0x200, "reference boolean banks are 0x100 bytes each");
+    int32_t intConstants_[2][16];                 /* +0x41e8 VS, +0x4228 PS; 16 scalar ints per stage */
+    static_assert(sizeof(intConstants_) == 0x80, "reference integer constant banks are 0x40 bytes each");
     uint32_t floatConstSameCount_ = 0;            /* +0x230 */
     uint32_t constDirtyCount_[2] = {0, 0};        /* +0x4268 VS, +0x426c PS (float) */
     uint32_t boolConstCount_[2] = {0, 0};         /* +0x4270 VS, +0x4274 PS (bool) */
@@ -243,11 +297,15 @@ private:
         uint32_t format = 0;      /* +0x08 */
         uint32_t width = 0;
         uint32_t height = 0;
+        uint32_t unknown14 = 0;
         uint32_t levels = 0;      /* +0x18 */
-        uint32_t field1c = 0;
+        uint32_t field1c = 0;     /* +0x1c */
         uint8_t active = 0;       /* +0x20 */
+        uint8_t pad21[3] = {};
         int32_t cachedMaxLevel = 0; /* +0x24 */
+        uint32_t unknown28 = 0;
     };
+    static_assert(sizeof(TextureEntry) == 0x2c, "TextureEntry is 44 bytes");
     struct TexUnitDesc {          /* 28 bytes (0x1c) */
         uint8_t wrapS, wrapT, wrapR;
         uint8_t filterQuality;    /* +0x03 */
@@ -257,7 +315,8 @@ private:
         uint8_t maxLevelClamp;    /* +0x07 */
         uint8_t pad08;
         uint8_t compareEnable;    /* +0x09 */
-        uint8_t pad0a[6];
+        uint8_t pad0a[2];
+        float unknownFloat0c;     /* +0x0c; compared by slot 21 */
         unsigned textureHandle;   /* +0x10 */
         uint8_t enabled;          /* +0x14 */
         uint8_t pad15[3];
@@ -287,6 +346,17 @@ private:
     void* cmdObj_ = nullptr;                      /* +0x270 */
     void* rtFields_[5] = {nullptr};               /* +0x7c4..0x7f4 (RT ids) */
     uint32_t rtCounter_ = 0;                      /* +0x22c */
+
+    /* Port-side lifecycle state. These members are not a binary overlay of
+     * the 0.60.4 renderer object; reference offsets are intentionally omitted
+     * until a complete layout/ownership map exists. In 0.60.4, +0x4704 is the
+     * backbuffer GL texture name, not a surface-valid flag. */
+    void* window_ = nullptr;
+    void* glContext_ = nullptr;
+    int surfaceWidth_ = 0;
+    int surfaceHeight_ = 0;
+    bool surfaceSizeValid_ = false;
+    char driverInfo_[0x120] = {};
 };
 
 /* Factory: reference createGLES3RendererST @ 0x77e6ab8 returns a
