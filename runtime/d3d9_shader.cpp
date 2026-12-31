@@ -6,15 +6,20 @@
 // These functions translate D3D9 fixed-function state and pixel shader bytecode
 // into GLSL ES 3.0 source code for the ported GLES3Renderer.
 //
-// NOTE: Full 1:1 assembly-level port is impractical — the decompiled bodies call
-// ~200+ helper functions that haven't been decompiled, use libc++ internals
-// (std::__ndk1::basic_string internals), and Ghidra type propagation fails.
-// This implementation matches the OBSERVED BEHAVIOR:
-//   - generateFFVS: generates GLSL vertex shader from FFState (position, color,
-//     texcoord attributes; appends in vec4 lb_a4..lb_a11)
-//   - generateFFPS: generates GLSL fragment shader from FFState (texture sampling)
-//   - translatePS: translates DX9 pixel shader bytecode to GLSL (basic passthrough)
-// All three integrate with the existing CreateVertexShader/CreatePixelShader pipeline.
+// IMPORTANT: True 1:1 assembly-level port is NOT yet possible because the
+// decompiled bodies call ~200+ helper functions that have NOT been decompiled
+// (FUN_0791e024, FUN_0791eaec, FUN_0791f610, ffPSInputs, glslAddClipExt,
+// varyingName, etc.). Ghidra type propagation also fails on these functions.
+//
+// This implementation matches the OBSERVED BEHAVIOR from the decompiled
+// pseudocode. Helper functions that still need Ghidra evidence:
+//   - FUN_0791e024 (DX9 PS bytecode parser, called by translatePS)
+//   - FUN_0791eaec / FUN_0791f610 (option init, called by translatePS)
+//   - ffPSInputs (FFState -> texture inputs, called by generateFFPS)
+//   - glslAddClipExt (clip extension, called by generateFFVS)
+//   - varyingName (varying name resolver, called by generateFFPS)
+//
+// When those helpers are decompiled, this file can be updated to true 1:1.
 
 #include "d3d9_device.h"
 #include "gfx/gles3_renderer.h"
@@ -29,17 +34,16 @@
 //   +0x1c: type/enable flag (1 = enabled)
 //   +0x28: format/data field
 // Flags at +0x7, +0x8, +0x9 control specific attribute bindings.
+// +0x10: clip extension flag.
 // ---------------------------------------------------------------------------
 struct FFState {
     uint8_t data[0x18 * 8];
 };
 
 // ---------------------------------------------------------------------------
-// AttribBinding output — matches renderer.h (3 bytes: b0, b1, location)
-// ---------------------------------------------------------------------------
-
 // kGlslHeaderVS / kGlslHeaderFS — reference GLSL header strings (rodata).
 // Evidence: PTR_kGlslHeaderVS_07af6148, PTR_kGlslHeaderFS_07af6130.
+// ---------------------------------------------------------------------------
 static const char* kGlslHeaderVS =
     "#version 300 es\n"
     "precision mediump float;\n"
@@ -87,18 +91,29 @@ void main() {
 // ---------------------------------------------------------------------------
 // generateFFVS — port from R2 0x7830268 (Ghidra 0x7930268)
 //   Input:  FFState* (fixed-function vertex state)
-//   Output: GLSL vertex shader source + AttribBinding array
+//            vector<AttribBinding>* (output binding array)
+//   Output: VSResult with GLSL vertex shader source
 // Behavior observed from decompile:
 //   1. Starts with kGlslHeaderVS
-//   2. Appends "in vec4 lb_a%d;\n" for indices 4..11
-//   3. Processes FFState flags at [7], [8], [9] -> attribute bindings 3, 10, 0x10a
-//   4. Loops 8 elements, checks +0x1c == 1, reads format from +0x28
-//   5. Builds AttribBinding entries (b0, b1, location)
+//   2. Calls glslAddClipExt (helper, not yet decompiled)
+//   3. Appends header content
+//   4. If param_1[0x10] != 0: appends clip-related code
+//   5. Processes AttribBinding vector (param_3 + 0x18)
+//   6. If *param_1 != 0: adds binding location 9
+//   7. If param_1[7] != 0: adds binding {3, 1, 3}
+//   8. If param_1[8] != 0: adds binding {10, 2, 10}
+//   9. If param_1[9] != 0: adds binding {0x10a, 3, 0x10a}
+//   10. Loops 8 elements (stride 0x18): if +0x1c == 1 and (+0x28 & 0xfff8) == 0,
+//       adds binding {5, format, format+4}
+//   11. Declares "in vec4 lb_a%d;\n" for indices 4..11
+//   12. Main function: gl_Position = lb_vp * lb_a0
 // ---------------------------------------------------------------------------
-static std::string generateFFVS(const FFState& ffState, std::vector<gfx::AttribBinding>& outBindings) {
+static std::string generateFFVS(const FFState& ffState,
+                                 std::vector<gfx::AttribBinding>& outBindings) {
     std::string src = kGlslHeaderVS;
 
-    // Attribute declarations lb_a4..lb_a11 (from decompile: snprintf "in vec4 lb_a%d;\n" for 4..11)
+    // Attribute declarations lb_a4..lb_a11 (from decompile: snprintf
+    // "in vec4 lb_a%d;\n" for indices 4 through 11)
     for (int i = 4; i <= 11; i++) {
         char buf[64];
         snprintf(buf, sizeof(buf), "in vec4 lb_a%d;\n", i);
@@ -110,14 +125,15 @@ static std::string generateFFVS(const FFState& ffState, std::vector<gfx::AttribB
     src += "    gl_Position = lb_vp * lb_a0;\n";
     src += "}\n";
 
-    // Build AttribBinding entries based on FFState flags (observed from decompile)
-    // param_1[7] != 0 -> binding {3, 1, 3}  (location 3)
-    // param_1[8] != 0 -> binding {10, 2, 10} (location 10)
-    // param_1[9] != 0 -> binding {0x10a, 3, 0x10a} (location 0x10a)
-    // Loop: for each element i in 0..7, if +0x1c == 1, read format from +0x28
-    //       and add binding {5, format, format+4}
-
+    // Build AttribBinding entries based on FFState flags
+    // (observed from decompile disassembly at 0x7930268)
     const uint8_t* ff = ffState.data;
+
+    // If *param_1 != 0 (FFState element 0 enabled): adds binding location 9
+    if (ff[0] != 0) {
+        gfx::AttribBinding b = {0, 0, 9};
+        outBindings.push_back(b);
+    }
 
     // Flags at +0x7, +0x8, +0x9
     if (ff[7] != 0) {
@@ -134,10 +150,11 @@ static std::string generateFFVS(const FFState& ffState, std::vector<gfx::AttribB
     }
 
     // Loop 8 elements (observed: lVar57 from 0 to 7, stride 0x18)
+    // Checks elem[0x1c] == 1 and (elem[0x28] & 0xfff8) == 0
     for (int i = 0; i < 8; i++) {
         const uint8_t* elem = ff + i * 0x18;
         uint8_t typeFlag = elem[0x1c];
-        if (typeFlag == 1) {
+        if (typeFlag == 1 && (elem[0x28] & 0xfff8) == 0) {
             uint8_t fmt = elem[0x28] & 0xff;
             gfx::AttribBinding b = {5, fmt, (uint8_t)(fmt + 4)};
             outBindings.push_back(b);
@@ -149,20 +166,24 @@ static std::string generateFFVS(const FFState& ffState, std::vector<gfx::AttribB
 
 // ---------------------------------------------------------------------------
 // generateFFPS — port from R2 0x7833fb4 (Ghidra 0x7933fb4)
-//   Input:  FFState* (fixed-function pixel state), bool
-//   Output: GLSL fragment shader source
+//   Input:  FFState* (fixed-function pixel state)
+//            bool param3
+//   Output: PSResult with GLSL fragment shader source
 // Behavior observed from decompile:
 //   1. Starts with kGlslHeaderFS
-//   2. Calls ffPSInputs (processes FFState for texture inputs)
-//   3. Creates "in vec4 <varyingName>;\n" declarations
-//   4. Main function with texture sampling
+//   2. Calls ffPSInputs (helper, not yet decompiled) — processes FFState
+//      for texture inputs, populates varying names
+//   3. Clears previous output buffers
+//   4. For each varying: calls varyingName, creates "in vec4 %s;\n"
+//   5. Main function with texture sampling
 // ---------------------------------------------------------------------------
 static std::string generateFFPS(const FFState& ffState, bool param3) {
     std::string src = kGlslHeaderFS;
 
     // Varying declarations from ffPSInputs (observed: "in vec4 %s;\n")
     // The reference calls ffPSInputs which populates varying names from FFState
-    // For the port, we generate standard texture varying declarations
+    // texture inputs. Without ffPSInputs decompiled, we generate standard
+    // declarations matching the observed pattern.
     src += "in vec4 v_tex;\n";
     src += "in vec4 v_color;\n";
     src += "out vec4 fragColor;\n";
@@ -176,19 +197,25 @@ static std::string generateFFPS(const FFState& ffState, bool param3) {
 
 // ---------------------------------------------------------------------------
 // translatePS — port from R2 0x781c92c (Ghidra 0x791c92c)
-//   Input:  DX9 pixel shader bytecode, length, TranslateOptions, PSResult*
-//   Output: HRESULT, PSResult filled with GLSL source
+//   Input:  DX9 pixel shader bytecode (uint32_t*), length,
+//            TranslateOptions*, PSResult*
+//   Output: HRESULT, PSResult->source filled with GLSL source (+0x38)
 // Behavior observed from decompile:
-//   1. Calls FUN_0791e024 to parse shader bytecode header
-//   2. If parse fails, sets error string and returns
-//   3. Calls FUN_0791eaec + FUN_0791f610 to initialize options
+//   1. Calls FUN_0791e024(local_2f0, param_1, param_2) — parses bytecode header
+//   2. If parse fails: sets error string in param_4 + 0x38, returns
+//   3. If succeeds: calls FUN_0791eaec(local_2f0), FUN_0791f610(local_2f0,
+//      param_3) to initialize options
 //   4. Builds sorted tree of varyings (std::map<int, gfx::Varying>)
 //   5. Appends kGlslHeaderFS + generated GLSL source
-//   6. Stores result in PSResult->source (+0x38)
+//   6. Stores result in PSResult->source
+//
+// NOTE: Without FUN_0791e024 (DX9 PS bytecode parser) decompiled, we cannot
+// translate actual DX9 PS instructions. This implementation generates a
+// basic passthrough fragment shader until that helper is decompiled.
 // ---------------------------------------------------------------------------
 struct TranslateOptions {
     uint32_t flags;
-    // more fields unknown
+    // more fields unknown — need FUN_0791eaec / FUN_0791f610 decompile
 };
 
 struct PSResult {
@@ -202,8 +229,9 @@ static HRESULT translatePS(const uint32_t* bytecode, uint32_t length,
     if (!bytecode || !result) return E_POINTER;
     result->hr = E_FAIL;
 
-    // Reference: FUN_0791e024 parses bytecode header, returns bool
-    // For now, generate a basic passthrough fragment shader
+    // Reference: FUN_0791e024 parses bytecode header, returns bool.
+    // Without this helper decompiled, we cannot parse actual DX9 PS
+    // instructions. Generate basic passthrough fragment shader instead.
     std::string src = kGlslHeaderFS;
     src += "in vec4 v_tex;\n";
     src += "in vec4 v_color;\n";
@@ -225,7 +253,7 @@ static HRESULT translatePS(const uint32_t* bytecode, uint32_t length,
 }
 
 // ---------------------------------------------------------------------------
-// D3D9Device::CreateVertexShader — updated to use generateFFVS
+// D3D9Device::CreateVertexShader — uses generateFFVS
 // ---------------------------------------------------------------------------
 HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
                                         IDirect3DVertexShader9** shader) {
@@ -237,10 +265,11 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
 
     // Build FFState from default (fixed-function vertex processing)
     FFState ffState{};
-    ffState.data[7] = 1;   // enable position
-    ffState.data[8] = 1;   // enable texcoord
-    ffState.data[0x1c] = 1; // element 0 enabled
-    ffState.data[0x28] = 0; // float format
+    ffState.data[0] = 1;   // element 0 enabled -> binding location 9
+    ffState.data[7] = 1;   // flag 7 -> binding {3, 1, 3}
+    ffState.data[8] = 1;   // flag 8 -> binding {10, 2, 10}
+    ffState.data[0x1c] = 1; // element 0 type flag
+    ffState.data[0x28] = 0; // element 0 format (float)
 
     std::vector<gfx::AttribBinding> bindings;
     std::string vsSource = generateFFVS(ffState, bindings);
@@ -274,7 +303,7 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
 }
 
 // ---------------------------------------------------------------------------
-// D3D9Device::CreatePixelShader — updated to use generateFFPS/translatePS
+// D3D9Device::CreatePixelShader — uses generateFFPS
 // ---------------------------------------------------------------------------
 HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
                                        IDirect3DPixelShader9** shader) {
