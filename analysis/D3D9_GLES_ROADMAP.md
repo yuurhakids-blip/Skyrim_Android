@@ -494,9 +494,10 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 1. Wait for CI build 52980132609 to complete (forward declaration fix)
 2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
 3. **Wait for Ghidra evidence runs to complete:**
-   - Run 52980853737: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, ColorFill, CreateOffscreenPlainSurface, GetRenderTarget, BeginScene, EndScene, SetTransform, GetTransform
-   - Run 52980884289: Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState, Set/GetTexture, SetMaterial/GetMaterial, SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane, SetClipStatus/GetClipStatus
-   - Run 52980985185: SetScissorRect/GetScissorRect, MultiplyTransform, BeginStateBlock, EndStateBlock, remaining slots
-4. Download evidence zips, extract functions.txt, delete zips (per evidence lifecycle)
-5. Implement all stub methods 1:1 from Ghidra evidence (ponytail: comments only where evidence lacking)
-6. Phase 5: Full DXVK removal, final wiring, ship
+   - Run 52980853737: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, ColorFill, CreateOffscreenPlainSurface, GetRenderTarget, BeginScene, EndScene, SetTransform, GetTransform → **COMPLETED (all NO FUNCTION - vtable data addresses, not code)**
+   - Run 52980884289: Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState, Set/GetTexture, SetMaterial/GetMaterial, SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane, SetClipStatus/GetClipStatus → **COMPLETED (all NO FUNCTION)**
+   - Run 52980985185: SetScissorRect/GetScissorRect, MultiplyTransform, BeginStateBlock, EndStateBlock, remaining slots → **COMPLETED (all NO FUNCTION)**
+   - Run 52982039179: CreateRenderTarget (0x78cbd00), CreateDepthStencilSurface (0x78cbdc4), UpdateSurface (0x78cbe88), UpdateTexture (0x78cc1c4), GetRenderTargetData (0x78cc52c), GetFrontBufferData (0x78cc6f8), slots 64-67 → **in_progress**
+   - Run 52982076455: slots 68-84 → **in_progress**
+
+**Important finding:** Previous Ghidra runs requested vtable data addresses (in .data.rel.ro) instead of function code addresses (in .text). Successful evidence from functions-52697878688.txt shows correct function addresses like 0x78cb6fc (CreateTexture), 0x78cccb0 (SetRenderTarget), 0x78cc83c (ColorFill/Clear), 0x78ccefc (SetDepthStencilSurface), 0x78ccfcc (GetDepthStencilSurface). New runs request correct vtable entry addresses.
