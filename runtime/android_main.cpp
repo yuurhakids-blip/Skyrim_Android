@@ -12,8 +12,9 @@
 
 extern "C" {
 
-/* SDL_main is redefined to main() by SDL_main.h on Android;
- * declare it directly to avoid SDL header conflicts. */
+/* SDL_main is exported from SDL2 (SDLMAIN_DECLSPEC = SDL_EXPORT).
+ * main() is redefined to SDL_main by SDL_main.h on Android.
+ */
 extern int SDL_main(int argc, char *argv[]);
 
 void ANativeActivity_onCreate(ANativeActivity *activity, void *savedState, size_t savedStateSize) {
