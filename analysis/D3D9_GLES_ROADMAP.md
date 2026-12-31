@@ -492,7 +492,11 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 
 ## Next action (now)
 1. Wait for CI build 52980132609 to complete (forward declaration fix)
-2. Wait for Ghidra run 52980508659 to complete (evidence for stub methods: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, GetRenderTargetData, GetFrontBufferData, StretchRect, ColorFill)
-3. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
-4. Implement remaining Phase 4 stubs 1:1 from Ghidra evidence
-5. Phase 5: Full DXVK removal, final wiring, ship
+2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
+3. **Wait for Ghidra evidence runs to complete:**
+   - Run 52980853737: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, ColorFill, CreateOffscreenPlainSurface, GetRenderTarget, BeginScene, EndScene, SetTransform, GetTransform
+   - Run 52980884289: Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState, Set/GetTexture, SetMaterial/GetMaterial, SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane, SetClipStatus/GetClipStatus
+   - Run 52980985185: SetScissorRect/GetScissorRect, MultiplyTransform, BeginStateBlock, EndStateBlock, remaining slots
+4. Download evidence zips, extract functions.txt, delete zips (per evidence lifecycle)
+5. Implement all stub methods 1:1 from Ghidra evidence (ponytail: comments only where evidence lacking)
+6. Phase 5: Full DXVK removal, final wiring, ship
