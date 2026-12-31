@@ -604,3 +604,42 @@ Known cosmetic gap (pre-existing, gen/jni.c): nFrameMs frame counters
 (g_frame_last_ns/g_frame_count/g_frame_present_*) have no updater yet ->
 returns 0; plus_present_tick was never called before this fix. Follow-up:
 add a frame tick on the present path if the HUD frame-time readout matters.
+
+### F44 — BeginScene/EndScene were NOTAVAILABLE stubs (rendering blocker)
+Audit of "unfinished stubs" found `BeginScene`/`EndScene` returning
+`D3DERR_NOTAVAILABLE` (0x8876086a). Evidence says the reference never returns
+that value for device vtable tail slots: the constant appears 0 times across
+the 83 decompiled tail slots (functions-52709775102.txt), and the shared stub
+helper 0x789f4fc is `mov w0,wzr; ret` -> 0 = D3D_OK. TESV.exe checks
+BeginScene's HRESULT every frame; a failure value blocks all rendering even
+after the launch chain works. Fixed both to return D3D_OK (no scene-state
+tracking — the ported renderer does not consume one; refine if 0.60.4
+evidence shows state).
+
+**Stub audit snapshot (current code):**
+- Real (renderer-forward or implemented): CreateTexture (+BCemu), SetRenderTarget,
+  SetDepthStencilSurface, GetDepthStencilSurface, DrawPrimitive,
+  DrawIndexedPrimitive, Clear, SetTexture, SetStreamSource, SetIndices,
+  SetRenderState, SetSamplerState, SetVertexShader, SetPixelShader,
+  SetVertexDeclaration, SetViewport, SetTransform, Create/Get shader constants,
+  BeginScene/EndScene (this fix), JNI Native_*/Pad_* (gen/jni.c, all 18).
+- Stubs pending 0.60.4 evidence (rule #2), highest rendering risk first:
+  1. CreateVertexBuffer/CreateIndexBuffer (+Lock/Unlock paths) — renderer-level
+     evidence EXISTS (slot 13 0x77ebf1c glGenBuffers->pool +0xd08, slot 14
+     0x77ec470 updateBuffer, FUN_078fb5a0 pool insert); device-level delegation
+     NOT ported yet -> NEXT BIG TASK (geometry impossible without it).
+  2. UpdateTexture; CreateRenderTarget; CreateDepthStencilSurface; StretchRect;
+     ColorFill; UpdateSurface; GetRenderTargetData; GetFrontBufferData;
+     Create{Volume,Cube}Texture; CreateOffscreenPlainSurface; GetRenderTarget.
+  3. DrawPrimitiveUP/DrawIndexedPrimitiveUP/ProcessVertices/DrawRectPatch/
+     DrawTriPatch/DeletePatch/CreateQuery; state blocks; cursor/gamma;
+     SetMaterial/SetLight/SetClipPlane/palette/software-vertex-processing/
+     npatch/ValidateDevice; EvictManagedResources/GetAvailableTextureMem.
+- GLES3 renderer TODO-PORT: programCacheStart 0x783c028 / preloadShaders
+  0x78395a0; multi-viewport setter; bind-render-target/depth-stencil tails;
+  command tracker drawTrackA_/drawTrackB_ (disabled); applyVertexAttributes
+  alternate path 0x7801830 (deferred); full attribute layout resolution.
+- Launcher/UI: native folder-picker UI + ALooper dispatcher unported (auto-
+  detect worker replaces it, F41/F42); launcher.cfg persistence unported;
+  nFrameMs frame counters have no updater (cosmetic HUD, F43); pad state ->
+  guest dinput injection unwired (gen/jni.c stores it).

@@ -1169,13 +1169,18 @@ HRESULT D3D9Device::GetRenderTarget(DWORD, IDirect3DSurface9**) {
 }
 
 // BeginScene — evidence from scene pattern
+// BeginScene/EndScene: reference 0.60.4 device vtable tail never returns
+// D3DERR_NOTAVAILABLE (0x8876086a appears 0 times across the 83 decompiled
+// tail slots, functions-52709775102.txt); the shared stub helper 0x789f4fc is
+// `mov w0,wzr; ret` -> 0 = D3D_OK. The game checks BeginScene's HRESULT every
+// frame, so a failure value would block all rendering. Return D3D_OK (no
+// scene-state tracking: the ported renderer does not consume one).
 HRESULT D3D9Device::BeginScene() {
-    return D3DERR_NOTAVAILABLE;
+    return D3D_OK;
 }
 
-// EndScene — evidence from scene pattern
 HRESULT D3D9Device::EndScene() {
-    return D3DERR_NOTAVAILABLE;
+    return D3D_OK;
 }
 
 // SetTransform — evidence from transform setter pattern
