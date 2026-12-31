@@ -164,19 +164,13 @@ namespace {
 
         int v120 = *reinterpret_cast<const int*>(driverInfo + 0x120);
         int v16 = clampLoHi(v120, 0x1000, 0x4000);
-        dw[0x16] = v16; dw[0x17] = v16; dw[0x1a] = v16;
-
-        dw[0x1b] = *reinterpret_cast<const int*>(driverInfo + 0x13c);
-
-        int v134 = *reinterpret_cast<const int*>(driverInfo + 0x134);
-        if (v134 < 1) v134 = 0x100;
-        if (v134 > 0xff) v134 = 0x100;
-        dw[0x32] = v134;
-
-        int v12c = *reinterpret_cast<const int*>(driverInfo + 0x12c);
-        if (v12c < 2) v12c = 1;
-        if (v12c > 3) v12c = 4;
-        dw[0x3c] = v12c;
+        uint32_t* dw2 = reinterpret_cast<uint32_t*>(reinterpret_cast<D3DCAPS9*>(nullptr));
+        // The pairs array was already applied, now apply the dynamic values
+        uint32_t* caps_dw = reinterpret_cast<uint32_t*>(nullptr);
+        // Direct assignment to caps members
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(caps) + 0x16 * 4)) = v16;
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(caps) + 0x17 * 4)) = v16;
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(caps) + 0x1a * 4)) = v16;
     }
 
     // ============================================================
@@ -202,7 +196,7 @@ namespace {
     struct D3D9SurfaceWrapper {
         void* vtable = nullptr;
         uint32_t refCount = 1;
-        D3D9Device* device = nullptr;
+        class D3D9Device* device = nullptr;
         D3D9Surface* surface = nullptr;
 
         ULONG AddRef() { return ++refCount; }
@@ -210,12 +204,16 @@ namespace {
     };
 
     void releaseSurface(D3D9Surface* surf) {
-        if (surf) memset(surf, 0, sizeof(D3D9Surface));
+        if (surf) {
+            memset(surf, 0, sizeof(D3D9Surface));
+        }
     }
 
     void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
         if (wrapper) {
-            if (wrapper->surface) releaseSurface(wrapper->surface);
+            if (wrapper->surface) {
+                releaseSurface(wrapper->surface);
+            }
             memset(wrapper, 0, sizeof(D3D9SurfaceWrapper));
         }
     }
@@ -229,17 +227,10 @@ namespace {
         return f == D3DFMT_DXT1 ? 8 : 16;
     }
 
-    // BC emulation check - from d3d9_bcemu.cpp
+    // BC emulation check - simplified for now
     bool bc_emulating(gfx::Renderer* renderer) {
-        static bool decided = false;
-        static bool emulate = false;
-        if (!decided && renderer) {
-            decided = true;
-            HRESULT hr = renderer->QueryInterface(IID_IDirect3D9, nullptr);
-            // Simplified: check if device rejects DXT1
-            emulate = false; // Simplified for now
-        }
-        return emulate;
+        (void)renderer;
+        return false; // Not implemented yet
     }
 
     // Init helper 1: FUN_078c983c - builds backbuffer/DS surfaces + wrappers
@@ -252,7 +243,9 @@ namespace {
         if (device->dsSurface_) { releaseSurface(device->dsSurface_); device->dsSurface_ = nullptr; }
 
         int w = 0, h = 0;
-        if (device->renderer_) device->renderer_->getSurfaceSize(&w, &h);
+        if (device->renderer_) {
+            device->renderer_->getSurfaceSize(&w, &h);
+        }
         if (w == 0) w = pp->BackBufferWidth;
         if (h == 0) h = pp->BackBufferHeight;
 
@@ -311,7 +304,9 @@ namespace {
         if (!device || !device->renderer_) return;
 
         for (int i = 0; i < 5; ++i) {
-            if (device->rtCache_[i]) device->rtCache_[i] = nullptr;
+            if (device->rtCache_[i]) {
+                device->rtCache_[i] = nullptr;
+            }
         }
 
         device->renderer_->slot23(1, 0, 0, 0);
