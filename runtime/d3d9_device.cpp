@@ -768,6 +768,35 @@ IDirect3D9* D3D9Create9() {
 // D3D9Device Implementation
 // ---------------------------------------------------------------------------
 
+// Default GLSL shader sources (used for fixed-function pipeline fallback).
+// Full translatePS/generateFFVS/generateFFPS port deferred to later Ghidra evidence.
+static const char* kBasicVS = R"(
+#version 300 es
+precision mediump float;
+uniform mat4 lb_vp;
+in vec4 lb_a0;
+in vec2 lb_a1;
+out vec2 v_tex;
+out vec4 v_color;
+void main() {
+    gl_Position = lb_vp * lb_a0;
+    v_tex = lb_a1;
+    v_color = vec4(1.0);
+}
+)";
+
+static const char* kBasicPS = R"(
+#version 300 es
+precision mediump float;
+uniform sampler2D lb_ps_s0;
+in vec2 v_tex;
+in vec4 v_color;
+out vec4 fragColor;
+void main() {
+    fragColor = texture(lb_ps_s0, v_tex) * v_color;
+}
+)";
+
 D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
                         const D3DPRESENT_PARAMETERS& pp, DWORD behaviorFlags)
     : refCount_(1), d3d_(d3d), renderer_(renderer), pp_(pp),
@@ -776,7 +805,8 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
       bbWrapper_(nullptr), dsWrapper_(nullptr),
       viewportWidth_(0), viewportHeight_(0),
       rtDirty_(0), frameCount_(0),
-      vertexShader_(nullptr), pixelShader_(nullptr) {
+      vertexShader_(nullptr), pixelShader_(nullptr),
+      defaultProgram_(0) {
     if (d3d_) d3d_->AddRef();
     std::memset(&creationParams_, 0, sizeof(creationParams_));
     creationParams_.AdapterOrdinal = 0;
@@ -787,6 +817,22 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
     initHelper1_BuildSurfaces(this, &pp);
     initHelper2_ResetState(this);
     initHelper3_BindBackbuffer(this);
+
+    // Create default GLSL program for fixed-function pipeline rendering.
+    // The game uses FFP (not shaders), so shader translation (translatePS/
+    // generateFFVS/generateFFPS) is deferred. A default program lets draw()
+    // work until full shader port is complete.
+    if (renderer_) {
+        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+        gfx::AttribBinding bindings[2] = {
+            {0, 0, 0}, // lb_a0 -> position
+            {0, 0, 1}, // lb_a1 -> texcoord
+        };
+        unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, bindings, 2);
+        if (prog) {
+            defaultProgram_ = gl->registerProgram(0, prog, bindings, 2);
+        }
+    }
 }
 
 D3D9Device::~D3D9Device() {
@@ -1082,10 +1128,23 @@ HRESULT D3D9Device::Clear(DWORD rect_count, const D3DRECT* rects, DWORD flags,
     float a = ((color >> 24) & 0xFF) / 255.0f;
 
     GLbitfield glFlags = 0;
-    if (flags & D3DCLEAR_TARGET) glFlags |= GL_COLOR_BUFFER_BIT;
-    if (flags & D3DCLEAR_ZBUFFER) glFlags |= GL_DEPTH_BUFFER_BIT;
-    if (flags & D3DCLEAR_STENCIL) glFlags |= GL_STENCIL_BUFFER_BIT;
-    (void)glFlags; (void)r; (void)g; (void)b; (void)a; (void)z; (void)stencil; (void)rect_count; (void)rects;
+    if (flags & D3DCLEAR_TARGET) {
+        glClearColor(r, g, b, a);
+        glFlags |= GL_COLOR_BUFFER_BIT;
+    }
+    if (flags & D3DCLEAR_ZBUFFER) {
+        glClearDepthf(z);
+        glFlags |= GL_DEPTH_BUFFER_BIT;
+    }
+    if (flags & D3DCLEAR_STENCIL) {
+        glClearStencil((GLint)stencil);
+        glFlags |= GL_STENCIL_BUFFER_BIT;
+    }
+
+    if (glFlags) {
+        glClear(glFlags);
+    }
+    (void)rect_count; (void)rects;
 
     return D3D_OK;
 }
@@ -1093,6 +1152,11 @@ HRESULT D3D9Device::Clear(DWORD rect_count, const D3DRECT* rects, DWORD flags,
 HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                    UINT StartVertex, UINT PrimitiveCount) {
     if (!renderer_) return D3DERR_INVALIDCALL;
+
+    // Bind default program if no vertex/pixel shader is set (FFP path).
+    if (!vertexShader_ && !pixelShader_ && defaultProgram_) {
+        static_cast<gfx::GLES3Renderer*>(renderer_)->useProgram(defaultProgram_);
+    }
     renderer_->draw((int)PrimitiveType, StartVertex, PrimitiveCount);
     return D3D_OK;
 }
@@ -1102,6 +1166,11 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                           UINT NumVertices, UINT startIndex,
                                           UINT primCount) {
     if (!renderer_) return D3DERR_INVALIDCALL;
+
+    // Bind default program if no vertex/pixel shader is set (FFP path).
+    if (!vertexShader_ && !pixelShader_ && defaultProgram_) {
+        static_cast<gfx::GLES3Renderer*>(renderer_)->useProgram(defaultProgram_);
+    }
     renderer_->draw((int)PrimitiveType, startIndex, primCount);
     return D3D_OK;
 }
@@ -1311,36 +1380,9 @@ HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
 
 // ---------------------------------------------------------------------------
-// Phase 3: Basic GLSL shader stubs (fix black screen)
-// Full translatePS/generateFFVS/generateFFPS port deferred.
+// Phase 3: CreateVertexShader/CreatePixelShader (full translatePS/generateFFVS/
+// generateFFPS port deferred to later Ghidra evidence).
 // ---------------------------------------------------------------------------
-
-static const char* kBasicVS = R"(
-#version 300 es
-precision mediump float;
-uniform mat4 lb_vp;
-in vec4 lb_a0;
-in vec2 lb_a1;
-out vec2 v_tex;
-out vec4 v_color;
-void main() {
-    gl_Position = lb_vp * lb_a0;
-    v_tex = lb_a1;
-    v_color = vec4(1.0);
-}
-)";
-
-static const char* kBasicPS = R"(
-#version 300 es
-precision mediump float;
-uniform sampler2D lb_ps_s0;
-in vec2 v_tex;
-in vec4 v_color;
-out vec4 fragColor;
-void main() {
-    fragColor = texture(lb_ps_s0, v_tex) * v_color;
-}
-)";
 
 HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
                                         IDirect3DVertexShader9** shader) {

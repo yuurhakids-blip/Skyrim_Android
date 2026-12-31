@@ -347,6 +347,7 @@ private:
     // Phase 3: shader objects
     struct D3D9VertexShader* vertexShader_ = nullptr;
     struct D3D9PixelShader* pixelShader_ = nullptr;
+    uint32_t defaultProgram_ = 0;   // default GLSL program for FFP rendering
 };
 
 // ============================================================
