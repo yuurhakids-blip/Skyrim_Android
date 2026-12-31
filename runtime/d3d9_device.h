@@ -26,6 +26,8 @@ namespace gfx {
 class Renderer;
 }
 
+class D3D9Device;  // forward declaration for shader/buffer structs
+
 struct D3D9Surface;
 struct D3D9SurfaceWrapper;
 struct D3D9VertexShader;
@@ -37,6 +39,108 @@ struct D3D9IndexBuffer;
 struct D3DPLANE {
     D3DVECTOR Normal;
     float Distance;
+};
+
+// Full struct definitions needed by d3d9_shader.cpp and d3d9_device.cpp
+struct D3D9VertexShader {
+    uint32_t glProgram = 0;
+    uint32_t poolHandle = 0;
+    D3D9Device* device = nullptr;
+    uint32_t refCount = 1;
+
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+struct D3D9PixelShader {
+    uint32_t glProgram = 0;
+    uint32_t poolHandle = 0;
+    D3D9Device* device = nullptr;
+    uint32_t refCount = 1;
+
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+struct D3D9VertexBuffer {
+    uint32_t glBuffer = 0;
+    uint32_t size = 0;
+    uint32_t usage = 0;
+    uint32_t fvf = 0;
+    uint8_t* lockPtr = nullptr;
+    uint32_t lockOffset = 0;
+    uint32_t lockSize = 0;
+    uint32_t lockFlags = 0;
+    bool locked = false;
+    uint32_t refCount = 1;
+
+    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+        if (!ppData) return D3DERR_INVALIDCALL;
+        if (locked) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+        void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        lockPtr = static_cast<uint8_t*>(ptr);
+        lockOffset = Offset;
+        lockSize = Size;
+        lockFlags = Flags;
+        locked = true;
+        *ppData = ptr;
+        return D3D_OK;
+    }
+    HRESULT Unlock() {
+        if (!locked) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+        lockPtr = nullptr;
+        lockOffset = 0;
+        lockSize = 0;
+        lockFlags = 0;
+        locked = false;
+        return D3D_OK;
+    }
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+struct D3D9IndexBuffer {
+    uint32_t glBuffer = 0;
+    uint32_t size = 0;
+    D3DFORMAT format = D3DFMT_INDEX16;
+    uint8_t* lockPtr = nullptr;
+    uint32_t lockOffset = 0;
+    uint32_t lockSize = 0;
+    uint32_t lockFlags = 0;
+    bool locked = false;
+    uint32_t refCount = 1;
+
+    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+        if (!ppData) return D3DERR_INVALIDCALL;
+        if (locked) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
+        void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        lockPtr = static_cast<uint8_t*>(ptr);
+        lockOffset = Offset;
+        lockSize = Size;
+        lockFlags = Flags;
+        locked = true;
+        *ppData = ptr;
+        return D3D_OK;
+    }
+    HRESULT Unlock() {
+        if (!locked) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+        lockPtr = nullptr;
+        lockOffset = 0;
+        lockSize = 0;
+        lockFlags = 0;
+        locked = false;
+        return D3D_OK;
+    }
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
 };
 
 class D3D9Root : public IDirect3D9 {
