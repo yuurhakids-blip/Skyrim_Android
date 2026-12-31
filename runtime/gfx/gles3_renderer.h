@@ -47,6 +47,7 @@ public:
     bool checkSurfaceSize(unsigned width, unsigned height) override;
     void querySurfaceSize(int* outW, int* outH) override;
     bool formatIsValid(unsigned fmt, bool flag, int mode) override;
+    void slot09(int target, float scale, Renderer* renderer, int a, int b) override;
 
     /* ---- program/pipeline path (slots 31..54) ---- */
     void setVertexDecl(unsigned handle) override;
@@ -56,6 +57,8 @@ public:
     void slot20(unsigned textureHandle) override;
     void slot21(unsigned unit, const void* state) override;
     void slot22(unsigned unit, unsigned handle) override;
+    void slot23(int target, int a, int b, int c) override;
+    void slot24(int a, int b, int c) override;
     unsigned createProgramFromSources(const char* vsSource,
                                       const char* fsSource,
                                       const AttribBinding* bindings,

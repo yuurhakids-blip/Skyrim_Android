@@ -236,32 +236,32 @@ public:
                                IDirect3DVertexBuffer9** ppStreamData,
                                UINT* OffsetInBytes, UINT* pStride) override;
     STDMETHOD(SetStreamSourceFreq)(THIS_ UINT StreamNumber, UINT Divider) override;
-    STDMETHOD(GetStreamSourceFreq)(THIS_ UINT StreamNumber, UINT* Divider) override.
+    STDMETHOD(GetStreamSourceFreq)(THIS_ UINT StreamNumber, UINT* Divider) override;
     STDMETHOD(SetIndices)(THIS_ IDirect3DIndexBuffer9* pIndexData) override;
-    STDMETHOD(GetIndices)(THIS_ IDirect3DIndexBuffer9** ppIndexData) override.
+    STDMETHOD(GetIndices)(THIS_ IDirect3DIndexBuffer9** ppIndexData) override;
     STDMETHOD(CreatePixelShader)(THIS_ const DWORD* byte_code,
-                                 IDirect3DPixelShader9** shader) override.
-    STDMETHOD(SetPixelShader)(THIS_ IDirect3DPixelShader9* pShader) override.
-    STDMETHOD(GetPixelShader)(THIS_ IDirect3DPixelShader9** ppShader) override.
+                                 IDirect3DPixelShader9** shader) override;
+    STDMETHOD(SetPixelShader)(THIS_ IDirect3DPixelShader9* pShader) override;
+    STDMETHOD(GetPixelShader)(THIS_ IDirect3DPixelShader9** ppShader) override;
     STDMETHOD(SetPixelShaderConstantF)(THIS_ UINT reg_idx, const float* data,
-                                       UINT count) override.
+                                       UINT count) override;
     STDMETHOD(GetPixelShaderConstantF)(THIS_ UINT StartRegister,
-                                       float* pConstantData, UINT Vector4fCount) override.
+                                       float* pConstantData, UINT Vector4fCount) override;
     STDMETHOD(SetPixelShaderConstantI)(THIS_ UINT reg_idx, const int* data,
-                                       UINT count) override.
+                                       UINT count) override;
     STDMETHOD(GetPixelShaderConstantI)(THIS_ UINT StartRegister,
-                                       int* pConstantData, UINT Vector4iCount) override.
+                                       int* pConstantData, UINT Vector4iCount) override;
     STDMETHOD(SetPixelShaderConstantB)(THIS_ UINT reg_idx,
-                                       const WINBOOL* data, UINT count) override.
+                                       const WINBOOL* data, UINT count) override;
     STDMETHOD(GetPixelShaderConstantB)(THIS_ UINT StartRegister,
-                                       WINBOOL* pConstantData, UINT BoolCount) override.
+                                       WINBOOL* pConstantData, UINT BoolCount) override;
     STDMETHOD(DrawRectPatch)(THIS_ UINT handle, const float* segment_count,
-                             const D3DRECTPATCH_INFO* patch_info) override.
+                             const D3DRECTPATCH_INFO* patch_info) override;
     STDMETHOD(DrawTriPatch)(THIS_ UINT handle, const float* segment_count,
-                            const D3DTRIPATCH_INFO* patch_info) override.
-    STDMETHOD(DeletePatch)(THIS_ UINT Handle) override.
+                            const D3DTRIPATCH_INFO* patch_info) override;
+    STDMETHOD(DeletePatch)(THIS_ UINT Handle) override;
     STDMETHOD(CreateQuery)(THIS_ D3DQUERYTYPE Type,
-                           IDirect3DQuery9** ppQuery) override.
+                           IDirect3DQuery9** ppQuery) override;
 
 private:
     LONG refCount_ = 1;

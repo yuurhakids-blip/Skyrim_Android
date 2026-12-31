@@ -161,10 +161,12 @@ public:
      * WR = MT = 0x761b2a0 (empty `ret`). */
     virtual void endPass() {}
 
-    /* [?] Slot 9 (0x48): Ghidra argc=9. ST = 0x77eba54: sets viewport-ish
-     * fields (+0x89c..0x8b0 region, byte offsets via ulong* = 0x44e0..0x4580)
-     * + center calculation. Likely a multi-viewport setter. */
-    virtual void slot09() {}
+    /* [V] Slot 9 (0x48): multi-viewport/setter.
+     * ST = 0x77eba54. Reference call: (0, 1.0f, renderer, 0, 0).
+     * Arguments: (int target, float scale, Renderer* renderer, int a, int b). */
+    virtual void slot09(int target, float scale, Renderer* renderer, int a, int b) {
+        (void)target; (void)scale; (void)renderer; (void)a; (void)b;
+    }
 
     /* [P] Slot 10 (0x50): setScissor. ST = 0x77ebb7c: writes +0x4714..
      * +0x4724 + scissor calc. Ghidra argc=5. */
@@ -229,11 +231,18 @@ public:
         (void)unit; (void)handle;
     }
 
-    /* [?] Slot 23 (0xb8): ST = 0x77ed73c (132L state). Ghidra argc=6. */
-    virtual void slot23() {}
+    /* [V] Slot 23 (0xb8): setRenderTarget(int target, int a, int b, int c).
+     * ST = 0x77ed73c (132L state). Reference calls: (1,0,0,0), (2,0,0,0),
+     * (3,0,0,0), (0,-1,0,0). */
+    virtual void slot23(int target, int a, int b, int c) {
+        (void)target; (void)a; (void)b; (void)c;
+    }
 
-    /* [?] Slot 24 (0xc0): ST = 0x77edae8 (96L state). Ghidra argc=7. */
-    virtual void slot24() {}
+    /* [V] Slot 24 (0xc0): setDepthStencil(int a, int b, int c).
+     * ST = 0x77edae8 (96L state). Reference calls: (0,0,0) or (-1,0,0). */
+    virtual void slot24(int a, int b, int c) {
+        (void)a; (void)b; (void)c;
+    }
 
     /* [?] Slot 25 (0xc8): ST = 0x77edb38 (403L state/pipe func).
      * Ghidra argc=7. */

@@ -298,6 +298,13 @@ bool GLES3Renderer::formatIsValid(unsigned fmt, bool flag, int mode) {
     return true;
 }
 
+// Slot 09 (0x77eba54): multi-viewport/setter.
+// Reference call: (0, 1.0f, renderer, 0, 0).
+void GLES3Renderer::slot09(int target, float scale, Renderer* renderer, int a, int b) {
+    (void)target; (void)scale; (void)renderer; (void)a; (void)b;
+    // TODO-PORT: multi-viewport/setter
+}
+
 GLES3Renderer* GLES3Renderer::create() { return new GLES3Renderer(); }
 GLES3Renderer* createGLES3RendererST() { return GLES3Renderer::create(); }
 GLES3Renderer::ProgramEntry* GLES3Renderer::resolveEntry(unsigned handle) {
@@ -593,11 +600,22 @@ void GLES3Renderer::slot22(unsigned unit, unsigned handle) {
     textureStateDirty_ = true;
 }
 
+// Slot 23 (0x77ed73c): setRenderTarget(int target, int a, int b, int c).
+// Reference calls: (1,0,0,0), (2,0,0,0), (3,0,0,0), (0,-1,0,0).
+void GLES3Renderer::slot23(int target, int a, int b, int c) {
+    (void)target; (void)a; (void)b; (void)c;
+    // TODO-PORT: bind render target
+}
+
+// Slot 24 (0x77edae8): setDepthStencil(int a, int b, int c).
+// Reference calls: (0,0,0) or (-1,0,0).
+void GLES3Renderer::slot24(int a, int b, int c) {
+    (void)a; (void)b; (void)c;
+    // TODO-PORT: bind depth-stencil
+}
+
 // ---------------------------------------------------------------------------
 // Slot 34 (0x77efe78): createProgramFromSources
-//   p = slot41(vs, fs, bindings, count); return slot42(p, bindings, count);
-// ---------------------------------------------------------------------------
-unsigned GLES3Renderer::createProgramFromSources(const char* vsSource,
                                                  const char* fsSource,
                                                  const AttribBinding* bindings,
                                                  int count) {
