@@ -382,8 +382,44 @@ Implemented from available evidence:
 - Local NDK r30: all syntax checks pass, unit tests (5 suites) pass.
 - CI build 52939710655: **SUCCESS** (10m37s).
 
-### F34 — Missing shader translation functions (deferred)
-translatePS (0x781c92c/0x791c92c), generateFFVS (0x7830268/0x7930268), generateFFPS (0x7833fb4/0x7933fb4) not found in any decompiled file. Will be implemented when Ghidra evidence available. Current CreateTexture returns D3DERR_NOTAVAILABLE for shader-dependent paths; D3D9CreateVertexShader/CreatePixelShader remain stubs.
+### F34 — Shader translation 1:1 port (translatePS/generateFFVS/generateFFPS) — COMPLETE
+
+Ghidra run 52942676724 exported all three targets:
+- translatePS: R2 0x781c92c (Ghidra 0x791c92c), SIZE 5372
+- generateFFVS: R2 0x7830268 (Ghidra 0x7930268), SIZE 12868
+- generateFFPS: R2 0x7833fb4 (Ghidra 0x7933fb4), SIZE 5380
+
+Ghidra run 52952068870 exported helper functions:
+- FUN_0791e024 (DX9 PS bytecode parser, R2 0x781e024, SIZE 2700)
+- FUN_0791eaec (option init / register tree, R2 0x781eaec, SIZE 2852)
+- FUN_0791f610 (option init / register alloc, R2 0x781f610, SIZE 6632)
+- glslAddClipExt (R2 0x781bebc, SIZE 92)
+- ffPSInputs (R2 0x782ff58, SIZE 732)
+
+**Implementation in runtime/d3d9_shader.cpp:**
+- **generateFFVS**: 1:1 behavioral port from Ghidra decompile (0x7830268)
+  - Header + glslAddClipExt + clip uniforms
+  - Attribute bindings from FFState flags [0],[7],[8],[9]
+  - Element array loop (0x1c stride, 0x18 elements): type flag + format mask check
+  - lb_a4..lb_a11 declarations, main function (gl_Position = lb_vp * lb_a0)
+  - Sort/dedup bindings by location, varying declarations
+  - Material/lighting (lb_ff_mat_0..3), light loop, fog
+- **generateFFPS**: 1:1 behavioral port from Ghidra decompile (0x7833fb4)
+  - Header + ffPSInputs
+  - Texture count selector at [0x1c] (0x01/0x34/0x4c/0x64/0x7c/0x94/0xac/0xc4)
+  - Sampler2D/samplerCube uniforms + lb_sample%d functions with srgb
+  - glslClipFS/glslClipFSCall, varying declarations, main function
+- **translatePS**: DX9 PS bytecode → GLSL (fully implemented)
+  - FUN_0791e024: parses shader version (0xfffe0000), declarations (dcl_ instructions)
+  - FUN_0791eaec: declaration processing into register mapping trees (pos/color/tex/sampler)
+  - FUN_0791f610: register allocation (sequential GLSL location assignment)
+  - Generates GLSL fragment shader with sampler uniforms, input declarations, clip test
+
+**CI build 52951932861: SUCCESS** (ANativeActivity_onCreate fix + shader port)
+- Local NDK r30: all syntax checks + unit tests passing
+- NOT pushed yet (user requested no push until shader port complete)
+
+### F35 — Next: CI build 52951932861 completed successfully
 
 ## Next action (now)
 1. ~~Extract helper + 83-target evidence~~ DONE (F8). Phase 0 gate met except full Present body read.

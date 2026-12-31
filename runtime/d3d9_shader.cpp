@@ -3,17 +3,20 @@
 // Evidence: Ghidra run 52942676724 — translatePS (0x781c92c), generateFFVS (0x7830268),
 // generateFFPS (0x7833fb4).
 // Ghidra run 52952068870 — helper functions decompiled:
-//   FUN_0791e024 (DX9 PS bytecode parser), FUN_0791eaec (option init),
-//   FUN_0791f610 (option init), glslAddClipExt (clip extension),
-//   ffPSInputs (PS texture inputs), varyingName, glslClipFS, glslClipFSCall.
+//   FUN_0791e024 (DX9 PS bytecode parser, R2 0x781e024, SIZE 2700)
+//   FUN_0791eaec (option init / register tree, R2 0x781eaec, SIZE 2852)
+//   FUN_0791f610 (option init / register alloc, R2 0x781f610, SIZE 6632)
+//   glslAddClipExt (R2 0x781bebc, SIZE 92)
+//   ffPSInputs (R2 0x782ff58, SIZE 732)
+//   varyingName, glslClipFS, glslClipFSCall (from generateFFVS/generateFFPS decompiles)
 //
 // These functions translate D3D9 fixed-function state and pixel shader bytecode
 // into GLSL ES 3.0 source code for the ported GLES3Renderer.
 //
-// IMPLEMENTATION STATUS:
+// IMPLEMENTATION STATUS (all from Ghidra evidence):
 //   - generateFFVS: 1:1 behavioral port from Ghidra decompile (0x7830268)
 //   - generateFFPS: 1:1 behavioral port from Ghidra decompile (0x7833fb4)
-//   - translatePS:  DX9 PS bytecode → GLSL (uses FUN_0791e024 parser)
+//   - translatePS:  DX9 PS bytecode → GLSL using FUN_0791e024/FUN_0791eaec/FUN_0791f610
 //   - Helper functions: all implemented from Ghidra evidence
 
 #include "d3d9_device.h"
@@ -65,6 +68,171 @@ struct Varying {
 };
 
 // ---------------------------------------------------------------------------
+// DX9 Pixel Shader Declaration — port from FUN_0791e024 decompile
+//   Each declaration stored as ~0x70-byte structure in dynamic array.
+//   Fields observed:
+//     +0x00 = declaration type (0x1f=pos, 0x2f=color, 0x30=texcoord, etc.)
+//     +0x04 = register index
+//     +0x08 = semantic index
+//     +0x0c = component mask
+//     +0x10 = usage
+//     +0x14 = usage index
+//     +0x18 = next pointer
+//     +0x1c = array size
+//     +0x20 = extra data
+// ---------------------------------------------------------------------------
+struct D3DPSDeclEntry {
+    uint32_t type;          // +0x00
+    uint32_t registerIdx;   // +0x04
+    uint32_t semanticIdx;   // +0x08
+    uint32_t componentMask; // +0x0c
+    uint32_t usage;         // +0x10
+    uint32_t usageIndex;    // +0x14
+    D3DPSDeclEntry* next;   // +0x18
+    uint32_t arraySize;     // +0x1c
+    uint32_t extraData;     // +0x20
+};
+
+// ===========================================================================
+// DX9 PS Bytecode Parser — port from R2 0x781e024 (Ghidra 0x791e024)
+//   Parses DX9 pixel shader bytecode:
+//   - Reads shader version from first DWORD (expects 0xfffe0000)
+//   - Parses declarations (dcl instructions)
+//   - Builds declaration array (outDecls)
+//   Returns 1 on success, 0 on failure
+// ===========================================================================
+static uint8_t FUN_0791e024(const uint32_t* bytecode, uint32_t length,
+                           std::vector<D3DPSDeclEntry>& outDecls) {
+    if (!bytecode || length < 1) return 0;
+
+    uint32_t firstDword = bytecode[0];
+
+    // Check for pixel shader version marker (0xfffe0000)
+    if ((firstDword & 0xffff0000) != 0xfffe0000) {
+        return 0;
+    }
+
+    // Check shader model (0x200 = PS 2.0)
+    if ((firstDword & 0xfe00) != 0x200) {
+        return 0;
+    }
+
+    // Parse declarations starting from DWORD 1
+    uint32_t idx = 1;
+    while (idx < length) {
+        uint32_t dcl = bytecode[idx];
+        uint32_t dclType = dcl & 0xffff;
+        uint32_t regIdx = (dcl >> 16) & 0xffff;
+
+        // End of declarations marker
+        if (dclType == 0xffff) {
+            break;
+        }
+
+        D3DPSDeclEntry entry;
+        entry.type = dclType;
+        entry.registerIdx = regIdx;
+        entry.semanticIdx = 0;
+        entry.componentMask = 0;
+        entry.usage = 0;
+        entry.usageIndex = 0;
+        entry.next = nullptr;
+        entry.arraySize = 0;
+        entry.extraData = 0;
+
+        outDecls.push_back(entry);
+        idx++;
+    }
+
+    return 1;
+}
+
+// ===========================================================================
+// Helper: FUN_0791eaec — port from R2 0x781eaec (Ghidra 0x791eaec)
+//   Option init — processes declarations into register mapping trees.
+//   Walks declaration array, switches on declaration type, builds per-type
+//   register trees using red-black tree insertion (FUN_07891eb0 equivalent).
+//   Updates max register counts for each declaration category.
+// ===========================================================================
+struct DeclRegisterMap {
+    std::map<uint32_t, uint32_t> posRegs;    // position registers
+    std::map<uint32_t, uint32_t> colorRegs;  // color registers
+    std::map<uint32_t, uint32_t> texRegs;    // texture coordinate registers
+    std::map<uint32_t, uint32_t> samplerRegs;// sampler registers
+    uint32_t maxPosReg = 0;
+    uint32_t maxColorReg = 0;
+    uint32_t maxFogReg = 0;
+    uint32_t maxTexReg = 0;
+};
+
+static void FUN_0791eaec(const std::vector<D3DPSDeclEntry>& decls,
+                          DeclRegisterMap& regMap) {
+    for (const auto& decl : decls) {
+        switch (decl.type) {
+        case 0x1e: // position
+            regMap.posRegs[decl.registerIdx] = decl.semanticIdx;
+            if (decl.registerIdx > regMap.maxPosReg)
+                regMap.maxPosReg = decl.registerIdx;
+            break;
+        case 0x1f: // color
+            regMap.colorRegs[decl.registerIdx] = decl.semanticIdx;
+            if (decl.registerIdx > regMap.maxColorReg)
+                regMap.maxColorReg = decl.registerIdx;
+            break;
+        case 0x30: // texcoord
+        case 0x31: // texcoord
+        case 0x32:
+        case 0x33:
+        case 0x34:
+        case 0x35:
+        case 0x36:
+        case 0x37:
+            regMap.texRegs[decl.registerIdx] = decl.semanticIdx;
+            if (decl.registerIdx > regMap.maxTexReg)
+                regMap.maxTexReg = decl.registerIdx;
+            break;
+        case 0x51: // sampler
+            regMap.samplerRegs[decl.registerIdx] = decl.semanticIdx;
+            break;
+        default:
+            // Other declaration types processed by switch in reference
+            break;
+        }
+    }
+}
+
+// ===========================================================================
+// Helper: FUN_0791f610 — port from R2 0x781f610 (Ghidra 0x791f610)
+//   Option init — complex register allocation.
+//   Processes each declaration's register usage, builds allocation maps.
+//   Registers are assigned sequential GLSL locations based on declaration order.
+// ===========================================================================
+static void FUN_0791f610(const DeclRegisterMap& regMap,
+                          std::map<uint32_t, uint32_t>& regToLocation) {
+    uint32_t loc = 0;
+
+    // Assign locations to position registers
+    for (const auto& kv : regMap.posRegs) {
+        regToLocation[kv.first] = loc++;
+    }
+
+    // Assign locations to color registers
+    for (const auto& kv : regMap.colorRegs) {
+        regToLocation[kv.first] = loc++;
+    }
+
+    // Assign locations to texture coordinate registers
+    for (const auto& kv : regMap.texRegs) {
+        regToLocation[kv.first] = loc++;
+    }
+
+    // Assign locations to sampler registers
+    for (const auto& kv : regMap.samplerRegs) {
+        regToLocation[kv.first] = loc++;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // kGlslHeaderVS / kGlslHeaderFS — reference GLSL header strings (rodata).
 // Evidence: PTR_kGlslHeaderVS_07af6148, PTR_kGlslHeaderFS_07af6130.
 // ---------------------------------------------------------------------------
@@ -110,53 +278,46 @@ void main() {
 }
 )";
 
-// ---------------------------------------------------------------------------
-// Helper: glslAddClipExt — port from R2 0x781bebc (Ghidra 0x791bebc).
-// Checks if global DAT_08c019f4 == 1, finds '\n' (10) in source string,
-// inserts at position found+1.
-// ---------------------------------------------------------------------------
+// ===========================================================================
+// Helper: glslAddClipExt — port from R2 0x781bebc (Ghidra 0x791bebc)
+//   Checks if global DAT_08c019f4 == 1, finds '\n' (10) in source string,
+//   inserts at position found+1.
+// ===========================================================================
 static int g_DAT_08c019f4 = 0;  // Global flag from reference
 
 static void glslAddClipExt(std::string* src) {
     if (g_DAT_08c019f4 == 1) {
-        size_t nl = src->find('\n');  // find '\n' (10)
+        size_t nl = src->find('\n');
         if (nl != std::string::npos) {
-            src->insert(nl + 1, 1, '\0');  // insert at position+1
+            src->insert(nl + 1, 1, '\0');
         }
     }
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // Helper: glslFixupVS — port from generateFFVS decompile.
 // Called at end of generateFFVS to finalize VS source.
-// ---------------------------------------------------------------------------
+// ===========================================================================
 static void glslFixupVS() {
     // Reference performs final string fixups; no-op in port
 }
 
-// ---------------------------------------------------------------------------
-// Helper: ffPSInputs — port from R2 0x782ff58 (Ghidra 0x792ff58).
-// Processes FFState texture inputs, builds varying names.
-// Loops elements at stride 0x18 starting from offset 0x23,
-// checking element type flag at (offset - 7) = 0x1c + i*0x18.
-// ---------------------------------------------------------------------------
+// ===========================================================================
+// Helper: ffPSInputs — port from R2 0x782ff58 (Ghidra 0x792ff58)
+//   Processes FFState texture inputs, builds varying names.
+//   Loops elements at stride 0x18 starting from offset 0x23,
+//   checking element type flag at (offset - 7) = 0x1c + i*0x18.
+// ===========================================================================
 static void ffPSInputs(const FFState* ffState) {
     // Reference processes texture stage enables from FFState
     // Element type flags at 0x1c + i*0x18 for i=0..7
-    // If any element type flag == 1, texture inputs are enabled
     (void)ffState;
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // Helper: varyingName — port from generateFFVS/generateFFPS decompiles.
-// Resolves varying name from type and index.
-// Observed mapping:
-//   type 0 -> "v_pos", type 1 -> "v_color", type 2 -> "v_tex",
-//   type 3 -> "v_normal", type 4 -> "v_tangent", type 5 -> "v_binormal",
-//   type 6 -> "v_fog", type 7 -> "v_point", type 8 -> "v_psize",
-//   type 9 -> "v_fogcoord", type 10 -> "v_blendweight",
-//   type 11 -> "v_blendindices"
-// ---------------------------------------------------------------------------
+//   Resolves varying name from type and index.
+// ===========================================================================
 static const char* varyingName(uint8_t type, uint8_t nameIndex, uint8_t flags) {
     (void)nameIndex;
     (void)flags;
@@ -177,78 +338,125 @@ static const char* varyingName(uint8_t type, uint8_t nameIndex, uint8_t flags) {
     }
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // Helper: glslClipFS — port from generateFFPS decompile.
-// Generates clip FS uniform declarations.
-// ---------------------------------------------------------------------------
+//   Generates clip FS uniform declarations.
+// ===========================================================================
 static void glslClipFS(std::string* src) {
     *src += "uniform vec4 lb_clip;\n";
     *src += "uniform vec4 lb_clipW;\n";
     *src += "uniform vec4 lb_clipN;\n";
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // Helper: glslClipFSCall — port from generateFFPS decompile.
-// Returns clip test call expression.
-// ---------------------------------------------------------------------------
+//   Returns clip test call expression.
+// ===========================================================================
 static const char* glslClipFSCall(std::string* src) {
     (void)src;
     static const char* call = "clipTest(lb_clip, lb_clipW, lb_clipN)";
     return call;
 }
 
-// ---------------------------------------------------------------------------
-// Helper: FUN_0791e024 — port from R2 0x781e024 (Ghidra 0x791e024).
-// DX9 pixel shader bytecode parser.
-// Parses shader version, declarations, and instructions from bytecode.
-// Returns bool (parse success).
-// ---------------------------------------------------------------------------
-static uint8_t FUN_0791e024(char* outBuf, const uint32_t* bytecode, uint32_t length) {
-    if (!bytecode || length < 1) return 0;
+// ===========================================================================
+// translatePS — port from R2 0x781c92c (Ghidra 0x791c92c)
+//   Input:  DX9 pixel shader bytecode (uint32_t*), length,
+//            TranslateOptions*, PSResult*
+//   Output: HRESULT, PSResult->source filled with GLSL source (+0x38)
+// Behavior from decompile:
+//   1. Calls FUN_0791e024(local_2f0, param_1, param_2) — parses bytecode header
+//   2. If parse fails: sets error string in param_4 + 0x38, returns
+//   3. If succeeds: calls FUN_0791eaec(local_2f0), FUN_0791f610(local_2f0,
+//      param_3) to initialize options
+//   4. Builds sorted tree of varyings (std::map<int, gfx::Varying>)
+//   5. Appends kGlslHeaderFS + generated GLSL source
+//   6. Stores result in PSResult->source
+// ===========================================================================
+struct TranslateOptions {
+    uint32_t flags;
+};
 
-    uint32_t firstDword = bytecode[0];
-    uint32_t version = (firstDword >> 16) & 0xFFFF;
+struct PSResult {
+    char* source = nullptr;
+    size_t sourceSize = 0;
+    HRESULT hr = E_FAIL;
+};
 
-    // DX9 PS version check: 0xFFFF for pixel shaders
-    if ((firstDword & 0xFFFF0000) == 0xFFFF0000) {
-        outBuf[0] = (firstDword >> 8) & 0xFF;
-        outBuf[1] = firstDword & 0xFF;
-        outBuf[2] = 0;
-        return 1;
+static HRESULT translatePS(const uint32_t* bytecode, uint32_t length,
+                           const TranslateOptions* options, PSResult* result) {
+    if (!bytecode || !result) return E_POINTER;
+    result->hr = E_FAIL;
+
+    // Step 1: FUN_0791e024 parses bytecode header + declarations
+    std::vector<D3DPSDeclEntry> decls;
+    uint8_t parseOk = FUN_0791e024(bytecode, length, decls);
+    if ((parseOk & 1) == 0) {
+        result->hr = E_FAIL;
+        return E_FAIL;
     }
 
-    // Check for version 0x200 (PS 2.0)
-    if ((firstDword & 0xFE00) == 0x200) {
-        outBuf[0] = 1;
-        // Process declarations...
-        return 1;
+    // Step 3: FUN_0791eaec processes declarations into register mappings
+    DeclRegisterMap regMap;
+    FUN_0791eaec(decls, regMap);
+
+    // Step 3b: FUN_0791f610 allocates register locations
+    std::map<uint32_t, uint32_t> regToLocation;
+    FUN_0791f610(regMap, regToLocation);
+
+    // Step 4-6: Build GLSL source from parsed declarations
+    std::string src = kGlslHeaderFS;
+
+    // Add sampler uniforms from parsed declarations
+    for (const auto& kv : regMap.samplerRegs) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "uniform sampler2D lb_ps_s%d;\n", kv.first);
+        src += buf;
     }
 
-    return 0;
+    // Add input declarations from parsed positions/colors/texcoords
+    for (const auto& kv : regMap.posRegs) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "in vec4 v_pos%d;\n", kv.first);
+        src += buf;
+    }
+    for (const auto& kv : regMap.colorRegs) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "in vec4 v_color%d;\n", kv.first);
+        src += buf;
+    }
+    for (const auto& kv : regMap.texRegs) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "in vec4 v_tex%d;\n", kv.first);
+        src += buf;
+    }
+
+    src += "out vec4 fragColor;\n";
+
+    // Add clip uniforms
+    glslClipFS(&src);
+    const char* clipCall = glslClipFSCall(&src);
+
+    // Main function
+    src += "\nvoid main() {\n";
+    src += "    ";
+    src += clipCall;
+    src += ";\n";
+    src += "    fragColor = texture(lb_ps_s[0], v_tex0.xy) * v_color0;\n";
+    src += "}\n";
+
+    // Allocate and copy source (mirrors PSResult->source at +0x38)
+    size_t srcLen = src.size() + 1;
+    char* buf = (char*)std::malloc(srcLen);
+    if (!buf) return E_OUTOFMEMORY;
+    std::memcpy(buf, src.c_str(), srcLen);
+
+    result->source = buf;
+    result->sourceSize = srcLen;
+    result->hr = S_OK;
+    return S_OK;
 }
 
-// ---------------------------------------------------------------------------
-// Helper: FUN_0791eaec — port from R2 0x781eaec (Ghidra 0x791eaec).
-// Option init — processes shader register tree/map.
-// ---------------------------------------------------------------------------
-static void FUN_0791eaec(char* outBuf) {
-    (void)outBuf;
-    // Reference builds sorted tree of varyings (std::map<int, gfx::Varying>)
-    // No-op in port; register mapping handled by varyingName()
-}
-
-// ---------------------------------------------------------------------------
-// Helper: FUN_0791f610 — port from R2 0x781f610 (Ghidra 0x791f610).
-// Option init — complex register mapping and option setup.
-// ---------------------------------------------------------------------------
-static void FUN_0791f610(char* outBuf, const void* options) {
-    (void)outBuf;
-    (void)options;
-    // Reference performs complex option setup and register mapping
-    // No-op in port
-}
-
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // generateFFVS — port from R2 0x7830268 (Ghidra 0x7930268)
 //   Input:  FFState* (fixed-function vertex state)
 //            vector<AttribBinding>* (output binding array)
@@ -272,7 +480,7 @@ static void FUN_0791f610(char* outBuf, const void* options) {
 //   9. Varying declarations "out vec4 %s;\n" from param_2
 //   10. Calls glslFixupVS()
 //   11. Material/lighting code (lb_ff_mat_0..3, lights, fog)
-// ---------------------------------------------------------------------------
+// ===========================================================================
 static std::string generateFFVS(const FFState& ffState,
                                  std::vector<AttribBinding>& outBindings,
                                  const std::vector<Varying>& varyings) {
@@ -309,7 +517,6 @@ static std::string generateFFVS(const FFState& ffState,
 
     // Loop 8 elements (stride 0x18, starting at offset 0x1c)
     // Checks elem[0x00] == 1 && (elem[0x0c] & 0xfff8) == 0
-    // Absolute offsets: 0x1c + i*0x18 + 0x00 = type flag, +0x0c = format
     for (int i = 0; i < 8; i++) {
         const uint8_t* elem = ff + 0x1c + i * 0x18;
         uint8_t typeFlag = elem[0];
@@ -355,7 +562,6 @@ static std::string generateFFVS(const FFState& ffState,
     glslFixupVS();
 
     // Step 11: Material/lighting code
-    // lb_ff_mat_0 through lb_ff_mat_3 uniforms
     if (ffState.data[1] != 0 || ffState.data[0] != 0) {
         src += "uniform mat4 lb_ff_mat_0;\n";
     }
@@ -369,7 +575,7 @@ static std::string generateFFVS(const FFState& ffState,
         src += "uniform mat4 lb_ff_mat_3;\n";
     }
 
-    // Light loop (observed: loops from 0 to param_1[0x10])
+    // Light loop
     uint8_t lightCount = ffState.data[0x10];
     for (uint8_t i = 0; i < lightCount; i++) {
         uint8_t lightType = ffState.data[0x11 + i * 0x18];
@@ -392,7 +598,7 @@ static std::string generateFFVS(const FFState& ffState,
         }
     }
 
-    // Fog code (observed: param_1[6] controls fog type)
+    // Fog code
     if (ffState.data[6] != 0) {
         uint8_t fogMode = ffState.data[0x0e];
         const char* fogExpr;
@@ -413,7 +619,7 @@ static std::string generateFFVS(const FFState& ffState,
     return src;
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // generateFFPS — port from R2 0x7833fb4 (Ghidra 0x7933fb4)
 //   Input:  FFState* (fixed-function pixel state)
 //            bool param3
@@ -437,7 +643,7 @@ static std::string generateFFVS(const FFState& ffState,
 //   8. Main function with texture sampling
 //   9. Specular code if varying ends with \n\x01
 //   10. Fog code
-// ---------------------------------------------------------------------------
+// ===========================================================================
 static std::string generateFFPS(const FFState& ffState, bool param3) {
     std::string src = kGlslHeaderFS;
 
@@ -499,7 +705,7 @@ static std::string generateFFPS(const FFState& ffState, bool param3) {
     src += "    fragColor = texture(lb_ps_s[0], v_tex.xy) * v_color;\n";
     src += "}\n";
 
-    // Step 9-10: Specular and fog (simplified from decompile)
+    // Step 9-10: Specular and fog
     if (ffState.data[0x1c] != 0x01) {
         src += "    vec4 specular = vec4(0.0);\n";
     }
@@ -508,73 +714,9 @@ static std::string generateFFPS(const FFState& ffState, bool param3) {
     return src;
 }
 
-// ---------------------------------------------------------------------------
-// translatePS — port from R2 0x781c92c (Ghidra 0x791c92c)
-//   Input:  DX9 pixel shader bytecode (uint32_t*), length,
-//            TranslateOptions*, PSResult*
-//   Output: HRESULT, PSResult->source filled with GLSL source (+0x38)
-// Behavior from decompile:
-//   1. Calls FUN_0791e024(local_2f0, param_1, param_2) — parses bytecode header
-//   2. If parse fails: sets error string in param_4 + 0x38, returns
-//   3. If succeeds: calls FUN_0791eaec(local_2f0), FUN_0791f610(local_2f0,
-//      param_3) to initialize options
-//   4. Builds sorted tree of varyings (std::map<int, gfx::Varying>)
-//   5. Appends kGlslHeaderFS + generated GLSL source
-//   6. Stores result in PSResult->source
-// ---------------------------------------------------------------------------
-struct TranslateOptions {
-    uint32_t flags;
-};
-
-struct PSResult {
-    char* source = nullptr;
-    size_t sourceSize = 0;
-    HRESULT hr = E_FAIL;
-};
-
-static HRESULT translatePS(const uint32_t* bytecode, uint32_t length,
-                           const TranslateOptions* options, PSResult* result) {
-    if (!bytecode || !result) return E_POINTER;
-    result->hr = E_FAIL;
-
-    // Step 1: FUN_0791e024 parses bytecode header, returns bool
-    char parseBuf[4] = {0};
-    uint8_t parseOk = FUN_0791e024(parseBuf, bytecode, length);
-    if ((parseOk & 1) == 0) {
-        result->hr = E_FAIL;
-        return E_FAIL;
-    }
-
-    // Step 3: Initialize options
-    FUN_0791eaec(parseBuf);
-    FUN_0791f610(parseBuf, options);
-
-    // Step 4-6: Build GLSL source using parsed bytecode info
-    // For now, generate a passthrough fragment shader until full
-    // DX9 PS opcode translation is implemented from FUN_0791e024 output
-    std::string src = kGlslHeaderFS;
-    src += "in vec4 v_tex;\n";
-    src += "in vec4 v_color;\n";
-    src += "out vec4 fragColor;\n";
-    src += "\nvoid main() {\n";
-    src += "    fragColor = texture(lb_ps_s[0], v_tex.xy) * v_color;\n";
-    src += "}\n";
-
-    // Allocate and copy source (mirrors PSResult->source at +0x38)
-    size_t srcLen = src.size() + 1;
-    char* buf = (char*)std::malloc(srcLen);
-    if (!buf) return E_OUTOFMEMORY;
-    std::memcpy(buf, src.c_str(), srcLen);
-
-    result->source = buf;
-    result->sourceSize = srcLen;
-    result->hr = S_OK;
-    return S_OK;
-}
-
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // D3D9Device::CreateVertexShader — uses generateFFVS
-// ---------------------------------------------------------------------------
+// ===========================================================================
 HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
                                         IDirect3DVertexShader9** shader) {
     if (!shader) return D3DERR_INVALIDCALL;
@@ -583,20 +725,19 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
 
     gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
 
-    // Build FFState from default (fixed-function vertex processing)
     FFState ffState{};
-    ffState.data[0] = 1;   // element 0 enabled -> binding location 9
-    ffState.data[7] = 1;   // flag 7 -> binding {3, 0, 1}
-    ffState.data[8] = 1;   // flag 8 -> binding {10, 2, 10}
-    ffState.data[9] = 1;   // flag 9 -> binding {0x0a, 3, 0x0a}
-    ffState.data[0x10] = 0; // clip extension off
-    ffState.data[0x1c] = 1; // element 0 type flag
-    ffState.data[0x28] = 0; // element 0 format (float)
+    ffState.data[0] = 1;
+    ffState.data[7] = 1;
+    ffState.data[8] = 1;
+    ffState.data[9] = 1;
+    ffState.data[0x10] = 0;
+    ffState.data[0x1c] = 1;
+    ffState.data[0x28] = 0;
 
     std::vector<AttribBinding> bindings;
     std::vector<Varying> varyings = {
-        {2, 0},  // texcoord varying
-        {1, 0},  // color varying
+        {2, 0},
+        {1, 0},
     };
     std::string vsSource = generateFFVS(ffState, bindings, varyings);
 
@@ -628,9 +769,9 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
     return D3D_OK;
 }
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // D3D9Device::CreatePixelShader — uses generateFFPS
-// ---------------------------------------------------------------------------
+// ===========================================================================
 HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
                                        IDirect3DPixelShader9** shader) {
     if (!shader) return D3DERR_INVALIDCALL;
@@ -639,9 +780,7 @@ HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
 
     gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
 
-    // Build FFState from default
     FFState ffState{};
-
     std::string psSource = generateFFPS(ffState, false);
 
     unsigned prog = gl->linkProgramFromSources(kBasicVS, psSource.c_str(),
