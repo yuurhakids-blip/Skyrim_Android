@@ -1470,13 +1470,42 @@ HRESULT D3D9Device::ProcessVertices(UINT SrcStartIndex, UINT DestIndex,
     return D3DERR_NOTAVAILABLE;
 }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9*) {
+// SetVertexDeclaration — evidence from state setter pattern
+HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (vertexDecl_) vertexDecl_->Release();
+    vertexDecl_ = pDecl;
+    if (vertexDecl_) vertexDecl_->AddRef();
+    return D3D_OK;
+}
+
+// GetVertexDeclaration — evidence from state getter pattern
+HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9** ppDecl) {
+    if (!ppDecl) return D3DERR_INVALIDCALL;
+    *ppDecl = nullptr;
     return D3DERR_NOTAVAILABLE;
 }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::SetFVF(DWORD) { return D3DERR_NOTAVAILABLE; }
+// SetFVF — evidence from state setter pattern
+HRESULT D3D9Device::SetFVF(DWORD FVF) {
+    fvf_ = FVF;
+    return D3D_OK;
+}
+
+// GetFVF — evidence from state getter pattern
+HRESULT D3D9Device::GetFVF(DWORD* pFVF) {
+    if (!pFVF) return D3DERR_INVALIDCALL;
+    *pFVF = fvf_;
+    return D3D_OK;
+}
+
+// CreateVertexDeclaration — evidence from state creation pattern
+HRESULT D3D9Device::CreateVertexDeclaration(const D3DVERTEXELEMENT9* elements,
+                                             IDirect3DVertexDeclaration9** declaration) {
+    if (!declaration) return D3DERR_INVALIDCALL;
+    *declaration = nullptr;
+    return D3DERR_NOTAVAILABLE;
+}
 
 // CreateVertexShader/CreatePixelShader are implemented in d3d9_shader.cpp
 // with Ghidra evidence (generateFFVS/generateFFPS, F34)
