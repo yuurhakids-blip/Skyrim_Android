@@ -17,6 +17,10 @@
 #include <sys/stat.h>
 #ifdef __ANDROID__
 #include <SDL2/SDL.h>
+#include <android/log.h>
+#define SKYRIM_LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyrimNative", __VA_ARGS__)
+#else
+#define SKYRIM_LOG(...) do {} while (0)
 #endif
 
 uint8_t *MEM;
@@ -395,6 +399,7 @@ static void check_game_dir(void) {
 }
 
 int main(int argc, char **argv) {
+    SKYRIM_LOG("main() entered, argc=%d", argc);
     install_crash_handler();
     const char *env = getenv("LB_LOG");
     if (env) g_log_level = atoi(env);
@@ -430,8 +435,13 @@ int main(int argc, char **argv) {
 #endif
     if (argc > 1) snprintf(g_game_dir, sizeof g_game_dir, "%s", argv[1]);
     if (argc > 2) snprintf(g_save_dir, sizeof g_save_dir, "%s", argv[2]);
+    SKYRIM_LOG("main(): mmap 4GB");
     MEM = mmap(NULL, 1ull << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (MEM == MAP_FAILED) rt_fatal("cannot reserve guest address space");
+    if (MEM == MAP_FAILED) {
+        SKYRIM_LOG("main(): mmap FAILED, errno=%d", errno);
+        rt_fatal("cannot reserve guest address space");
+    }
+    SKYRIM_LOG("main(): mmap OK, MEM=%p", MEM);
     /* keep the null page inaccessible to catch null derefs */
     mprotect(MEM, 0x10000, PROT_NONE);
     rt_init_shims();
@@ -444,7 +454,9 @@ int main(int argc, char **argv) {
     { extern void port_restore_defaults(void); port_restore_defaults(); }
 #endif
     extern void platform_init(void);
+    SKYRIM_LOG("main(): calling platform_init()");
     platform_init();
+    SKYRIM_LOG("main(): platform_init() returned");
 #ifdef GAME_SKYRIM
     {
         extern void skyrim_seed_prefs(int, int);

@@ -5,6 +5,9 @@
 #include <SDL2/SDL.h>
 #ifndef __ANDROID__
 #include <fcntl.h>
+#else
+#include <android/log.h>
+#define SKYRIM_LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyrimNative", __VA_ARGS__)
 #endif
 
 static SDL_Window *g_window;
@@ -12,9 +15,11 @@ static int g_frames;
 static void load_key_script(void);
 
 void platform_init(void) {
+    SKYRIM_LOG("platform_init() entered");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
         rt_fatal("SDL_Init: %s", SDL_GetError());
+    SKYRIM_LOG("platform_init(): SDL_Init OK");
     int w = 1280, h = 720;
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
     if (getenv("LB_WINDOW")) sscanf(getenv("LB_WINDOW"), "%dx%d", &w, &h);  /* desktop testing */
@@ -23,8 +28,10 @@ void platform_init(void) {
     SDL_DisplayMode dm;
     if (SDL_GetDesktopDisplayMode(0, &dm) == 0) { w = dm.w; h = dm.h; }
 #endif
+    SKYRIM_LOG("platform_init(): calling SDL_CreateWindow %dx%d", w, h);
     g_window = SDL_CreateWindow(GAME_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
     if (!g_window) rt_fatal("SDL_CreateWindow: %s", SDL_GetError());
+    SKYRIM_LOG("platform_init(): SDL_CreateWindow OK, window=%p", g_window);
     extern void user32_set_screen(int, int);
     user32_set_screen(w, h);
     LOG("platform: window %dx%d", w, h);
