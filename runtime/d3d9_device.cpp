@@ -930,6 +930,7 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
 
 // --- Phase-1 stubs ---
 
+HRESULT D3D9Device::CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS*,
                                                IDirect3DSwapChain9**) {
     return D3DERR_NOTAVAILABLE;
 }
