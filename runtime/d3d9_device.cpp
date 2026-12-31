@@ -3,13 +3,13 @@
 // from Ghidra decompiles. Never use 1.9.2b as ABI/offset/behavior evidence.
 #include "d3d9_device.h"
 #include "gfx/gles3_renderer.h"
-#include "rt.h"
 #include <cstring>
 #include <cstdlib>
 #include <thread>
 #include <algorithm>
 
 extern "C" {
+#include "rt.h"
 void* platform_window();
 void SDL_GetWindowSize(void* window, int* w, int* h);
 }
