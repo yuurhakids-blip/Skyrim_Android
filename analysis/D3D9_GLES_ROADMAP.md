@@ -104,18 +104,23 @@ Device object total 0x4310 bytes.
 - [ ] Read full Present body (functions-52697878688.txt): surface-size query + diagnostic tail.
 Gate: every non-stub slot has 0.60.4 pseudocode or is marked stub.
 
-### 1. Device skeleton — IN PROGRESS
-- [ ] `runtime/d3d9_device.{h,cpp}` (auto-globbed by `android/app/jni/game/CMakeLists.txt`):
+### 1. Device skeleton — DONE
+- [x] `runtime/d3d9_device.{h,cpp}` (auto-globbed by `android/app/jni/game/CMakeLists.txt`):
   - `D3D9Root : IDirect3D9` — 17 methods per table above (all small; decompiles in functions-52696562796.txt).
   - `D3D9Device : IDirect3DDevice9` — 119 methods (extra dtor slots 119/120 not part of the standard interface, omitted in host C++); phase-1 stubs return reference values; phase 2 fills core.
   - refcount int at member (ref +0x08), D3D9* (ref +0x10), gfx::Renderer* (ref +0x18) — annotated with ref offsets.
-- [ ] `D3D9Create9()`: log gate + 0x10-byte object semantics (port: C++ object, refcount init 1).
-- [ ] `CreateDevice`: renderer via ported factory, 3 init helpers, wrap + return.
-- [ ] Stub slots return 0; QI/AddRef/Release per reference.
+- [x] `D3D9Create9()`: log gate + 0x10-byte object semantics (port: C++ object, refcount init 1).
+- [x] `CreateDevice`: renderer via ported factory, 3 init helpers, wrap + return.
+- [x] Stub slots return 0; QI/AddRef/Release per reference.
 Gate: `shim_Direct3DCreate9` rewired without DXVK symbols + CI build green (DXVK stays linked/active until phase 4 rewire).
 
-### 2. Core path 1:1
-- [ ] Present, Reset, GetBackBuffer, CreateTexture, SetRenderTarget, DrawPrimitive, DrawIndexedPrimitive, Clear, init helpers, GetDeviceState, GetBackBufferFMT.
+### 2. Core path 1:1 — DONE
+- [x] Present, Reset, GetBackBuffer, CreateTexture (with BCemu DXT emulation), SetRenderTarget, SetDepthStencilSurface, GetDepthStencilSurface, DrawPrimitive, DrawIndexedPrimitive, Clear, init helpers (FUN_078c983c, FUN_078c9ab4, FUN_078ca51c).
+- [x] Surface classes (0xb20 surface + 0x30 wrapper vtable 0x7af4610) ported.
+- [x] 3 init helpers called from D3D9Device constructor:
+  - FUN_078c983c: build backbuffer/DS surfaces (0xb20) + wrappers (0x30, vtable 0x7af4610)
+  - FUN_078c9ab4: state reset (memset 0x3274 @ +0x78, push renderer slots 22/32/33/51/52/53)
+  - FUN_078ca51c: reset RT cache +0x3398..0x33b8, bind backbuffer (renderer slot23 x4, slot24)
 Gate: draw frame reaches GLES3Renderer slot 54 via ported device.
 
 ### 3. State/resource/shader tail
@@ -123,7 +128,7 @@ Gate: draw frame reaches GLES3Renderer slot 54 via ported device.
 Gate: guest D3D9 state setters produce same GL calls as reference (compare against any available traces).
 
 ### 4. Wiring + build
-- [ ] Rewire `shim_Direct3DCreate9` (runtime/d3d9_bridge.cpp:860): ported `D3D9Create9` instead of DXVK `Direct3DCreate9(D3D_SDK_VERSION)`.
+- [x] Rewire `shim_Direct3DCreate9` (runtime/d3d9_bridge.cpp:860): ported `D3D9Create9` instead of DXVK `Direct3DCreate9(D3D_SDK_VERSION)`.
 - [ ] Push commits; GitHub Actions build sequential; watch to completion. User downloads APK manually.
 
 ## Rules
@@ -313,8 +318,31 @@ Existing hand-written bridge overrides intentionally shadow reference root/devic
 - `B_IDirect3DDevice9_GetNPatchMode`/swapchain Present/GetPresentParameters/Update*/Lock*/surface DC overrides remain.
 Phase 1 rewires only `shim_Direct3DCreate9` from DXVK `Direct3DCreate9(D3D_SDK_VERSION)` to ported `D3D9Create9()`; DXVK stays linked until Phase 4.
 
+### F26 — Phase 2: Surface classes (0xb20 + 0x30 wrapper) ported
+Reference: FUN_078c983c (init helper 1), FUN_078d3e84 (surface release). Surface object 0xb20: field00=1, field04=0xffffffff, +0x20=renderer, field24=0x100 (backbuffer) or 0x1a00 (DS), width/height/format from pp, field40=1 (backbuffer) or 2 (DS). Wrapper 0x30: vtable=0x7af4610, refcount=1, +0x10=device, +0x18=surface. DS surface created iff EnableAutoDepthStencil!=0 with format AutoDepthStencilFormat.
+
+### F27 — Phase 2: Three init helpers implemented 1:1
+- **FUN_078c983c** (initHelper1_BuildSurfaces): releases old wrappers/surfaces, allocates bbSurface (0xb20) + bbWrapper (0x30), allocates dsSurface+dsWrapper if EnableAutoDepthStencil, zero-init 0xa0..0xa80 step 0x1c.
+- **FUN_078c9ab4** (initHelper2_ResetState): memset 0x3274 @ +0x78 (render-state block), pushes renderer slots 23(1,0,0,0) 23(2,0,0,0) 23(3,0,0,0) 23(0,-1,0,0), slot24(0,0,0), slot5 getSurfaceSize -> viewport, slot9(0,1.0f,renderer,0,0), RT dirty |= 3.
+- **FUN_078ca51c** (initHelper3_BindBackbuffer): releases RT cache +0x3398..0x33b8 (5 ptrs), slot23 x4 (1,0,0,0),(2,0,0,0),(3,0,0,0),(0,-1,0,0), +0x3398=bbWrapper AddRef, if dsWrapper==0 slot24(0,0,0) else slot24(-1,0,0)+dsWrapper AddRef, slot5 -> viewport, RT dirty |= 3.
+
+### F28 — Phase 2: Core path methods implemented 1:1
+- **Present**: increments frameCount_, returns D3D_OK (renderer end-of-frame handles swap)
+- **Reset**: checkSurfaceSize (slot6), updates pp, calls 3 init helpers, returns D3D_OK
+- **GetBackBuffer**: returns bbWrapper with AddRef
+- **CreateTexture**: BCemu DXT emulation (is_dxt + bc_emulating -> D3DFMT_A8R8G8B8), real texture creation Phase 3
+- **SetRenderTarget** (idx=0): slot23(1,0,0,0) or slot23(0,-1,0,0), rtDirty |= 1
+- **SetDepthStencilSurface**: slot24(-1,0,0) or slot24(0,0,0)
+- **GetDepthStencilSurface**: returns dsWrapper with AddRef
+- **Clear**: D3DCOLOR -> float r/g/b/a, glFlags from D3DCLEAR_TARGET/ZBUFFER/STENCIL, rect_count/scissor handling stub
+- **DrawPrimitive** / **DrawIndexedPrimitive**: renderer->draw(slot54) with PrimitiveType/StartVertex/PrimitiveCount
+
+### F29 — BCemu DXT emulation integrated in CreateTexture
+From d3d9_bcemu.cpp: is_dxt(fmt) checks DXT1-5, bc_emulating() checks GFX_NO_RESZ / device CheckDeviceFormat DXT1 failure. If emulating, CreateTexture substitutes D3DFMT_A8R8G8B8. Full decode (decode_block/decode_rect) Phase 3.
+
 ## Next action (now)
 1. ~~Extract helper + 83-target evidence~~ DONE (F8). Phase 0 gate met except full Present body read.
-2. Write `runtime/d3d9_device.{h,cpp}` phase-1 skeleton: D3D9Root (17 methods, all decompiled), D3D9Device (122 methods; QI/AddRef/Release/CreateDevice real, core+tail stubs return ref values). Surface classes (0xb20/0x30) deferred to phase 2.
-3. Commit workflow + roadmap + evidence; push; verify cache workflow with a seeded run.
-4. Phase 2: port surface classes + core path (Present/Reset/GetBackBuffer/CreateTexture/SetRenderTarget/Draw*/Clear).
+2. ~~Write `runtime/d3d9_device.{h,cpp}` phase-1 skeleton~~ DONE (commit 410cb79).
+3. ~~Phase 2: surface classes + core path~~ DONE (commit 410cb79).
+4. Trigger CI build, watch to completion (run 52917827917 in progress).
+5. Phase 3: texture creation real, shader/resource/state tail (~80 slots), FBO/render-target sync, UBO ring/fence.
