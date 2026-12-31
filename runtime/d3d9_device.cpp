@@ -703,10 +703,6 @@ HRESULT D3D9Device::CreateIndexBuffer(UINT, DWORD, D3DFORMAT, D3DPOOL,
                                        IDirect3DIndexBuffer9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::CreateSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
-                                   IDirect3DSurface9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
-}
 HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
                                         D3DMULTISAMPLE_TYPE, DWORD, WINBOOL,
                                         IDirect3DSurface9**, HANDLE*) {
