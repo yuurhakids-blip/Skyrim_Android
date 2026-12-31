@@ -431,11 +431,12 @@ HRESULT D3D9Root::CheckDeviceFormat(UINT iAdapter, D3DDEVTYPE DeviceType,
         }
     }
 
-    // !(RType==5 && depth)
-    if (RType == D3DRTYPE_SURFACE && depth) return D3DERR_NOTAVAILABLE;
+    // !(RType==5 && depth)  — RType==5 = D3DRTYPE_CUBETEXTURE
+    if (RType == D3DRTYPE_CUBETEXTURE && depth) return D3DERR_NOTAVAILABLE;
 
-    // mode = RType==4 ? 2 : 0  (disassembly R2 0x77c8770: csinc w3, w8, wzr, ne)
-    int mode = (RType == D3DRTYPE_CUBETEXTURE) ? 2 : 0;
+    // mode = RType==4 ? 2 : 0  (disassembly R2 0x77c8770: RType==4 → mode=2, else 0)
+    // RType==4 = D3DRTYPE_VOLUMETEXTURE
+    int mode = (RType == D3DRTYPE_VOLUMETEXTURE) ? 2 : 0;
 
     // slot16: formatIsValid(internal, (Usage&3)!=0, mode)
     if (!formatIsValid(ren, internal, (Usage & 3) != 0, mode)) {
