@@ -30,8 +30,8 @@ target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-ch
 # Link exactly like the reference libmain.so: DT_NEEDED libEGL.so + libGLESv3.so
 # (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
 # DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
-# Use absolute paths to prebuilt FFmpeg libraries in jni/ffmpeg/arm64-v8a/
+# Use absolute paths to prebuilt FFmpeg libraries from project root
 target_link_libraries(main PRIVATE SDL2 
-    ${CMAKE_SOURCE_DIR}/../../ffmpeg/arm64-v8a/libavcodec.so
-    ${CMAKE_SOURCE_DIR}/../../ffmpeg/arm64-v8a/libavutil.so
+    ${CMAKE_SOURCE_DIR}/android/app/jni/ffmpeg/arm64-v8a/libavcodec.so
+    ${CMAKE_SOURCE_DIR}/android/app/jni/ffmpeg/arm64-v8a/libavutil.so
     m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)
