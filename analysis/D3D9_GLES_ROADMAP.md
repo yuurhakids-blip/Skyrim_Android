@@ -643,3 +643,30 @@ evidence shows state).
   detect worker replaces it, F41/F42); launcher.cfg persistence unported;
   nFrameMs frame counters have no updater (cosmetic HUD, F43); pad state ->
   guest dinput injection unwired (gen/jni.c stores it).
+
+### F45 — Java launcher menu: kill the black screen NOW (user priority)
+User directive: the app must open with a menu and never show a black screen;
+the game-folder data problem is deferred. Reference 0.60.4 renders the folder
+picker natively (ANativeActivity_onCreate worker -> ALooper dispatcher -> EGL
+browser, "Choose the Skyrim folder" rooted at /storage/emulated/0, validating
+Data/Skyrim.esm). That native UI is not ported, so LauncherActivity now shows
+a Java menu instead (deviation, documented):
+- LauncherActivity extends Activity (was NativeActivity): dark fullscreen menu,
+  "Choose the Skyrim folder" button -> ACTION_OPEN_DOCUMENT_TREE rooted at
+  "primary:" (internal storage, like the reference browser), tree-uri -> real
+  path ("primary:Sub" -> /storage/emulated/0/Sub), validates Data/Skyrim.esm
+  readable, then starts SkyrimActivity with the "game" extra.
+- "Grant file access" button when !Environment.isExternalStorageManager()
+  (API 30+): Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION (the
+  reference rt_fatal tells players to "allow file access in the launcher").
+- LauncherActivity is NOT finished after starting the game: back-from-game
+  returns to the menu (reference launcher also persists).
+- Manifest unchanged (alias still targets LauncherActivity; lib_name meta is
+  inert now). The native worker in android_main.cpp no longer runs at startup
+  (no NativeActivity) — kept for the future native launcher UI port.
+- Game chain after menu pick: SkyrimActivity -> SDLActivity loads
+  [SDL2,avutil,avcodec,main] -> SDLMain -> nativeRunMain("libmain.so",
+  "SDL_main",[gameDir]) -> main() -> chdir -> check_game_dir (needs the full
+  game files: TESV.exe + DLLs + Data/Skyrim.esm — user-side, deferred).
+When the native launcher UI is ported, this Java menu reverts to the
+reference-identical NativeActivity.
