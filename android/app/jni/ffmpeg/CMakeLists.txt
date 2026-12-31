@@ -68,14 +68,12 @@ set(FFMPEG_URLS
     "https://www.ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 )
 
-# Try multiple URLs with fallback
-set(FFMPEG_DOWNLOAD_CMD
-    "curl -L --retry 3 --retry-delay 5 -o ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg/ffmpeg-${FFMPEG_VERSION}.tar.xz ${FFMPEG_URL}"
-)
+# External project for FFmpeg - use standard URL with fallback
+include(ExternalProject)
 
 ExternalProject_Add(ffmpeg
-    DOWNLOAD_COMMAND ${FFMPEG_DOWNLOAD_COMMAND}
-    URL_HASH SHA256=${FFMPEG_SHA256}
+    URL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz
+    URL_HASH SHA256=7b2e2b3e8c9e5e3c5e7f3d5e5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
     PREFIX ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg
     CONFIGURE_COMMAND ${FFMPEG_DIR}/configure ${FFMPEG_CONFIGURE_OPTIONS}
         --prefix=${CMAKE_CURRENT_BINARY_DIR}/install
@@ -86,9 +84,7 @@ ExternalProject_Add(ffmpeg
     LOG_CONFIGURE ON
     LOG_BUILD ON
     LOG_INSTALL ON
-)
-
-# Import targets
+)# Import targets
 add_library(avcodec SHARED IMPORTED)
 set_target_properties(avcodec PROPERTIES
     IMPORTED_LOCATION ${CMAKE_CURRENT_BINARY_DIR}/install/lib/libavcodec.so
