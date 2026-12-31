@@ -491,7 +491,8 @@ This ensures `main()` is executed and produces D3D9 logs via SKYRIM_LOG → logc
 Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward declarations — fixed in commit 9f5d015.
 
 ## Next action (now)
-1. Wait for CI build 52980132609 to complete
-2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
-3. Complete remaining Phase 4 stubs (1:1 port from Ghidra evidence)
-4. Phase 5: Full DXVK removal, final wiring, ship
+1. Wait for CI build 52980132609 to complete (forward declaration fix)
+2. Wait for Ghidra run 52980508659 to complete (evidence for stub methods: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, GetRenderTargetData, GetFrontBufferData, StretchRect, ColorFill)
+3. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
+4. Implement remaining Phase 4 stubs 1:1 from Ghidra evidence
+5. Phase 5: Full DXVK removal, final wiring, ship
