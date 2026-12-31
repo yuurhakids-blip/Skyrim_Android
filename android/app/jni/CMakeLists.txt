@@ -9,6 +9,7 @@ set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(SDL2)
+add_subdirectory(ffmpeg)
 # DXVK disabled — ported host D3D9 replaces DXVK D3D9 implementation
 # add_subdirectory(dxvk)
 add_subdirectory(hooks)

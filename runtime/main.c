@@ -443,24 +443,14 @@ int main(int argc, char **argv) {
     }
     SKYRIM_LOG("main(): mmap OK, MEM=%p", MEM);
     /* keep the null page inaccessible to catch null derefs */
-    SKYRIM_LOG("main(): calling mprotect(MEM, 0x10000, PROT_NONE)");
-    if (mprotect(MEM, 0x10000, PROT_NONE) != 0) {
-        SKYRIM_LOG("main(): mprotect FAILED, errno=%d", errno);
-    } else {
-        SKYRIM_LOG("main(): mprotect OK");
-    }
-    SKYRIM_LOG("main(): calling rt_init_shims()");
+    mprotect(MEM, 0x10000, PROT_NONE);
     rt_init_shims();
-    SKYRIM_LOG("main(): rt_init_shims() done");
     { extern void rt_watchdog_start(void); rt_watchdog_start(); }
-    SKYRIM_LOG("main(): rt_watchdog_start() done");
     /* DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
      * These env vars are harmless fallbacks if DXVK is loaded by another module. */
     if (!getenv("DXVK_STATE_CACHE_PATH")) setenv("DXVK_STATE_CACHE_PATH", g_save_dir, 1);
     /* 0.2.6: no compile status HUD (as in 0.1.5); DXVK_HUD=portstatus enables it. */
-    SKYRIM_LOG("main(): calling check_game_dir()");
     check_game_dir();
-    SKYRIM_LOG("main(): check_game_dir() done");
 #ifdef GAME_MARVEL
     { extern void port_restore_defaults(void); port_restore_defaults(); }
 #endif

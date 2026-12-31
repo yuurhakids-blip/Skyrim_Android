@@ -1,29 +1,34 @@
 package com.bestrim.skyrim;
 
-import android.content.Intent;
+import android.app.NativeActivity;
 import android.os.Bundle;
-import java.io.File;
 
-public class LauncherActivity extends SkyrimActivity {
-    private static final String DEFAULT_GAME_DIR = "/storage/emulated/0/games/Skyrim";
-
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        String gameDir = LaunchLog.cfgFolder(this);
-        if (gameDir == null || gameDir.isEmpty()) {
-            File defaultGameDir = new File(DEFAULT_GAME_DIR);
-            if (new File(defaultGameDir, "TESV_unpacked.exe").isFile() ||
-                    new File(defaultGameDir, "TESV.exe").isFile()) {
-                gameDir = defaultGameDir.getAbsolutePath();
-            }
+/* JADX INFO: loaded from: /data/data/com.termux/files/usr/tmp/opencode/apk_contents/classes.dex */
+public class LauncherActivity extends NativeActivity {
+    @Override // android.app.NativeActivity, android.app.Activity
+    public void onCreate(Bundle bundle) {
+        if (bundle == null) {
+            LaunchLog.boot(this);
+        } else {
+            LaunchLog.fallback(this);
         }
-
-        Intent launch = getIntent() == null ? new Intent() : new Intent(getIntent());
-        if (gameDir != null && !gameDir.isEmpty()) launch.putExtra("game", gameDir);
-        setIntent(launch);
-
-        LaunchLog.boot(this);
-        LaunchLog.line("launcher selected game folder: " + (gameDir == null ? "none" : gameDir));
-        super.onCreate(savedInstanceState);
+        StringBuilder sb = new StringBuilder("launcher activity onCreate (");
+        sb.append(bundle != null ? "re-created by Android" : "new");
+        sb.append("): loading libmain.so");
+        LaunchLog.line(sb.toString());
+        try {
+            super.onCreate(bundle);
+            LaunchLog.line("libmain.so loaded; native launcher starting");
+        } catch (Throwable th) {
+            LaunchLog.line("LOADING THE NATIVE LAUNCHER FAILED: " + th);
+            throw th;
+        }
     }
+
+    @Override // android.app.NativeActivity, android.app.Activity
+    public void onDestroy() {
+        LaunchLog.line("launcher activity onDestroy (finishing " + isFinishing() + ")");
+        super.onDestroy();
+    }
+}
 }
