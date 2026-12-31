@@ -115,6 +115,7 @@ write("app/src/main/AndroidManifest.xml", """<?xml version="1.0" encoding="utf-8
         android:allowBackup="false" android:hardwareAccelerated="true"
         android:largeHeap="true" android:extractNativeLibs="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <meta-data android:name="android.app.lib_name" android:value="main"/>
         <activity android:name="LegoBatmanActivity" android:label="@string/app_name"
             android:alwaysRetainTaskState="true" android:launchMode="singleInstance"
             android:screenOrientation="sensorLandscape"
