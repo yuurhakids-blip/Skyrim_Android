@@ -8,6 +8,10 @@
 #include <thread>
 #include <algorithm>
 
+/* jni_native.cpp: present counters backing the nFrameMs/nPresentCounts JNI
+ * bridges (which 0 = device frame, 1 = swapchain). */
+extern "C" void rt_jni_note_present(int which);
+
 // S3TC/DXT compressed texture format constants (not in all GLES headers)
 #ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
 #define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
@@ -436,6 +440,7 @@ HRESULT D3D9SwapChain::Present(const RECT* pSourceRect, const RECT* pDestRect,
                                 DWORD dwFlags) {
     (void)pSourceRect; (void)pDestRect; (void)hDestWindowOverride;
     (void)pDirtyRegion; (void)dwFlags;
+    rt_jni_note_present(1);
     if (device_) return device_->Present(nullptr, nullptr, nullptr, nullptr);
     return D3D_OK;
 }
@@ -898,6 +903,7 @@ HRESULT D3D9Device::Present(const RECT* src_rect, const RECT* dst_rect,
 
     if (!renderer_) return D3DERR_INVALIDCALL;
     frameCount_++;
+    rt_jni_note_present(0);
     return D3D_OK;
 }
 

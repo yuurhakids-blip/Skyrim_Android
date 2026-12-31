@@ -481,31 +481,9 @@ void hud_screen_present(IDirect3DDevice9 *d) {
 }
 
 // ---------------------------------------------------------------- Java
-#ifdef __ANDROID__
-extern "C" JNIEXPORT void JNICALL Java_com_bestrim_skyrim_SkyrimActivity_nativeHudSurface(JNIEnv *env, jclass,
-                                                                                 jobject surface) {
-    ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-    pthread_mutex_lock(&g_lock);
-    void *old = g_window;
-    g_window = w;
-    g_win_w = w ? (uint32_t)ANativeWindow_getWidth(w) : 0;
-    g_win_h = w ? (uint32_t)ANativeWindow_getHeight(w) : 0;
-    int gen = ++g_window_gen;
-    // The old surface goes away when this returns: wait (briefly) until the
-    // render thread has dropped its swap chain. Before the game runs there is
-    // no swap chain to drop.
-    bool dropped = true;
-    if (old && g_dev) {
-        struct timespec dl;
-        clock_gettime(CLOCK_REALTIME, &dl);
-        dl.tv_sec += 1;
-        while (g_seen_gen != gen)
-            if (pthread_cond_timedwait(&g_cond, &g_lock, &dl)) break;
-        dropped = g_seen_gen == gen;
-    }
-    pthread_mutex_unlock(&g_lock);
-    // a swap chain may still use it (game paused): leak it rather than crash
-    if (old && dropped) ANativeWindow_release((ANativeWindow *)old);
-    LOG("hud screen: surface %s (%ux%u)", w ? "ready" : "gone", g_win_w, g_win_h);
-}
-#endif
+// nativeHudSurface (the "Skyrim Dual" second-screen Surface bridge) removed:
+// reference 0.60.4 neither exports nor calls it (nm -D on libmain_0.60.4.so
+// shows no Hud* symbol; the decompiled Java has no nativeHudSurface). It was
+// a 1.9.2b-era port feature, so per the 0.60.4-only rule it does not ship.
+// The dual-screen internals above stay dormant (g_window == null) until a
+// replacement backed by 0.60.4 evidence exists.

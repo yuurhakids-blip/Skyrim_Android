@@ -514,3 +514,78 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 | Fix duplicate @Override in SkyrimActivity.java | ✅ Done (commit c313ebc) |
 | CI build 53028025539 | ✅ **SUCCESS** (commit c313ebc) |
 | User downloads APK, test black screen | ⏳ Pending |
+---
+
+## Black-screen diagnosis & launch-chain fix (2027-01-01)
+
+### F37 — logcat 03:58: no crash, main() never ran
+`adb logcat` after launch (capture: 1225 lines): process alive (PID 30880),
+`VRI[NativeActivity]` drawing, but ZERO SkyrimNative logs → `main()`/`SDL_main`
+never executed. The old `argc=0` SIGSEGV (SDL_main+404) was gone because
+commit 3f4ff04 removed the `SDL_main(0,nullptr)` call from
+`ANativeActivity_onCreate` — leaving nothing to start the game.
+
+### F38 — reference manifest decoded (aapt2 on Skyrim-0.60.4.apk)
+- activity-alias `android.app.NativeActivity` (LAUNCHER, exported) → targetActivity
+  `com.tj.skyrim.LauncherActivity` (NativeActivity, `android.app.lib_name=main`)
+- `SkyrimActivity`: exported=false, launchMode=singleTask, screenOrientation=6
+  (sensorLandscape), configChanges=0x2ff4, alwaysRetainTaskState=true,
+  windowSoftInputMode=0x32, preferMinimalPostProcessing=true — started by the
+  native launcher with the `"game"` extra (folder) + ui_* extras.
+- Our manifest already matched this structure.
+
+### F39 — reference game-start path (no argc=0 possible)
+`SkyrimActivity.getArguments()` → `[gameDir]` (empty → activity finishes with
+"started without the launcher"); `getMainFunction()`="SDL_main";
+`getMainSharedObject()`="libmain.so" (last of getLibraries=[SDL2,avutil,avcodec,main]).
+SDLActivity state machine (RESUMED+surface+focus) starts the SDLMain thread →
+`nativeRunMain` (libSDL2.so SDL_android.c:738) dlopens libmain.so, dlsyms
+SDL_main, and always prepends `argv[0]="app_process"` → argc>=1 always.
+The former argc=0 crash came from our custom `nativeMain()` JNI (a deviation),
+called with an empty args array. Fix: remove the deviation; the reference path
+is used instead.
+
+### F40 — reference JNI surface (nm -D libmain_0.60.4.so)
+Exports 14 `Java_com_tj_skyrim_Native_*` (0x7670a3c nInit … 0x76712f8 nStatus,
+plus 0x767050c nVerifySig) + 4 `Java_com_tj_skyrim_Pad_*` (0x7671314 nSet,
+0x7671384 nKey, 0x7671398 nAxes, 0x76713c4 nVersion=constant 5). No Hud* symbol
+exists → `nativeHudSurface` ("Skyrim Dual" second-screen bridge, 1.9.2b-era
+feature) is NOT 1:1 and was removed from hud_screen.cpp.
+Implemented as `runtime/jni_native.cpp` (com.bestrim.skyrim names), semantics
+from Ghidra/r2 evidence (func_0_7670*.txt, native_nLook*_r2dec.txt):
+- nInit returns 3 (Java gates overlays on `Native.b & 1`), flag=(mode>>1)&1
+- nLookConfig: min(a,60)/b/max(c,0.5) + on-flag; nMenuFit w/h/fit; nSetPaused;
+  nToggleKeyboard; nLookIdleMs (-1 until first nLookPush); nLookPush accumulators
+- nPresentCounts/nFrameMs wired via `rt_jni_note_present()` hooks in
+  D3D9Device::Present / D3D9SwapChain::Present
+- nIconState=0, nShaderProgress=0 (translation is synchronous on demand),
+  nNote→logcat; nStatus kept for parity (unused by ported Java);
+  nVerifySig NOT exported (unused)
+- Pad: nVersion=5 (pad enabled, as reference); nSet/nAxes clamp ±32767 like
+  0x7671314; state stored — guest dinput injection is a follow-up.
+
+### F41 — LauncherActivity.java is reference-identical; launch moved native
+User rule: no hard-coded game folder; file must match the reference exactly.
+Reference LauncherActivity.java has ZERO folder logic (super.onCreate +
+LaunchLog only) — restored as-is. The launch now happens natively:
+`ANativeActivity_onCreate` stores the instance and starts a detached worker
+thread (reference structure); the worker locates the Skyrim folder and calls
+`SkyrimActivity`'s start via JNI (`Intent(context, SkyrimActivity.class)` +
+`putExtra("game", dir)` + `Activity.startActivity`).
+
+### F42 — evidence-based folder detection (no hardcode)
+Worker scans sub-folders of `/storage/emulated/0` (reference browser root,
+libmain.so string) for `Data/Skyrim.esm` (reference validation marker; same
+check as check_game_dir/rt_fatal). First match wins → `game` extra. None found
+→ logs "choose the Skyrim folder" and stays on the launcher (reference shows
+its picker; the interactive EGL/ALooper browser is still unported — documented
+gap, NATIVE_ACTIVITY_STARTUP_FINDINGS.md). `launcher.cfg` persistence (gfxapi
+etc.) and the picker UI remain follow-ups.
+
+### Launch chain after this fix
+LauncherActivity (NativeActivity) → ANativeActivity_onCreate → worker →
+find game folder → start SkyrimActivity("game") → SDLActivity loads
+[SDL2,avutil,avcodec,main] → Native.c→nInit=3 → SDLMain thread →
+nativeRunMain("libmain.so","SDL_main",[gameDir]) → SDL_main(2,
+["app_process",gameDir]) → main() → chdir(gameDir) → check_game_dir →
+platform_init → GLES3 D3D9 renderer.
