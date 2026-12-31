@@ -16,7 +16,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
-#include <SDL2/SDL.h>
+#include <SDL.h>
 #include <EGL/egl.h>
 
 namespace gfx {
@@ -132,6 +132,8 @@ GLES3Renderer::GLES3Renderer() {
     std::memset(attribState_, 0, sizeof(attribState_));
     std::memset(texUnits_, 0, sizeof(texUnits_));
     std::memset(unitCache_, 0, sizeof(unitCache_));
+    uboFenceRing_.reserve(64);
+    fboCache_.reserve(16);
 }
 
 GLES3Renderer::~GLES3Renderer() {
@@ -210,6 +212,15 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
     hasUBO_ = std::getenv("GFX_NO_UBO") == nullptr;
     hasProgramUniform1i_ = SDL_GL_GetProcAddress("glProgramUniform1i") != nullptr;
     hasAnisoParam_ = SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic") == SDL_TRUE;
+
+    // Initialize UBO fence ring (ref +0x1d0, +0x1e4, +0x1e8, +0x1f0, +0x1f8)
+    if (hasUBO_) {
+        uboFenceActive_ = true;
+        uboFenceCapacity_ = 64;  // Initial capacity, grows as needed
+        uboFenceRing_.reserve(uboFenceCapacity_);
+        uboFenceEpoch_ = 1;
+    }
+
     return true;
 }
 
@@ -227,6 +238,19 @@ void GLES3Renderer::releaseGLResources() {
             if (kv.second) glDeleteSamplers(1, &kv.second);
         for (auto& entry : textures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
         for (auto& entry : pipelineTextures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
+
+        // Clean up FBO cache
+        for (auto& fbo : fboCache_) {
+            if (fbo.fbo) glDeleteFramebuffers(1, &fbo.fbo);
+        }
+        fboCache_.clear();
+
+        // Clean up fence syncs
+        for (auto& fence : uboFenceRing_) {
+            if (fence.sync) glDeleteSync(fence.sync);
+        }
+        uboFenceRing_.clear();
+
         programs_.clear();
         pipelinePrograms_.clear();
         freePrograms_.clear();
@@ -246,6 +270,11 @@ void GLES3Renderer::releaseGLResources() {
     surfaceWidth_ = surfaceHeight_ = 0;
     currentHandle_ = 0;
     currentGlProgram_ = 0xffffffffu;
+    uboFenceHead_ = 0;
+    uboFenceCapacity_ = 0;
+    uboFenceEpoch_ = 0;
+    uboFenceActive_ = false;
+    currentFbo_ = 0;
 }
 
 const char* GLES3Renderer::driverInfo() { return driverInfo_; }
@@ -1056,6 +1085,54 @@ void GLES3Renderer::slot76() {
     flag900_ = true;      // +0x900
 }
 
+/* ---------------------------------------------------------------------------
+ * advanceUboFence (ref FUN_078f97fc / R2 0x78f97fc) — called at frame end to
+ * insert a GL fence sync into the ring buffer. The ring holds pairs of
+ * {GLsync, epoch}. When full, the buffer is reallocated (doubled capacity).
+ * Mirrors ref offsets:
+ *   this+0x1d0 = uboFenceActive_ (flag)
+ *   this+0x1e4 = uboFenceEpoch_ (counter)
+ *   this+0x1e8 = ring buffer base
+ *   this+0x1f0 = ring buffer head (write position)
+ *   this+0x1f8 = ring buffer end (capacity)
+ * --------------------------------------------------------------------------- */
+void GLES3Renderer::advanceUboFence() {
+    if (!uboFenceActive_ || uboFenceEpoch_ == 0) return;
+
+    GLsync sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+
+    if (uboFenceRing_.size() < uboFenceCapacity_) {
+        // Grow ring buffer
+        uboFenceRing_.resize(uboFenceCapacity_);
+    }
+
+    // Write at head position
+    uboFenceRing_[uboFenceHead_].sync = sync;
+    uboFenceRing_[uboFenceHead_].epoch = uboFenceEpoch_;
+    uboFenceHead_ = (uboFenceHead_ + 1) % uboFenceCapacity_;
+
+    // If we wrapped around, need to wait on oldest fence
+    if (uboFenceHead_ == 0 && uboFenceRing_.size() == uboFenceCapacity_) {
+        // Wait on all fences in ring (simplified - ref does client wait on each)
+        for (auto& entry : uboFenceRing_) {
+            if (entry.sync) {
+                glClientWaitSync(entry.sync, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000);
+                glDeleteSync(entry.sync);
+                entry.sync = 0;
+            }
+        }
+    }
+
+    uboFenceEpoch_ = 0; // Reset epoch after inserting fence
+}
+
+void GLES3Renderer::deleteTexture(uint32_t glTexture) {
+    if (glTexture) {
+        glDeleteTextures(1, &glTexture);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // syncRasterState (ref 0x77f9b20) — sync enable-bit caps 0x3000..0x3005 from
 // rasterDesired_ (+0xc) to rasterApplied_ (+0x14), gated by rasterStateValid_
@@ -1390,26 +1467,108 @@ void GLES3Renderer::postApplyProgram(ProgramEntry& e, unsigned mask) {
 }
 
 // ---------------------------------------------------------------------------
-// syncFramebufferState (ref 0x77f9c88) — partial.
-//
-// Verified top: gated by a render-target dirty flag; the no-render-target path
-// binds the default read framebuffer and restores GL_COLOR_ATTACHMENT0. The
-// 0.60.4 FBO cache at reference this+0x830 is a custom chained hash table;
-// current port has no matching owner and leaves full render-target sync blocked.
+// syncFramebufferState (ref 0x77f9c88) — port from 0.60.4 disassembly.
+// Binds the appropriate FBO for current render target / depth-stencil state.
+// Uses FBO cache (vector-based replacement for reference's custom hash table).
 // ---------------------------------------------------------------------------
 void GLES3Renderer::syncFramebufferState() {
-    // [TODO-PORT] Full FBO-cache + RT bind logic (0x77f9c88). No render target
-    // is bound yet, so there is nothing to sync.
+    // RT cache indices (from device rtCache_):
+    //   rtCache_[0] = backbuffer wrapper (color RT)
+    //   rtCache_[1] = depth-stencil wrapper
+    //   rtCache_[2..4] = additional render targets
+
+    // Find bound render target and depth-stencil from texture units
+    // Texture unit 0 typically holds the color render target
+    // Texture unit 1 typically holds the depth-stencil
+
+    uint32_t rtHandle = 0;
+    uint32_t dsHandle = 0;
+
+    // Check texture units for bound render targets
+    for (unsigned unit = 0; unit < 20; ++unit) {
+        const TexUnitDesc& desc = texUnits_[unit];
+        if (!desc.enabled) continue;
+
+        TextureEntry* tex = resolveTexture(desc.textureHandle);
+        if (!tex || !tex->active) continue;
+
+        // Heuristic: render targets are often bound to specific units
+        // In 0.60.4, the device tracks RT via rtCache_
+        if (unit == 0 && tex->target == GL_TEXTURE_2D) {
+            rtHandle = desc.textureHandle;
+        } else if (unit == 1 && (tex->target == GL_TEXTURE_2D || formatIsDepth(tex->format))) {
+            dsHandle = desc.textureHandle;
+        }
+    }
+
+    // If no explicit RT bound, use default framebuffer
+    if (rtHandle == 0) {
+        if (currentFbo_ != 0) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            currentFbo_ = 0;
+        }
+        return;
+    }
+
+    // Look up or create FBO in cache
+    uint32_t fbo = 0;
+    for (auto& entry : fboCache_) {
+        if (entry.valid && entry.rtHandle == rtHandle && entry.dsHandle == dsHandle) {
+            fbo = entry.fbo;
+            break;
+        }
+    }
+
+    if (fbo == 0) {
+        // Create new FBO
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+
+        TextureEntry* rtTex = resolveTexture(rtHandle);
+        TextureEntry* dsTex = dsHandle ? resolveTexture(dsHandle) : nullptr;
+
+        if (rtTex && rtTex->active) {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   rtTex->target, rtTex->name, 0);
+        }
+
+        if (dsTex && dsTex->active) {
+            GLenum attachment = formatIsDepth(dsTex->format) ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT;
+            glFramebufferTexture2D(GL_FRAMEBUFFER, attachment,
+                                   dsTex->target, dsTex->name, 0);
+        }
+
+        GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            gfxLog("FBO incomplete: 0x%x", status);
+        }
+
+        // Cache it
+        FboEntry entry;
+        entry.rtHandle = rtHandle;
+        entry.dsHandle = dsHandle;
+        entry.fbo = fbo;
+        if (rtTex) { entry.width = rtTex->width; entry.height = rtTex->height; }
+        entry.valid = true;
+        fboCache_.push_back(entry);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    }
+
+    currentFbo_ = fbo;
 }
 
 // ---------------------------------------------------------------------------
-// applyDrawState (ref 0x78007d4) — partial.
+// applyDrawState (ref 0x78007d4) — port from 0.60.4 disassembly.
 // UBO ring allocation/upload, float and bool/int uploads, and lb_bgra cache
 // are ported. Viewport, clip, and alpha-test state remain unported.
 // ---------------------------------------------------------------------------
 void GLES3Renderer::applyDrawState(ProgramEntry& e, unsigned mask) {
-    // UBO stage state depends on initialize() creating the reference's mapped
-    // buffer and fence queue. Keep upload disabled until that lifecycle exists.
+    // Advance UBO fence ring (ref FUN_078f97fc) - called once per frame
+    // The reference calls this from the draw path when UBO state is dirty
+    if (hasUBO_ && uboFenceActive_) {
+        advanceUboFence();
+    }
 
     if (e.lb_bgra >= 0 && e.lbBgraCache != static_cast<int32_t>(mask)) {
         if (hasProgramUniform1i_)

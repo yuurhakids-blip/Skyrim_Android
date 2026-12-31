@@ -8,6 +8,17 @@
 #include <thread>
 #include <algorithm>
 
+// S3TC/DXT compressed texture format constants (not in all GLES headers)
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT 0x83F2
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
+
 extern "C" {
 #include "rt.h"
 void* platform_window();
@@ -225,6 +236,53 @@ inline void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
     }
 }
 
+// ============================================================
+// Phase 3: Texture classes (0x28 wrapper + internal texture)
+// Reference: FUN_078cb6fc (CreateTexture), FUN_078d38e0 (texture creation)
+// ============================================================
+
+struct D3D9Texture {
+    uint32_t field00 = 0;
+    uint32_t field04 = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t levels = 0;
+    uint32_t usage = 0;
+    uint32_t format = 0;
+    uint32_t pool = 0;
+    void* renderer = nullptr;
+    uint32_t glTexture = 0;
+    uint32_t field24 = 0;
+};
+
+struct D3D9TextureWrapper {
+    void* vtable = nullptr;
+    uint32_t refCount = 1;
+    class D3D9Device* device = nullptr;
+    D3D9Texture* texture = nullptr;
+
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+inline void releaseTexture(D3D9Texture* tex) {
+    if (tex) {
+        if (tex->glTexture && tex->renderer) {
+            static_cast<gfx::GLES3Renderer*>(tex->renderer)->deleteTexture(tex->glTexture);
+        }
+        memset(tex, 0, sizeof(D3D9Texture));
+    }
+}
+
+inline void releaseTextureWrapper(D3D9TextureWrapper* wrapper) {
+    if (wrapper) {
+        if (wrapper->texture) {
+            releaseTexture(wrapper->texture);
+        }
+        memset(wrapper, 0, sizeof(D3D9TextureWrapper));
+    }
+}
+
 inline bool is_dxt(uint32_t f) {
     return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 ||
            f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
@@ -234,10 +292,11 @@ inline uint32_t block_bytes(uint32_t f) {
     return f == D3DFMT_DXT1 ? 8 : 16;
 }
 
-// BC emulation check - simplified for now
+// BC emulation check - from reference 0.60.4 driverInfo[0x146]/[0x147] check
 inline bool bc_emulating(gfx::Renderer* renderer) {
-    (void)renderer;
-    return false; // Not implemented yet
+    if (!renderer) return false;
+    const char* info = renderer->driverInfo();
+    return info && (info[0x146] != 0 || info[0x147] != 0);
 }
 
 // Init helper 1: FUN_078c983c - builds backbuffer/DS surfaces + wrappers
@@ -855,7 +914,104 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
         Format = D3DFMT_A8R8G8B8;
     }
 
-    return D3DERR_NOTAVAILABLE;
+    // Reference FUN_078cb6fc: calls FUN_078d38e0 to create texture,
+    // then allocates wrapper (0x28 bytes), sets up vtables, calls FUN_078d41e8
+    uint8_t internalFmt = 0;
+    if (!lookupD3DFormat(Format, &internalFmt)) {
+        return D3DERR_NOTAVAILABLE;
+    }
+
+    // Check format validity (mode=0 for 2D texture)
+    if (!formatIsValid(renderer_, internalFmt, (Usage & 3) != 0, 0)) {
+        return D3DERR_NOTAVAILABLE;
+    }
+
+    // Create GL texture
+    gfx::GLES3Renderer* glesRenderer = static_cast<gfx::GLES3Renderer*>(renderer_);
+    uint32_t glTexture = 0;
+    glGenTextures(1, &glTexture);
+    if (!glTexture) return D3DERR_OUTOFVIDEOMEMORY;
+
+    GLenum target = GL_TEXTURE_2D;
+    glBindTexture(target, glTexture);
+
+    // Determine internal format
+    GLenum internalFormat = GL_RGBA8;
+    GLenum glFormat = GL_RGBA;
+    GLenum glType = GL_UNSIGNED_BYTE;
+
+    switch (internalFmt) {
+        case 1:  internalFormat = GL_R32F; glFormat = GL_RED; glType = GL_FLOAT; break;
+        case 2:  internalFormat = GL_RG32F; glFormat = GL_RG; glType = GL_FLOAT; break;
+        case 3:  internalFormat = GL_RGB8; glFormat = GL_RGB; glType = GL_UNSIGNED_BYTE; break;
+        case 4:  internalFormat = GL_RGBA8; glFormat = GL_RGBA; glType = GL_UNSIGNED_BYTE; break;
+        case 5:  internalFormat = GL_RGB10_A2; glFormat = GL_RGBA; glType = GL_UNSIGNED_INT_2_10_10_10_REV; break;
+        case 6:  internalFormat = GL_RGB5_A1; glFormat = GL_RGBA; glType = GL_UNSIGNED_SHORT_5_5_5_1; break;
+        case 7:  internalFormat = GL_RGB565; glFormat = GL_RGB; glType = GL_UNSIGNED_SHORT_5_6_5; break;
+        case 8:  internalFormat = GL_R8; glFormat = GL_RED; glType = GL_UNSIGNED_BYTE; break;
+        case 9:  internalFormat = GL_RG8; glFormat = GL_RG; glType = GL_UNSIGNED_BYTE; break;
+        case 10: internalFormat = GL_RGBA4; glFormat = GL_RGBA; glType = GL_UNSIGNED_SHORT_4_4_4_4; break;
+        case 0xb: internalFormat = GL_RGB10_A2UI; glFormat = GL_RGBA_INTEGER; glType = GL_UNSIGNED_INT_2_10_10_10_REV; break;
+        case 0xc: internalFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT; break;
+        case 0xd: internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
+        case 0xe: internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
+        case 0xf: internalFormat = GL_DEPTH_COMPONENT16; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_SHORT; break;
+        case 0x10: internalFormat = GL_DEPTH_COMPONENT24; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_INT; break;
+        case 0x11: internalFormat = GL_DEPTH_COMPONENT32F; glFormat = GL_DEPTH_COMPONENT; glType = GL_FLOAT; break;
+        case 0x12: internalFormat = GL_DEPTH24_STENCIL8; glFormat = GL_DEPTH_STENCIL; glType = GL_UNSIGNED_INT_24_8; break;
+        case 0x13: internalFormat = GL_STENCIL_INDEX8; glFormat = GL_STENCIL_INDEX; glType = GL_UNSIGNED_BYTE; break;
+        case 0x14: internalFormat = GL_R8_SNORM; glFormat = GL_RED; glType = GL_BYTE; break;
+        default: internalFormat = GL_RGBA8; glFormat = GL_RGBA; glType = GL_UNSIGNED_BYTE; break;
+    }
+
+    if (gfx::formatIsCompressed(internalFmt)) {
+        // Compressed textures - will be uploaded later via UpdateTexture
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        // Allocate storage for all mip levels
+        uint32_t w = Width;
+        uint32_t h = Height;
+        uint32_t actualLevels = Levels > 0 ? Levels : 1;
+        for (uint32_t level = 0; level < actualLevels; ++level) {
+            if (w == 0) w = 1;
+            if (h == 0) h = 1;
+            glTexImage2D(target, level, internalFormat, w, h, 0, glFormat, glType, nullptr);
+            w >>= 1;
+            h >>= 1;
+        }
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, actualLevels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    glBindTexture(target, 0);
+
+    // Create texture object
+    D3D9Texture* texture = new D3D9Texture();
+    texture->field00 = 1;
+    texture->field04 = 0;
+    texture->width = Width;
+    texture->height = Height;
+    texture->levels = Levels > 0 ? Levels : 1;
+    texture->usage = Usage;
+    texture->format = Format;
+    texture->pool = Pool;
+    texture->renderer = renderer_;
+    texture->glTexture = glTexture;
+    texture->field24 = internalFmt;
+
+    // Create wrapper (0x28 bytes - matches reference)
+    D3D9TextureWrapper* wrapper = new D3D9TextureWrapper();
+    wrapper->device = this;
+    wrapper->texture = texture;
+    wrapper->refCount = 1;
+
+    *ppTexture = reinterpret_cast<IDirect3DTexture9*>(wrapper);
+    return D3D_OK;
 }
 
 HRESULT D3D9Device::SetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9* pRenderTarget) {
@@ -908,6 +1064,7 @@ HRESULT D3D9Device::Clear(DWORD rect_count, const D3DRECT* rects, DWORD flags,
     if (flags & D3DCLEAR_TARGET) glFlags |= GL_COLOR_BUFFER_BIT;
     if (flags & D3DCLEAR_ZBUFFER) glFlags |= GL_DEPTH_BUFFER_BIT;
     if (flags & D3DCLEAR_STENCIL) glFlags |= GL_STENCIL_BUFFER_BIT;
+    (void)glFlags; (void)r; (void)g; (void)b; (void)a; (void)z; (void)stencil; (void)rect_count; (void)rects;
 
     return D3D_OK;
 }

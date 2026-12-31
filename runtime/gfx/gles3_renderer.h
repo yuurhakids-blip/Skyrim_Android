@@ -100,6 +100,7 @@ public:
     void setIntConstants(int type, unsigned reg, const void* values,
                          int count) override;
     void draw(int mode, unsigned first, unsigned count) override;
+    void deleteTexture(uint32_t glTexture);
 
     /* [V] Slot 76 (0x258): ST = 0x77f40fc: enables the secondary pipeline
      * handle pool and the alternate state-slot flags. */
@@ -107,6 +108,9 @@ public:
 
     /* Factory used by createGLES3RendererST() (0x77e6ab8). */
     static GLES3Renderer* create();
+
+    /* UBO fence ring advance (ref FUN_078f97fc) */
+    void advanceUboFence();
 
 private:
     /* ------------------------------------------------------------------
@@ -376,6 +380,29 @@ private:
     void* cmdObj_ = nullptr;                      /* +0x270 */
     void* rtFields_[5] = {nullptr};               /* +0x7c4..0x7f4 (RT ids) */
     uint32_t rtCounter_ = 0;                      /* +0x22c */
+
+    /* ---- UBO ring/fence (ref 0x78f97fc / FUN_078f97fc) ---- */
+    struct UboFenceEntry {
+        GLsync sync = 0;
+        uint32_t epoch = 0;
+    };
+    std::vector<UboFenceEntry> uboFenceRing_;     /* ring buffer for fence syncs */
+    size_t uboFenceHead_ = 0;                     /* current write position */
+    size_t uboFenceCapacity_ = 0;                 /* allocated capacity */
+    uint32_t uboFenceEpoch_ = 0;                  /* epoch counter (ref +0x1e4) */
+    bool uboFenceActive_ = false;                 /* ref +0x1d0 flag */
+
+    /* ---- FBO cache for render targets (ref +0x830) ---- */
+    struct FboEntry {
+        uint32_t rtHandle = 0;        /* render target texture handle */
+        uint32_t dsHandle = 0;        /* depth-stencil texture handle */
+        uint32_t fbo = 0;             /* GL framebuffer name */
+        uint32_t width = 0;
+        uint32_t height = 0;
+        bool valid = false;
+    };
+    std::vector<FboEntry> fboCache_;              /* FBO cache */
+    uint32_t currentFbo_ = 0;                     /* currently bound FBO */
 
     /* Port-side lifecycle state. These members are not a binary overlay of
      * the 0.60.4 renderer object; reference offsets are intentionally omitted

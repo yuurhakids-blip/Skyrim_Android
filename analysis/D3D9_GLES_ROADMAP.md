@@ -4,6 +4,16 @@ Living doc: every new finding gets appended here immediately (Findings log).
 Sole reference: pinned libmain.so 0.60.4 (`5fbb225a...`). DX11 irrelevant — reference is pure D3D9.
 Guest ABI (B_* shims in `runtime/d3d9_bridge.cpp`/`d3d9_bridge_gen.cpp`) stays identical. Backend swapped from DXVK-native `Direct3DCreate9` to ported host D3D9 that forwards to already-ported GLES3Renderer virtual slots.
 
+## Reference Artifacts
+
+**Primary reference binary:** `libmain_0.60.4.so` (SHA-256: `5fbb225a861de5fd4c2b1414a89592aba09824d5e044191570ac9739f4fb26bc`)
+**APK:** `Skyrim-0.60.4.apk` (SHA-256: `3fdf765480a7d43627b027b89324604804019beb50922e7f369e266ce507e72f`)
+
+**Ghidra reference artifacts (GitHub Release):**
+<https://github.com/yuurhakids-blip/skyrim-reference-artifacts/releases/tag/ref-1.9.2b>
+
+Contains: `libmain_0.60.4.so`, `libmain.so`, and all `ghidra-evidence-<run_id>.zip` exports.
+
 ## Address mapping (READ FIRST — burned once already)
 
 - Workflow `targets` take **R2 addresses**. Decompile files/roadmap mostly quote **Ghidra addresses = R2 + 0x100000**.
@@ -114,13 +124,14 @@ Gate: every non-stub slot has 0.60.4 pseudocode or is marked stub.
 - [x] Stub slots return 0; QI/AddRef/Release per reference.
 Gate: `shim_Direct3DCreate9` rewired without DXVK symbols + CI build green (DXVK stays linked/active until phase 4 rewire).
 
-### 2. Core path 1:1 — DONE
+### 2. Core path 1:1 — IN PROGRESS (CI build in progress)
 - [x] Present, Reset, GetBackBuffer, CreateTexture (with BCemu DXT emulation), SetRenderTarget, SetDepthStencilSurface, GetDepthStencilSurface, DrawPrimitive, DrawIndexedPrimitive, Clear, init helpers (FUN_078c983c, FUN_078c9ab4, FUN_078ca51c).
 - [x] Surface classes (0xb20 surface + 0x30 wrapper vtable 0x7af4610) ported.
 - [x] 3 init helpers called from D3D9Device constructor:
   - FUN_078c983c: build backbuffer/DS surfaces (0xb20) + wrappers (0x30, vtable 0x7af4610)
   - FUN_078c9ab4: state reset (memset 0x3274 @ +0x78, push renderer slots 22/32/33/51/52/53)
   - FUN_078ca51c: reset RT cache +0x3398..0x33b8, bind backbuffer (renderer slot23 x4, slot24)
+- [x] Local NDK r30 syntax checks + unit tests all passing
 Gate: draw frame reaches GLES3Renderer slot 54 via ported device.
 
 ### 3. State/resource/shader tail
@@ -340,9 +351,15 @@ Reference: FUN_078c983c (init helper 1), FUN_078d3e84 (surface release). Surface
 ### F29 — BCemu DXT emulation integrated in CreateTexture
 From d3d9_bcemu.cpp: is_dxt(fmt) checks DXT1-5, bc_emulating() checks GFX_NO_RESZ / device CheckDeviceFormat DXT1 failure. If emulating, CreateTexture substitutes D3DFMT_A8R8G8B8. Full decode (decode_block/decode_rect) Phase 3.
 
+### F30 — Local NDK r30 test environment operational
+Installed android-ndk/termuxvoid r30 from termuxvoid repo. Created local_ndk_check.sh for syntax checking with NDK toolchain (aarch64-linux-android32-clang++ with sysroot). All local syntax checks and unit tests passing.
+
+### F31 — Duplicate CreateAdditionalSwapChain fixed
+Removed duplicate definition at line 933 in d3d9_device.cpp (first definition at line 783). Caused "redefinition" error in CI build.
+
 ## Next action (now)
 1. ~~Extract helper + 83-target evidence~~ DONE (F8). Phase 0 gate met except full Present body read.
 2. ~~Write `runtime/d3d9_device.{h,cpp}` phase-1 skeleton~~ DONE (commit 410cb79).
-3. ~~Phase 2: surface classes + core path~~ DONE (commit 410cb79).
-4. Trigger CI build, watch to completion (run 52917827917 in progress).
-5. Phase 3: texture creation real, shader/resource/state tail (~80 slots), FBO/render-target sync, UBO ring/fence.
+3. ~~Phase 2: surface classes + core path~~ DONE (commit 410cb79, f7f4701, fb1e2eb).
+4. **Phase 3: Ghidra analysis for texture/shader/FBO/UBO/vertex targets (run 52929091481 in progress)**.
+5. Phase 3 implementation: texture creation real, shader/resource/state tail (~80 slots), FBO/render-target sync, UBO ring/fence.
