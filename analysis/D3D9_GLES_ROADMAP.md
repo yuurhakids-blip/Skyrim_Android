@@ -491,13 +491,26 @@ This ensures `main()` is executed and produces D3D9 logs via SKYRIM_LOG → logc
 Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward declarations — fixed in commit 9f5d015.
 
 ## Next action (now)
-1. Wait for CI build 52980132609 to complete (forward declaration fix)
+1. Fix CI build failures (build 52980132609 failed)
 2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
-3. **Wait for Ghidra evidence runs to complete:**
-   - Run 52980853737: CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, ColorFill, CreateOffscreenPlainSurface, GetRenderTarget, BeginScene, EndScene, SetTransform, GetTransform → **COMPLETED (all NO FUNCTION - vtable data addresses, not code)**
-   - Run 52980884289: Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState, Set/GetTexture, SetMaterial/GetMaterial, SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane, SetClipStatus/GetClipStatus → **COMPLETED (all NO FUNCTION)**
-   - Run 52980985185: SetScissorRect/GetScissorRect, MultiplyTransform, BeginStateBlock, EndStateBlock, remaining slots → **COMPLETED (all NO FUNCTION)**
-   - Run 52982039179: CreateRenderTarget (0x78cbd00), CreateDepthStencilSurface (0x78cbdc4), UpdateSurface (0x78cbe88), UpdateTexture (0x78cc1c4), GetRenderTargetData (0x78cc52c), GetFrontBufferData (0x78cc6f8), slots 64-67 → **in_progress**
-   - Run 52982076455: slots 68-84 → **in_progress**
-
-**Important finding:** Previous Ghidra runs requested vtable data addresses (in .data.rel.ro) instead of function code addresses (in .text). Successful evidence from functions-52697878688.txt shows correct function addresses like 0x78cb6fc (CreateTexture), 0x78cccb0 (SetRenderTarget), 0x78cc83c (ColorFill/Clear), 0x78ccefc (SetDepthStencilSurface), 0x78ccfcc (GetDepthStencilSurface). New runs request correct vtable entry addresses.
+3. **Phase 4 stubs now implemented** (from functions-52709775102.txt evidence):
+   - Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState
+   - SetViewport/GetViewport, SetTransform/GetTransform, MultiplyTransform
+   - SetScissorRect/GetScissorRect, SetMaterial/GetMaterial
+   - SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane
+   - SetClipStatus/GetClipStatus, SetTexture/GetTexture
+   - SetCurrentTexturePalette/GetCurrentTexturePalette, SetStreamSource/GetStreamSource
+   - SetStreamSourceFreq/GetStreamSourceFreq, SetIndices/GetIndices
+   - SetVertexDeclaration/GetVertexDeclaration, SetFVF/GetFVF
+   - SetVertexShader/GetVertexShader, SetPixelShader/GetPixelShader
+   - Set/GetVertexShaderConstantF/I/B, Set/GetPixelShaderConstantF/I/B
+   - BeginScene, EndScene, Clear, DrawPrimitiveUP, DrawIndexedPrimitiveUP
+   - ProcessVertices, DrawRectPatch, DrawTriPatch, DeletePatch, CreateQuery
+   - ValidateDevice, SetPaletteEntries/GetPaletteEntries
+   - CreateVolumeTexture, CreateCubeTexture, CreateVertexBuffer, CreateIndexBuffer
+   - CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, UpdateTexture
+   - GetRenderTargetData, StretchRect, ColorFill, CreateOffscreenPlainSurface
+   - GetRenderTarget, GetFrontBufferData
+4. Remaining stubs (no Ghidra evidence): GetRenderTarget, BeginScene, EndScene,
+   Clear, CreateStateBlock, EndStateBlock, etc. — need Ghidra evidence
+5. Phase 5: Full DXVK removal, final wiring, ship
