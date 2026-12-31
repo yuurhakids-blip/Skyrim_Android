@@ -22,6 +22,8 @@ class Renderer;
 
 struct D3D9Surface;
 struct D3D9SurfaceWrapper;
+struct D3D9VertexShader;
+struct D3D9PixelShader;
 
 class D3D9Root : public IDirect3D9 {
 public:
@@ -70,6 +72,8 @@ private:
 
 struct D3D9Surface;
 struct D3D9SurfaceWrapper;
+struct D3D9VertexShader;
+struct D3D9PixelShader;
 
 class D3D9SwapChain : public IDirect3DSwapChain9 {
 public:
