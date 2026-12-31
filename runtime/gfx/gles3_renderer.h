@@ -109,6 +109,9 @@ public:
     /* Factory used by createGLES3RendererST() (0x77e6ab8). */
     static GLES3Renderer* create();
 
+    /* Find pool handle by raw GL program name. Returns 0 if not found. */
+    unsigned findProgramHandle(unsigned glProgram);
+
     /* UBO fence ring advance (ref FUN_078f97fc) */
     void advanceUboFence();
 

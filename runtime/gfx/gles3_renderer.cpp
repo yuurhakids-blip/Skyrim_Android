@@ -681,6 +681,18 @@ void GLES3Renderer::deleteProgram(unsigned program) {
     if (currentHandle_ == program) currentHandle_ = 0;
 }
 
+unsigned GLES3Renderer::findProgramHandle(unsigned glProgram) {
+    for (size_t i = 0; i < programs_.size(); ++i) {
+        if (programs_[i].program == glProgram && programs_[i].active)
+            return (unsigned)i + 1;
+    }
+    for (size_t i = 0; i < pipelinePrograms_.size(); ++i) {
+        if (pipelinePrograms_[i].program == glProgram && pipelinePrograms_[i].active)
+            return 0x3fffffffu + (unsigned)i;
+    }
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Slot 36 (0x77f01fc): separate-shader limit
 // ---------------------------------------------------------------------------

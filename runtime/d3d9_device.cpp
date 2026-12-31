@@ -283,6 +283,24 @@ inline void releaseTextureWrapper(D3D9TextureWrapper* wrapper) {
     }
 }
 
+inline void releaseVertexShader(D3D9VertexShader* vs) {
+    if (vs) {
+        if (vs->poolHandle && vs->device && vs->device->renderer_) {
+            static_cast<gfx::GLES3Renderer*>(vs->device->renderer_)->deleteProgram(vs->poolHandle);
+        }
+        memset(vs, 0, sizeof(D3D9VertexShader));
+    }
+}
+
+inline void releasePixelShader(D3D9PixelShader* ps) {
+    if (ps) {
+        if (ps->poolHandle && ps->device && ps->device->renderer_) {
+            static_cast<gfx::GLES3Renderer*>(ps->device->renderer_)->deleteProgram(ps->poolHandle);
+        }
+        memset(ps, 0, sizeof(D3D9PixelShader));
+    }
+}
+
 inline bool is_dxt(uint32_t f) {
     return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 ||
            f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
@@ -757,7 +775,8 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
       bbSurface_(nullptr), dsSurface_(nullptr),
       bbWrapper_(nullptr), dsWrapper_(nullptr),
       viewportWidth_(0), viewportHeight_(0),
-      rtDirty_(0), frameCount_(0) {
+      rtDirty_(0), frameCount_(0),
+      vertexShader_(nullptr), pixelShader_(nullptr) {
     if (d3d_) d3d_->AddRef();
     std::memset(&creationParams_, 0, sizeof(creationParams_));
     creationParams_.AdapterOrdinal = 0;
@@ -777,6 +796,8 @@ D3D9Device::~D3D9Device() {
     if (dsWrapper_) { releaseWrapper(dsWrapper_); dsWrapper_ = nullptr; }
     if (bbSurface_) { releaseSurface(bbSurface_); bbSurface_ = nullptr; }
     if (dsSurface_) { releaseSurface(dsSurface_); dsSurface_ = nullptr; }
+    if (vertexShader_) { releaseVertexShader(vertexShader_); vertexShader_ = nullptr; }
+    if (pixelShader_) { releasePixelShader(pixelShader_); pixelShader_ = nullptr; }
 }
 
 HRESULT D3D9Device::QueryInterface(REFIID riid, void** ppvObject) {
@@ -1196,10 +1217,30 @@ HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) {
 HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9*) { return D3D_OK; }
 HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::GetTexture(DWORD, IDirect3DBaseTexture9**) {
+HRESULT D3D9Device::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
+    if (!ppTexture) return D3DERR_INVALIDCALL;
+    *ppTexture = nullptr;
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetTexture(DWORD, IDirect3DBaseTexture9*) { return D3D_OK; }
+HRESULT D3D9Device::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Stage >= 20) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    uint32_t handle = 0;
+
+    if (pTexture) {
+        // pTexture is a D3D9TextureWrapper*
+        D3D9TextureWrapper* wrapper = reinterpret_cast<D3D9TextureWrapper*>(pTexture);
+        if (wrapper && wrapper->texture && wrapper->texture->glTexture) {
+            handle = wrapper->texture->glTexture;
+        }
+    }
+
+    gl->slot22(Stage, handle);
+    gl->slot21(Stage, nullptr); // default sampler state
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::GetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
                                           DWORD*) {
@@ -1260,27 +1301,6 @@ HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9**) {
 HRESULT D3D9Device::SetFVF(DWORD) { return D3D_OK; }
 HRESULT D3D9Device::GetFVF(DWORD*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::CreateVertexShader(const DWORD*, IDirect3DVertexShader9**) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9*) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShader(IDirect3DVertexShader9**) {
-    return D3DERR_NOTAVAILABLE;
-}
-
-HRESULT D3D9Device::SetVertexShaderConstantF(UINT, const float*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShaderConstantF(UINT, float*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetVertexShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
-
 HRESULT D3D9Device::SetStreamSource(UINT, IDirect3DVertexBuffer9*, UINT, UINT) {
     return D3D_OK;
 }
@@ -1290,31 +1310,171 @@ HRESULT D3D9Device::GetStreamSource(UINT, IDirect3DVertexBuffer9**, UINT*, UINT*
 HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
 
+// ---------------------------------------------------------------------------
+// Phase 3: Basic GLSL shader stubs (fix black screen)
+// Full translatePS/generateFFVS/generateFFPS port deferred.
+// ---------------------------------------------------------------------------
+
+static const char* kBasicVS = R"(
+#version 300 es
+precision mediump float;
+uniform mat4 lb_vp;
+in vec4 lb_a0;
+in vec2 lb_a1;
+out vec2 v_tex;
+out vec4 v_color;
+void main() {
+    gl_Position = lb_vp * lb_a0;
+    v_tex = lb_a1;
+    v_color = vec4(1.0);
+}
+)";
+
+static const char* kBasicPS = R"(
+#version 300 es
+precision mediump float;
+uniform sampler2D lb_ps_s0;
+in vec2 v_tex;
+in vec4 v_color;
+out vec4 fragColor;
+void main() {
+    fragColor = texture(lb_ps_s0, v_tex) * v_color;
+}
+)";
+
+HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
+                                        IDirect3DVertexShader9** shader) {
+    if (!shader) return D3DERR_INVALIDCALL;
+    *shader = nullptr;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    // Compile basic GLSL vertex + fragment shader into one program
+    gfx::AttribBinding bindings[2] = {
+        {0, 0, 0}, // lb_a0 -> position
+        {0, 0, 1}, // lb_a1 -> texcoord
+    };
+    unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, bindings, 2);
+    if (!prog) return D3DERR_INVALIDCALL;
+
+    unsigned handle = gl->registerProgram(0, prog, bindings, 2);
+    if (!handle) return D3DERR_INVALIDCALL;
+
+    D3D9VertexShader* vsObj = new D3D9VertexShader();
+    vsObj->glProgram = prog;
+    vsObj->poolHandle = handle;
+    vsObj->device = this;
+    vsObj->refCount = 1;
+    *shader = reinterpret_cast<IDirect3DVertexShader9*>(vsObj);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9* pShader) {
+    auto* vs = reinterpret_cast<D3D9VertexShader*>(pShader);
+    if (vs == vertexShader_) return D3D_OK;
+    if (vertexShader_) { releaseVertexShader(vertexShader_); vertexShader_ = nullptr; }
+    vertexShader_ = vs;
+    if (vertexShader_) { vertexShader_->AddRef(); }
+
+    if (renderer_ && vertexShader_) {
+        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+        unsigned handle = gl->findProgramHandle(vertexShader_->glProgram);
+        if (handle) gl->useProgram(handle);
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetVertexShader(IDirect3DVertexShader9** ppShader) {
+    if (!ppShader) return D3DERR_INVALIDCALL;
+    *ppShader = nullptr;
+    if (vertexShader_) {
+        vertexShader_->AddRef();
+        *ppShader = reinterpret_cast<IDirect3DVertexShader9*>(vertexShader_);
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetVertexShaderConstantF(UINT reg_idx, const float* data, UINT count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!data || count == 0) return D3DERR_INVALIDCALL;
+    static_cast<gfx::GLES3Renderer*>(renderer_)->setFloatConstants(0, reg_idx, data, (int)count);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetVertexShaderConstantF(UINT, float*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetVertexShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
+HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
+HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
+
+HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
+                                       IDirect3DPixelShader9** shader) {
+    if (!shader) return D3DERR_INVALIDCALL;
+    *shader = nullptr;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    // Compile basic GLSL vertex + fragment shader into one program
+    unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, nullptr, 0);
+    if (!prog) return D3DERR_INVALIDCALL;
+
+    unsigned handle = gl->registerProgram(0, prog, nullptr, 0);
+    if (!handle) return D3DERR_INVALIDCALL;
+
+    D3D9PixelShader* psObj = new D3D9PixelShader();
+    psObj->glProgram = prog;
+    psObj->poolHandle = handle;
+    psObj->device = this;
+    psObj->refCount = 1;
+    *shader = reinterpret_cast<IDirect3DPixelShader9*>(psObj);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9* pShader) {
+    auto* ps = reinterpret_cast<D3D9PixelShader*>(pShader);
+    if (ps == pixelShader_) return D3D_OK;
+    if (pixelShader_) { releasePixelShader(pixelShader_); pixelShader_ = nullptr; }
+    pixelShader_ = ps;
+    if (pixelShader_) { pixelShader_->AddRef(); }
+
+    if (renderer_ && pixelShader_) {
+        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+        unsigned handle = gl->findProgramHandle(pixelShader_->glProgram);
+        if (handle) gl->useProgram(handle);
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9** ppShader) {
+    if (!ppShader) return D3DERR_INVALIDCALL;
+    *ppShader = nullptr;
+    if (pixelShader_) {
+        pixelShader_->AddRef();
+        *ppShader = reinterpret_cast<IDirect3DPixelShader9*>(pixelShader_);
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetPixelShaderConstantF(UINT reg_idx, const float* data, UINT count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!data || count == 0) return D3DERR_INVALIDCALL;
+    static_cast<gfx::GLES3Renderer*>(renderer_)->setFloatConstants(1, reg_idx, data, (int)count);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetPixelShaderConstantF(UINT, float*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetPixelShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
+HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
+HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
+
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9*) { return D3D_OK; }
 HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9**) {
     return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::CreatePixelShader(const DWORD*, IDirect3DPixelShader9**) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9*) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9**) {
-    return D3DERR_NOTAVAILABLE;
-}
-
-HRESULT D3D9Device::SetPixelShaderConstantF(UINT, const float*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShaderConstantF(UINT, float*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetPixelShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) {
-    return D3DERR_NOTAVAILABLE;
-}
 
 HRESULT D3D9Device::DrawRectPatch(UINT, const float*, const D3DRECTPATCH_INFO*) {
     return D3DERR_NOTAVAILABLE;

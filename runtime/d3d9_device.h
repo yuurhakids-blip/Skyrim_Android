@@ -341,6 +341,40 @@ private:
     friend uint32_t block_bytes(uint32_t f);
     friend void releaseSurface(struct D3D9Surface* surf);
     friend void releaseWrapper(struct D3D9SurfaceWrapper* wrapper);
+    friend void releaseVertexShader(struct D3D9VertexShader* vs);
+    friend void releasePixelShader(struct D3D9PixelShader* ps);
+
+    // Phase 3: shader objects
+    struct D3D9VertexShader* vertexShader_ = nullptr;
+    struct D3D9PixelShader* pixelShader_ = nullptr;
 };
+
+// ============================================================
+// Phase 3: Shader objects (basic GLSL stubs to fix black screen)
+// Full translatePS/generateFFVS/generateFFPS port deferred to next Ghidra evidence.
+// ============================================================
+
+struct D3D9VertexShader {
+    uint32_t glProgram = 0;     // raw GL program name
+    uint32_t poolHandle = 0;    // renderer program pool handle
+    uint32_t refCount = 1;
+    class D3D9Device* device = nullptr;
+
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+struct D3D9PixelShader {
+    uint32_t glProgram = 0;     // raw GL program name
+    uint32_t poolHandle = 0;    // renderer program pool handle
+    uint32_t refCount = 1;
+    class D3D9Device* device = nullptr;
+
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+inline void releaseVertexShader(D3D9VertexShader* vs);
+inline void releasePixelShader(D3D9PixelShader* ps);
 
 IDirect3D9* D3D9Create9();
