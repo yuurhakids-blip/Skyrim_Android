@@ -510,6 +510,7 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 | Add dxvk_native_surface stub | ✅ Done (commit 6bfdc1c) |
 | Add FFmpeg prebuilt libraries (libavcodec.so, libavutil.so) | ✅ Done (commit f80f5d8) - from reference 0.60.4 APK (FFmpeg 6.1.1) |
 | Add ffmpeg/ directory to CMake | ✅ Done (commit f80f5d8) |
-| Fix CI linker path to prebuilt FFmpeg | ⏳ Testing (CI build 53025634186 running) |
-| CI build 53025634186 | ⏳ Running |
+| Fix CI linker path to prebuilt FFmpeg | ✅ Done (commit cb3c85a) - use CMAKE_SOURCE_DIR relative path |
+| Fix duplicate @Override in SkyrimActivity.java | ✅ Done (commit c313ebc) |
+| CI build 53028025539 | ✅ **SUCCESS** (commit c313ebc) |
 | User downloads APK, test black screen | ⏳ Pending |
