@@ -31,5 +31,3 @@ target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-ch
 # (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
 # DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
 target_link_libraries(main PRIVATE SDL2 avcodec avutil m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)
-# Ensure FFmpeg is built before linking main
-add_dependencies(main ffmpeg)
