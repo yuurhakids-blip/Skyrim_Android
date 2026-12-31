@@ -13,14 +13,14 @@ Guest ABI (B_* shims in `runtime/d3d9_bridge.cpp`/`d3d9_bridge_gen.cpp`) stays i
 
 ## Surface (evidence-verified, run 52697129120)
 
-### Device vtable (R2 `0x79f3f08`, Ghidra `0x7af3f08`) — 122 slots = 3 IUnknown + 119 = exactly standard `IDirect3DDevice9` (d3d9.h)
+### Device vtable (R2 `0x79f3f08`, Ghidra `0x7af3f08`) — 119 standard slots (0..118 = 3 IUnknown + 116 device methods, exactly `IDirect3DDevice9` in d3d9.h) + 2 extra destructor slots (119 `078d11e0`, 120 `078d1930`; slot 121 = next object's data)
 
 Full slot -> function map (Ghidra addrs) in `analysis/decompiled/functions-52697129120.txt` lines 5/11/17/23.
 
 - Real core slots: 2 Release=`078ca984`, 16 Reset=`078cab24`, 17 Present=`078cabf4`, 18=`078cb6b4`, 23 CreateTexture=`078cb6fc`, 35 ColorFill/Clear=`078cc83c`, 37 SetRenderTarget=`078cccb0`, 38=`078ccea0`, 39 SetDepthStencilSurface=`078ccefc`, 40 GetDepthStencilSurface=`078ccfcc`, 43=`078cd018`, 81 DrawPrimitive=`078cea98`, 82 DrawIndexedPrimitive=`078ceafc`.
 - Shared helper: `0771b2a0` (R2) = empty `ret` (MT endPass) fills slots 11/21/22.
 - Stub `0789f4fc` (Ghidra; named createTextureObject, `mov w0,wzr`) fills ~25 slots -> port returns 0.
-- Slots 122+ = next object's data (typeinfo etc.), not vtable.
+- Slots 119/120 = extra destructors (C++ delete), not part of `IDirect3DDevice9`; slot 121+ = next object's data (typeinfo etc.). Standard slots only: 94 real, 22 stub (`0789f4fc`), 3 empty (`0771b2a0`: slots 11/21/22).
 
 ### D3D9 object vtable (R2 `0x79f3e08`, Ghidra `0x7af3e08`) — 19 slots (run 52695521572)
 
@@ -95,7 +95,7 @@ Device object total 0x4310 bytes.
 ## Phases
 
 ### 0. Evidence completion
-- [x] Slot map written down: all 122 device slots + 19 D3D9 slots -> stub vs real -> method.
+- [x] Slot map written down: 119 standard device slots (+2 extra dtor slots) + 19 D3D9 slots -> stub vs real -> method.
 - [x] Read full DrawIndexedPrimitive body (functions-52697878688.txt): bbox cull (center/radius via FUN_078e4698, threshold +0x4294), simplify batching (+0x4298, dedup mesh +0x68/+0x70, states 0..3, caps +0x42e4<0x17, +0x42e0<0xc), decl cache +0x37e0 (renderer +0x240), dispatch +0x1b8/+0x100/+0x108, stats +0x429c..+0x42d0.
 - [x] Read init helpers: FUN_078c983c (build RT/DS 0xb20B + wrappers 0x30B), FUN_078c9ab4 (state reset: memset 0x3274 @ +0x78, defaults, push renderer slots 22/32/33/51/52/53), FUN_078ca51c (release RT cache +0x3398..0x33b8, renderer +0xb8 1/2).
 - [x] Read FUN_078cc83c (ColorFill: compressed mem-clear + renderer +0xb8/+0xe0/+0x50/+0x60, pipe state cache +0x37f8..+0x3848).
@@ -107,7 +107,7 @@ Gate: every non-stub slot has 0.60.4 pseudocode or is marked stub.
 ### 1. Device skeleton — IN PROGRESS
 - [ ] `runtime/d3d9_device.{h,cpp}` (auto-globbed by `android/app/jni/game/CMakeLists.txt`):
   - `D3D9Root : IDirect3D9` — 17 methods per table above (all small; decompiles in functions-52696562796.txt).
-  - `D3D9Device : IDirect3DDevice9` — 122 methods; phase-1 stubs return reference values; phase 2 fills core.
+  - `D3D9Device : IDirect3DDevice9` — 119 methods (extra dtor slots 119/120 not part of the standard interface, omitted in host C++); phase-1 stubs return reference values; phase 2 fills core.
   - refcount int at member (ref +0x08), D3D9* (ref +0x10), gfx::Renderer* (ref +0x18) — annotated with ref offsets.
 - [ ] `D3D9Create9()`: log gate + 0x10-byte object semantics (port: C++ object, refcount init 1).
 - [ ] `CreateDevice`: renderer via ported factory, 3 init helpers, wrap + return.
@@ -218,6 +218,100 @@ Fills D3DCAPS9 from constants blobs (_DAT_0012xxxx) + driverInfo fields: +0x120 
 
 ### F15 — CreateDevice signature CONFIRMED standard 6-arg
 d3d9.h:198 `CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**)`. Matches reference FUN_078c88ac + bridge B_IDirect3D9_CreateDevice (d3d9_bridge.cpp:346). Device +0x70 = BehaviorFlags (param_5). pp: [0]=BBWidth,[1]=BBHeight,[2]=BBFormat(0->0x16),[3]=BBCount(0->1). Renderer slot 5 resolves 0 sizes; slot 6 gates mismatch.
+
+### F16 — D3D9 root vtable verified complete (R2 0x79f3e08, 19 slots)
+Data at `0x79f3e08`: `78c83d4,78c8408,78c841c,789f4fc,78c8454,78c845c,78c8454,78c8574,78c85f0,78c860c,78c8620,78c87f0,78c8810,789f4fc,78c8854,78c88a4,78c88ac,771b2a0,7892e5c`.
+- slot0 QI `078c83d4`: any riid -> `*ppv=this` + AddRef, S_OK; null ppv -> `0x80004003`.
+- slot1 AddRef `078c8408`: ++refcount (+0x08), return new count.
+- slot2 Release `078c841c`: --refcount; at 0 calls slot18 `07892e5c` (releasing dtor -> `_ZdlPv`), return new count.
+- slot3 RegisterSoftwareDevice = stub `0789f4fc` -> 0.
+- slots4/6 GetAdapterCount/GetAdapterModeCount = `078c8454` -> 1.
+- slot5 GetAdapterIdentifier `078c845c` (F17).
+- slot7 EnumAdapterModes `078c8574`: null pMode -> `0x8876086c`; else `{width,height,60,Format}` from `platform_window()`+SDL_GetWindowSize fallback 1280x720; format = arg3 (standard Format); ignores mode index.
+- slot8 GetAdapterDisplayMode `078c85f0`: tail-calls slot7 `(this,0,0x16,0,pOut)` (i.e. EnumAdapterModes adapter=0, fmt=X8R8G8B8, mode=0, pOut).
+- slot9 CheckDeviceType `078c860c`: returns 0 iff DevType==1 else `0x8876086a`.
+- slot10 CheckDeviceFormat `078c8620` (F20).
+- slot11 CheckDeviceMultiSampleType `078c87f0`: pQualityLevels nonnull -> write 1; MultiSampleType==0 -> 0 else `0x8876086a`.
+- slot12 CheckDepthStencilMatch `078c8810`: lookup Format (arg5) via `FUN_078c93e4`; known && `formatIsDepth(internal)` -> 0 else `0x8876086a`.
+- slot13 CheckDeviceFormatConversion = stub `0789f4fc` -> 0.
+- slot14 GetDeviceCaps `078c8854`: null pCaps or renderer null -> `0x8876086c`; else `FUN_078c9644(renderer->slot4(),pCaps)` and 0.
+- slot15 GetAdapterMonitor `078c88a4` -> nullptr.
+- slot16 CreateDevice `078c88ac` (F21).
+- slot17 extra empty `771b2a0`; slot18 releasing dtor `07892e5c`.
+
+### F17 — GetAdapterIdentifier exact fields/bytes
+Signature standard `(this, Adapter, Flags, D3DADAPTER_IDENTIFIER9*)`. Null pIdentifier -> `0x8876086c`. Renderer singleton getter `078c9230`. `memset(out+0x1f8,0,600)`; `strncpy(out,"gles3",0x1ff)`; if renderer: `strncpy(out+0x200, driverInfo+0x40, 0x1ff)`.
+`out+0x400` gets `\\.\DISPLAY1\0` (rodata file off `0x22c178`, written as overlapping 8B stores at +0x400/+0x408/+0x40f/+0x417), then out[0x438..0x43b]="GYKS", out[0x448]=1, out[0x449..0x44b]=0, out[1099]=0.
+Static guard: `g_gfx_no_resz = getenv("GFX_NO_RESZ")==NULL`; if enabled writes out[0x428..0x42b] = `86 80 00 00` (VendorId 0x8086, Intel).
+Layout D3DADAPTER_IDENTIFIER9 size 1104: Driver 0, Description 0x200, DeviceName 0x400, DriverVersion 0x420, VendorId 0x428, DeviceId 0x42c, SubSysId 0x430, Revision 0x434, DeviceIdentifier GUID 0x438, WHQLLevel 0x448.
+
+### F18 — D3DCAPS9 fill FUN_078c9644 exact (R2 0x77c9644, 504B)
+Writes zeros to all fields first except `[0]=DeviceType=1`, then copies constants (extracted from file blobs; lens table below) and dynamic driverInfo fields at param1 blob offsets:
+- `[0]=1`; exact qword pairs (low word at idx / high word at idx+1): `0x02=0x6002000000020000`, `0x04=0x80000003000003a0`, `0x06=0x0019aff000000001`, `0x08=0x077321900017cef2`, `0x0a=0x00003fff000000ff`, `0x0c=0x000000ff00003fff`, `0x0e=0x0001ec4500084208`, `0x10=0x0703070007030700`, `0x12=0x0000003f07030700`, `0x14=0x0000001f0000003f`, `0x18=0x0000200000000100`, `0x22=0x00080008000001ff`, `0x24=0x0000000803ffffff`, `0x26=0x0000013b00000008`, `0x2d=0x00ffffff00555555`, `0x2f=0x000001fc00000010`, `0x3a=0x000003ff00000001`, `0x3e=0x0000001800000001`, `0x40=0x0000000400000020`, `0x42=0x000000180000001f`, `0x44=0x0000000400000020`, `0x48=0x0000ffff0000ffff`, `0x4a=0x0000800000008000`.
+- Special overrides: `[0x47]=0x07030700`, `[0x3d]=0x03000300`, `[0x1c]=0x501502f9`, `[0x28]=8`, `[0x29]=glslClipMode()?6:0`, `[0x2c]=0x43800000`, `[0x31]=0xfffe0300`, `[0x33]=0xffff0300, [0x34]=0x477fe000` (qword `0x477fe000ffff0300`), `[0x35]=0x41`, `[0x46]=0x200`.
+- dynamic: `[0x16]=[0x17]=[0x1a]=clamp(driverInfo+0x120, 0x1000..0x4000)` (<1 -> 0x1000, >0x3fff -> 0x4000).
+- `[0x1b]=(int)*(float*)(driverInfo+0x13c)`.
+- `[0x32]=clamp(driverInfo+0x134, 1..0x100)` (<1 -> 0x100; >0xff -> 0x100).
+- `[0x3c]=clamp(driverInfo+0x12c, 2..4)` (<2 -> 1; >3 -> 4).
+Input param is renderer->slot4 driverInfo blob pointer (renderer+0x45b8 in ref), not renderer itself. Port uses driverInfo_ + 0 fields (see F24).
+
+### F19 — format lookup FUN_078c93e4 (R2 0x77c93e4, 608B) + exported helper disassembly
+`(int d3dfmt, uint8_t* out) -> bool`: writes out[1]=0; on known format writes internal byte to out[0] and returns 1, else 0.
+Mappings: 0x15->1, 0x16->2, 0x17->5, 0x18->7, 0x19->6, 0x1a->8, 0x1c->9, 0x1f->0x15, 0x20->3, 0x21->4, 0x23->0x16, 0x32->10, 0x33->0xb, 0x3c->0x17, 0x3f->0x18, 0x46/0x49/0x50->0x19, 0x47/0x52->0x1c, 0x4b/0x4f->0x1a, 0x4d/0x53->0x1b, 0x6f..0x74->0xf..0x14, 0x31545844 (DXT1)->0xc, 0x32545844/0x33545844->0xd, 0x34545844/0x35545844->0xe, 0x34324644 (ATI2)->0x11b, 0x36314644 (INST)->0x119, 0x5a544e49 (INTZ)->0x11a.
+Exported helper symbols confirmed with `llvm-nm -D` on pinned libmain: `gfx::formatIsCompressed` R2 0x7817288 = `(b&0xff)==0xe || (b&0xfe)==0xc`; `gfx::formatIsDepth` R2 0x78172a0 = `(uint8_t)((b&0xff)-0x19) < 4`; `gfx::glslClipMode` R2 0x781beb0 reads global int R2 0x8b019f4; `gfx::glslSetClipMode` R2 0x781bea4 writes it; `gfx::g_initError` R2 0x8b00f18 (size 0x100); `gfx::g_constantsUBO` R2 0x8b019f2; `gfx::programCacheStart(Renderer*)` R2 0x783c028; `gfx::preloadShaders(Renderer*,const char*,int)` R2 0x78395a0.
+
+### F20 — CheckDeviceFormat exact gate (FUN_078c8620)
+Args standard `(this, Adapter, DeviceType, AdapterFormat, Usage, RType, CheckFormat)`. Return `0x8876086a` (NOTAVAILABLE) unless:
+- CheckFormat==0x5a534552 ("RESZ"): S_OK iff reszEnabled (`getenv("GFX_NO_RESZ")==NULL`) && RType==1; else NOTAVAILABLE.
+- else renderer nonnull and lookup(CheckFormat) succeeds -> internal byte `b`, depth=`formatIsDepth(b)`:
+  - Usage gate 1: `(Usage&3)==0 || (((Usage&2)==0) ^ depth)`.
+  - if Usage bit16: pass only if `(uint8_t)(b-3) > 0xfd || formatIsCompressed(b)`.
+  - if Usage bit18: pass only if `(uint8_t)(b-3) > 0xfd`.
+  - if Usage bit17: pass only if `(uint8_t)(b-0x12) > 2 || driverInfo[0x148]!=0`.
+  - reject if `RType==5 && depth`.
+  - mode = RType==4 ? 2 : (RType==5 ? 1 : 0); call `renderer->slot16(b, (Usage&3)!=0, mode)`; S_OK iff return bit0 set.
+
+### F21 — CreateDevice exact flow (FUN_078c88ac, 2188B)
+Null pPresentationParameters or ppDevice -> `0x8876086c`; `*ppDevice=0`. Log `"startup: graphics: CreateDevice %ux%u, windowed %d"` with pp[0],pp[1],pp[10]. Renderer=getter; null -> `0x8876086a`.
+`renderer->slot5(&curW,&curH)`; W = pp[0] ? pp[0] : curW; H = pp[1] ? pp[1] : curH. If (W==curW && H==curH) || `renderer->slot6(W,H)` succeeds:
+write pp[0]=W,pp[1]=H; if pp[3]==0 pp[3]=1; if pp[2]==0 pp[2]=0x16.
+`gfx::programCacheStart(renderer)`. If `getenv("GFX_SHADER_PRELOAD")` nonnull: threads = hardware_concurrency(); if hw>=5: t=clamp(hw-2,2,6) (reference code: iVar=hw-2; if >5 iVar=6; if hw<5 iVar=2); `gfx::preloadShaders(renderer,g_game_dir,threads)`.
+Allocate device `operator_new(0x4310)` (not 0x4310B), set vptr device vtable, refcount +8=1, `+0x10=this(D3D9)`, `+0x18=renderer`; AddRef D3D9 via vtable slot1; copy pp 64 bytes (8 qwords) to device+0x20..+0x5f; creation params +0x60 `{AdapterOrdinal=0,DeviceType=1}`, +0x68 hFocusWindow, +0x70 BehaviorFlags; initialize state fields; call `FUN_078c983c` (F13), `FUN_078c9ab4` (state reset), `FUN_078ca51c` (F14); log `"startup: graphics: device created (%dx%d); the game loads its data next"`; `*ppDevice=device`; return 0.
+
+### F22 — Device Release/destructors + early device methods
+Device vtable standard 119 slots 0..118 + extra dtor slots 119=`078d11e0`, 120=`078d1930`; slot 121+ next data.
+Release slot2 `078ca984`: `--*(int*)(this+8)`; if 0 call `vtable[0x3c0]` (slot120 `078d1930`) which calls dtor body `078d11e0` then `operator_delete(this)`; returns new count.
+Early standard methods:
+- slot3 TestCooperativeLevel `078ca9bc` -> `0x80000000`.
+- slot6 GetDirect3D `078ca9c4`: null ppD3D9 -> `0x8876086c`; else `*pp=*(this+0x10)` (AddRef via vtable[1]) -> 0.
+- slot7 GetDeviceCaps `078ca9fc`: null pCaps -> `0x8876086c`; renderer=*(this+0x18); `FUN_078c9644(renderer->slot4(), pCaps)`; 0.
+- slot8 GetDisplayMode `078caa44`: null pMode -> `0x8876086c`; writes `{device+0x20, device+0x24, 60, 0x16}` (DAT_0011ffb8={60,0x16}).
+- slot9 GetCreationParameters `078caa7c`: null -> `0x8876086c`; copy 24 bytes device+0x60..+0x77 -> `{AdapterOrdinal0,DeviceType1,hFocusWindow,BehaviorFlags}`.
+- slot13 CreateAdditionalSwapChain `078caaa8`: if ppSwapChain nonnull `*pp=0`; returns `0x8876086a`.
+- slot14 GetSwapChain `078caabc`: null pp -> `0x8876086c`; if index==0 allocate 0x18 swapchain `{vptr=0x79f4328, refcount+8=1, device+0x10=this}` and return 0; else `*pp=0`, return `0x8876086c`.
+- slot15 GetNumberOfSwapChains `078c8454` -> 1.
+
+### F23 — Swapchain object + vtable
+Swapchain wrapper object size 0x18: vptr, refcount +8 init 1, device +0x10. Vtable R2 `0x79f4328` = 10 standard slots: QI `78c83d4`, AddRef `78c8408`, Release own `78d1c88`, Present `78d1cc0`, GetFrontBufferData stub `789f4fc`, GetBackBuffer `78d1cd0`, GetRasterStatus stub `789f4fc`, GetDisplayMode `78d1cf0`, GetDevice `78ca9c4`, GetPresentParameters `78d1d08`, extra empty `771b2a0`, releasing dtor `7892e5c`. (10 standard + extras as listed.)
+
+### F24 — Renderer singleton getter + driverInfo/global wiring + slot16 exact
+`FUN_078c9230` (R2 0x77c9230): singleton `DAT_08c00e28`; if null: get `platform_window()`; SDL window size fallback w=1280,h=720; log if g_log_level>=1 `"startup: graphics: creating the OpenGL ES 3 context and renderer (window %dx%d)"`; renderer=`gfx::createGLES3Renderer()` (port uses `createGLES3RendererST()` directly for now, documented TODO vs QRenderer/MTRenderer wrappers); if window null or `initialize(window,w,h)` returns false: log `"D3D9: OpenGL ES 3.0 renderer init failed: %s"` with `g_initError[0] ? g_initError : "no window"`, then `rt_fatal("The graphics could not start on this phone: %s. Try the launcher's Advanced tab option \"Compatibility graphics\", and send port/log.txt.", err)`; else `g_constantsUBO = driverInfo[0x14b]`; log `"startup: graphics: renderer ready (%s, %s)"` at driverInfo+0x40,+0xc0; store/return singleton.
+Renderer driverInfo blob: slot4 returns renderer+0x45b8; strings at blob+0/+0x40/+0xc0; dynamic caps fields read by `FUN_078c9644` at blob+0x120,+0x12c,+0x134,+0x13c; CheckDeviceFormat uses blob+0x148; UBO byte blob+0x14b (renderer+0x4703).
+CORRECTION to earlier draft: capability bytes live at renderer offsets +0x46f8/+0x46f9/+0x46fb/+0x46fc/+0x46fd/+0x46fe/+0x46ff/+0x4700, which are **driverInfo blob offsets +0x140..+0x148** (not +0x6fe): blob+0x140 S3TC, +0x141 ASTC, +0x143 bgraTex, +0x144 bgraVtx, +0x145 clipCtl, +0x146 color_buffer_float, +0x147 color_buffer_half_float, +0x148 float_linear, +0x14b UBO. Port needs `driverInfo_` >= 0x14c (widen to 0x160) and populate in Phase 2.
+Slot16 formatIsValid exact (R2 0x77ec9f4): signature `(this, internalFmt w1, flag w2, mode w3)`; base `((fmt-1)&0xff) < 0x1c`; if out-of-range return 0; if flag bit0==0 return 1; if `(mode&0xff)==2` return 0; if `formatIsCompressed(fmt)` return 0; if `(fmt&0xff)>0x18` return 1; bit test `(1<<byte) & 0x1800e00` nonzero -> 0; bit test `(1<<byte) & 0x38000` nonzero -> return `(driverInfo_[0x146]|driverInfo_[0x147])!=0`; bit test `(1<<byte) & 0x1c0000` nonzero -> return `driverInfo_[0x146]!=0`; else 1.
+Current port `runtime/gfx/renderer.h` slot16 is 1-arg `formatIsValid(unsigned fmt)` and `GLES3Renderer::driverInfo_[0x120]`; must widen signature to `(unsigned fmt, bool flag, int mode)`, widen driverInfo_ to 0x160, add exported globals/helpers, fix unreferenced `gles3_present_frame` (`runtime/gfx/gles3_renderer.cpp:251-254`) which calls missing `GLES3Renderer::present()` (only occurrence in repo; confirmed by grep; remove/fix).
+
+### F25 — Bridge custom overrides vs ported root (keep custom changes)
+Existing hand-written bridge overrides intentionally shadow reference root/device behavior for launcher/touch compatibility and must be preserved:
+- `B_IDirect3D9_GetAdapterMonitor` returns `0x00010001` (not reference nullptr).
+- `B_IDirect3D9_GetAdapterIdentifier` post-overrides VendorId/DeviceId via `<save>/gpu_vendor.txt` or `LB_GPU_VENDOR` (keep/intel/nvidia/amd); host method supplies reference defaults.
+- `B_IDirect3D9_GetAdapterModeCount`/`EnumAdapterModes` fully custom list from display.cfg; `GetAdapterDisplayMode` calls host then falls back to window size/X8R8G8B8.
+- `B_IDirect3D9_CheckDeviceFormat`? (not hand-written in bridge; generated forwards standard)
+- `B_IDirect3D9_CreateDevice` rewrites pp via `pp_from_guest` (Windowed=TRUE, hDeviceWindow=platform_window, presentation interval override), flags|=D3DCREATE_MULTITHREADED, writes back only 4 fields, sets g_bb_w/h, hud device.
+- `B_IDirect3DDevice9_GetCreationParameters` hardcodes hFocusWindow=0x00010010 guest-side.
+- `B_IDirect3DDevice9_Reset` wraps pp and hud hooks; `Present` includes touch/hud/view_rect/platform present hook/bisect/trace.
+- `B_IDirect3DDevice9_GetNPatchMode`/swapchain Present/GetPresentParameters/Update*/Lock*/surface DC overrides remain.
+Phase 1 rewires only `shim_Direct3DCreate9` from DXVK `Direct3DCreate9(D3D_SDK_VERSION)` to ported `D3D9Create9()`; DXVK stays linked until Phase 4.
 
 ## Next action (now)
 1. ~~Extract helper + 83-target evidence~~ DONE (F8). Phase 0 gate met except full Present body read.

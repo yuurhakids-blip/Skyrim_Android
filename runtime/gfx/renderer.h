@@ -191,9 +191,15 @@ public:
      * Ghidra argc=6. */
     virtual void slot15() {}
 
-    /* [P] Slot 16 (0x80): formatIsValid. ST = 0x77ec9f4: checks
-     * (fmt-1)&0xff <= 0x1c. Ghidra signature not captured. */
-    virtual bool formatIsValid(unsigned fmt) { return false; }
+    /* [V] Slot 16 (0x80): formatIsValid(unsigned internalFmt, bool flag,
+     * int mode). ST = 0x77ec9f4 exact disassembly: rejects formats outside
+     * (fmt-1)&0xff < 0x1c; flag==0 accepts; mode&0xff==2 rejects; compressed
+     * rejects; >0x18 accepts; then bitmask capability gates on driverInfo
+     * blob +0x146/+0x147 (see GLES3Renderer::formatIsValid). */
+    virtual bool formatIsValid(unsigned fmt, bool flag, int mode) {
+        (void)fmt; (void)flag; (void)mode;
+        return false;
+    }
 
     /* [?] Slot 17 (0x88): ST = 0x77ecac4 (183L big state func, stack
      * struct). Ghidra argc=2. */
@@ -620,5 +626,23 @@ public:
  *   createGLES3Renderer()   @ 0x78040e0 — QRenderer (alloc 0x6a0) or
  *       MTRenderer (alloc 0x10) depending on GFX_NO_GL_THREAD.
  * Implementations land with roadmap step 3. */
+
+/* [V] Exported globals/helpers in pinned 0.60.4:
+ *   g_initError    @ R2 0x8b00f18 (0x100-byte message buffer)
+ *   g_constantsUBO @ R2 0x8b019f2 (byte flag read from driverInfo+0x14b)
+ *   formatIsCompressed @ R2 0x7817288
+ *   formatIsDepth      @ R2 0x78172a0
+ *   glslClipMode/glslSetClipMode @ R2 0x781beb0/0x781bea4
+ *   programCacheStart @ R2 0x783c028
+ *   preloadShaders    @ R2 0x78395a0
+ */
+extern char g_initError[0x100];
+extern unsigned char g_constantsUBO;
+bool formatIsCompressed(unsigned fmt);
+bool formatIsDepth(unsigned fmt);
+int glslClipMode();
+void glslSetClipMode(int mode);
+void programCacheStart(Renderer* renderer);
+void preloadShaders(Renderer* renderer, const char* gameDir, int threads);
 
 } // namespace gfx

@@ -46,6 +46,7 @@ public:
     void getSurfaceSize(int* outW, int* outH) override;
     bool checkSurfaceSize(unsigned width, unsigned height) override;
     void querySurfaceSize(int* outW, int* outH) override;
+    bool formatIsValid(unsigned fmt, bool flag, int mode) override;
 
     /* ---- program/pipeline path (slots 31..54) ---- */
     void setVertexDecl(unsigned handle) override;
@@ -385,7 +386,11 @@ private:
     int surfaceWidth_ = 0;
     int surfaceHeight_ = 0;
     bool surfaceSizeValid_ = false;
-    char driverInfo_[0x120] = {};
+    /* Reference driverInfo blob sits at renderer+0x45b8. Offsets used by the
+     * D3D9 bridge: strings 0/0x40/0xc0; caps 0x120/0x12c/0x134/0x13c/0x148;
+     * feature bytes 0x140/0x141/0x143/0x144/0x145/0x146/0x147/0x148;
+     * constants-UBO byte 0x14b. Keep enough bytes for all of them. */
+    char driverInfo_[0x160] = {};
 };
 
 /* Factory: reference createGLES3RendererST @ 0x77e6ab8 returns a

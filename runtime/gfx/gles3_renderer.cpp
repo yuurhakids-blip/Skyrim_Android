@@ -84,6 +84,37 @@ static void gfxLog(const char* fmt, ...) {
 }
 
 // ---------------------------------------------------------------------------
+// Reference-exported globals/helpers (R2 symbols verified via llvm-nm -D).
+// ---------------------------------------------------------------------------
+char g_initError[0x100] = {};
+unsigned char g_constantsUBO = 0;
+static int g_clipMode = 0;
+
+/* R2 0x7817288: (fmt&0xff)==0xe || (fmt&0xfe)==0xc */
+bool formatIsCompressed(unsigned fmt) {
+    const unsigned b = fmt & 0xffu;
+    return b == 0x0eu || (fmt & 0xfeu) == 0x0cu;
+}
+
+/* R2 0x78172a0: (uint8_t)((fmt&0xff)-0x19) < 4 */
+bool formatIsDepth(unsigned fmt) {
+    return static_cast<uint8_t>((fmt & 0xffu) - 0x19u) < 4u;
+}
+
+/* R2 0x781beb0 / 0x781bea4 */
+int glslClipMode() { return g_clipMode; }
+void glslSetClipMode(int mode) { g_clipMode = mode; }
+
+/* [TODO-PORT] R2 0x783c028 programCacheStart / R2 0x78395a0 preloadShaders:
+ * shader cache persistence and preload worker pool land with the shader
+ * translation path (roadmap phase 3). The reference calls them from
+ * CreateDevice; a no-op here preserves the Phase-1 device lifecycle. */
+void programCacheStart(Renderer* renderer) { (void)renderer; }
+void preloadShaders(Renderer* renderer, const char* gameDir, int threads) {
+    (void)renderer; (void)gameDir; (void)threads;
+}
+
+// ---------------------------------------------------------------------------
 // Renderer base destructor. Declared (not defined) in renderer.h; defining it
 // here makes it the key function that anchors gfx::Renderer's typeinfo/vtable.
 // ---------------------------------------------------------------------------
@@ -244,15 +275,31 @@ void GLES3Renderer::querySurfaceSize(int* outW, int* outH) {
     getSurfaceSize(outW, outH);
 }
 
+/* Slot 16 (R2 0x77ec9f4) exact disassembly port. */
+bool GLES3Renderer::formatIsValid(unsigned fmt, bool flag, int mode) {
+    const unsigned byte = fmt & 0xffu;
+    if (((fmt - 1u) & 0xffu) >= 0x1cu) return false;
+    if (!flag) return true;
+    if ((mode & 0xff) == 2) return false;
+    if (formatIsCompressed(fmt)) return false;
+    if (byte > 0x18u) return true;
+    const unsigned bit = 1u << byte;
+    if (bit & 0x1800e00u) return false;
+    if (bit & 0x38000u) {
+        const unsigned char* info =
+            reinterpret_cast<const unsigned char*>(driverInfo_);
+        return (info[0x146] | info[0x147]) != 0;
+    }
+    if (bit & 0x1c0000u) {
+        const unsigned char* info =
+            reinterpret_cast<const unsigned char*>(driverInfo_);
+        return info[0x146] != 0;
+    }
+    return true;
+}
+
 GLES3Renderer* GLES3Renderer::create() { return new GLES3Renderer(); }
 GLES3Renderer* createGLES3RendererST() { return GLES3Renderer::create(); }
-
-extern "C" {
-void gles3_present_frame(void) {
-    static GLES3Renderer s_renderer;
-    s_renderer.present();
-}
-}
 GLES3Renderer::ProgramEntry* GLES3Renderer::resolveEntry(unsigned handle) {
     if (isPipelineHandle(handle)) {
         unsigned idx = handle - 0x40000000u;

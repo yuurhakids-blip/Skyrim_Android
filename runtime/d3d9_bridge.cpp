@@ -857,12 +857,14 @@ void B_IDirect3DSurface9_ReleaseDC(CPU *c) { RET(D3DERR_INVALIDCALL, 2); }
 // ---------------------------------------------------------------- entry point
 void d3d9_register_vtables(void);
 
+IDirect3D9* D3D9Create9();
+
 static void shim_Direct3DCreate9(CPU *c) {
     static bool init = false;
     if (!init) { d3d9_register_vtables(); init = true; }
     LOG("Direct3DCreate9(%u)", ARG(0));
     rt_host_affinity_begin();
-    IDirect3D9 *d3d = Direct3DCreate9(D3D_SDK_VERSION);
+    IDirect3D9 *d3d = D3D9Create9();
     rt_host_affinity_end();
     RET(d3d9_wrap(d3d, IFACE_IDirect3D9), 1);
 }
