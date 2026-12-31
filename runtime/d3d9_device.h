@@ -23,6 +23,54 @@ class Renderer;
 struct D3D9Surface;
 struct D3D9SurfaceWrapper;
 
+class D3D9Root : public IDirect3D9 {
+public:
+    D3D9Root();
+    virtual ~D3D9Root();
+
+    STDMETHOD(QueryInterface)(THIS_ REFIID riid, void** ppvObject) override;
+    STDMETHOD_(ULONG, AddRef)(THIS) override;
+    STDMETHOD_(ULONG, Release)(THIS) override;
+
+    STDMETHOD(RegisterSoftwareDevice)(THIS_ void* pInitializeFunction) override;
+    STDMETHOD_(UINT, GetAdapterCount)(THIS) override;
+    STDMETHOD(GetAdapterIdentifier)(THIS_ UINT Adapter, DWORD Flags,
+                                     D3DADAPTER_IDENTIFIER9* pIdentifier) override;
+    STDMETHOD_(UINT, GetAdapterModeCount)(THIS_ UINT Adapter, D3DFORMAT Format) override;
+    STDMETHOD(EnumAdapterModes)(THIS_ UINT Adapter, D3DFORMAT Format, UINT Mode,
+                                D3DDISPLAYMODE* pMode) override;
+    STDMETHOD(GetAdapterDisplayMode)(THIS_ UINT Adapter, D3DDISPLAYMODE* pMode) override;
+    STDMETHOD(CheckDeviceType)(THIS_ UINT iAdapter, D3DDEVTYPE DevType,
+                               D3DFORMAT DisplayFormat, D3DFORMAT BackBufferFormat,
+                               WINBOOL bWindowed) override;
+    STDMETHOD(CheckDeviceFormat)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
+                                 D3DFORMAT AdapterFormat, DWORD Usage,
+                                 D3DRESOURCETYPE RType, D3DFORMAT CheckFormat) override;
+    STDMETHOD(CheckDeviceMultiSampleType)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
+                                          D3DFORMAT SurfaceFormat, BOOL Windowed,
+                                          D3DMULTISAMPLE_TYPE MultiSampleType,
+                                          DWORD* pQualityLevels) override;
+    STDMETHOD(CheckDepthStencilMatch)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
+                                      D3DFORMAT AdapterFormat,
+                                      D3DFORMAT RenderTargetFormat,
+                                      D3DFORMAT DepthStencilFormat) override;
+    STDMETHOD(CheckDeviceFormatConversion)(THIS_ UINT Adapter, D3DDEVTYPE SourceType,
+                                           D3DDEVTYPE TargetType, D3DFORMAT SourceFormat,
+                                           D3DFORMAT TargetFormat) override;
+    STDMETHOD(GetDeviceCaps)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
+                             D3DCAPS9* pCaps) override;
+    STDMETHOD(GetAdapterMonitor)(THIS_ UINT Adapter, HMONITOR* pMonitor) override;
+    STDMETHOD(CreateDevice)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow,
+                            DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters,
+                            IDirect3DDevice9** ppReturnedDeviceInterface) override;
+
+private:
+    LONG refCount_ = 1;
+};
+
+struct D3D9Surface;
+struct D3D9SurfaceWrapper;
+
 class D3D9SwapChain : public IDirect3DSwapChain9 {
 public:
     D3D9SwapChain(class D3D9Device* device);
@@ -46,7 +94,7 @@ public:
 
 private:
     LONG refCount_ = 1;
-    D3D9Device* device_ = nullptr;
+    class D3D9Device* device_ = nullptr;
 };
 
 class D3D9Device : public IDirect3DDevice9 {
