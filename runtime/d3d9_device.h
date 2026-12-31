@@ -183,6 +183,14 @@ public:
     STDMETHOD(DeletePatch)(THIS_ UINT Handle) override;
     STDMETHOD(CreateQuery)(THIS_ D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) override;
 
+// Forward declarations
+struct D3D9Surface;
+struct D3D9SurfaceWrapper;
+
+class D3D9Device : public IDirect3DDevice9 {
+public:
+    // ... (all the STDMETHOD declarations)
+
 private:
     LONG refCount_ = 1;
     IDirect3D9* d3d_;
@@ -193,11 +201,11 @@ private:
     IDirect3DSwapChain9* swapChain_ = nullptr;
 
     // Phase 2: Surface management (ref offsets from 0.60.4)
-    void* bbSurface_ = nullptr;         // +0x3378 backbuffer surface (0xb20)
-    void* dsSurface_ = nullptr;         // +0x3380 depth-stencil surface (0xb20)
-    void* bbWrapper_ = nullptr;         // +0x3388 backbuffer wrapper (0x30, vtable 0x7af4610)
-    void* dsWrapper_ = nullptr;         // +0x3390 depth-stencil wrapper (0x30)
-    void* rtCache_[5] = {nullptr};      // +0x3398..+0x33b8 RT cache (5 ptrs)
+    D3D9Surface* bbSurface_ = nullptr;         // +0x3378 backbuffer surface (0xb20)
+    D3D9Surface* dsSurface_ = nullptr;         // +0x3380 depth-stencil surface (0xb20)
+    D3D9SurfaceWrapper* bbWrapper_ = nullptr;  // +0x3388 backbuffer wrapper (0x30, vtable 0x7af4610)
+    D3D9SurfaceWrapper* dsWrapper_ = nullptr;  // +0x3390 depth-stencil wrapper (0x30)
+    D3D9SurfaceWrapper* rtCache_[5] = {nullptr}; // +0x3398..+0x33b8 RT cache (5 ptrs)
 
     // Viewport / render state
     int viewportWidth_ = 0;             // +0x2fc8/+0x2fcc
@@ -205,14 +213,14 @@ private:
     uint32_t rtDirty_ = 0;              // +0x33c0 RT dirty flags
     uint32_t frameCount_ = 0;           // +0x35f8 frame counter
 
-    // Friend helper functions in anonymous namespace (defined in .cpp)
+    // Friend helper functions (defined in .cpp)
     friend void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp);
     friend void initHelper2_ResetState(D3D9Device* device);
     friend void initHelper3_BindBackbuffer(D3D9Device* device);
     friend bool is_dxt(uint32_t f);
     friend uint32_t block_bytes(uint32_t f);
-    friend void releaseSurface(void* surf);
-    friend void releaseWrapper(void* wrapper);
+    friend void releaseSurface(D3D9Surface* surf);
+    friend void releaseWrapper(D3D9SurfaceWrapper* wrapper);
 };
 
 IDirect3D9* D3D9Create9();

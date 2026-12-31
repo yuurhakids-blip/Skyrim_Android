@@ -251,19 +251,19 @@ gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 
         // Release old wrappers +0x3388/+0x3390 and surfaces +0x3378/+0x3380
         if (device->bbWrapper_) {
-            releaseWrapper(static_cast<D3D9SurfaceWrapper*>(device->bbWrapper_));
+            releaseWrapper(device->bbWrapper_);
             device->bbWrapper_ = nullptr;
         }
         if (device->dsWrapper_) {
-            releaseWrapper(static_cast<D3D9SurfaceWrapper*>(device->dsWrapper_));
+            releaseWrapper(device->dsWrapper_);
             device->dsWrapper_ = nullptr;
         }
         if (device->bbSurface_) {
-            releaseSurface(static_cast<D3D9Surface*>(device->bbSurface_));
+            releaseSurface(device->bbSurface_);
             device->bbSurface_ = nullptr;
         }
         if (device->dsSurface_) {
-            releaseSurface(static_cast<D3D9Surface*>(device->dsSurface_));
+            releaseSurface(device->dsSurface_);
             device->dsSurface_ = nullptr;
         }
 
@@ -289,7 +289,7 @@ gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
         // Backbuffer wrapper (0x30) at +0x3388, vtable = 0x7af4610
         device->bbWrapper_ = new D3D9SurfaceWrapper();
         device->bbWrapper_->device = device;
-        device->bbWrapper_->surface = static_cast<D3D9Surface*>(device->bbSurface_);
+        device->bbWrapper_->surface = device->bbSurface_;
         device->bbWrapper_->refCount = 1;
 
         // Depth-stencil surface if enabled
@@ -306,7 +306,7 @@ gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 
             device->dsWrapper_ = new D3D9SurfaceWrapper();
             device->dsWrapper_->device = device;
-            device->dsWrapper_->surface = static_cast<D3D9Surface*>(device->dsSurface_);
+            device->dsWrapper_->surface = device->dsSurface_;
             device->dsWrapper_->refCount = 1;
         }
     }
@@ -355,7 +355,7 @@ gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 
         // +0x3398 = +0x3388 (backbuffer wrapper), AddRef
         if (device->bbWrapper_) {
-            static_cast<D3D9SurfaceWrapper*>(device->bbWrapper_)->AddRef();
+            device->bbWrapper_->AddRef();
             device->rtCache_[0] = device->bbWrapper_;
         }
 
@@ -364,7 +364,7 @@ gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
             device->renderer_->slot24(0, 0, 0);
         } else {
             device->renderer_->slot24(-1, 0, 0);
-            static_cast<D3D9SurfaceWrapper*>(device->dsWrapper_)->AddRef();
+            device->dsWrapper_->AddRef();
             device->rtCache_[1] = device->dsWrapper_;
         }
 
@@ -779,10 +779,10 @@ D3D9Device::~D3D9Device() {
         d3d_->Release();
     }
     // Release surface resources
-    if (bbWrapper_) { releaseWrapper(static_cast<D3D9SurfaceWrapper*>(bbWrapper_)); bbWrapper_ = nullptr; }
-    if (dsWrapper_) { releaseWrapper(static_cast<D3D9SurfaceWrapper*>(dsWrapper_)); dsWrapper_ = nullptr; }
-    if (bbSurface_) { releaseSurface(static_cast<D3D9Surface*>(bbSurface_)); bbSurface_ = nullptr; }
-    if (dsSurface_) { releaseSurface(static_cast<D3D9Surface*>(dsSurface_)); dsSurface_ = nullptr; }
+    if (bbWrapper_) { releaseWrapper(bbWrapper_); bbWrapper_ = nullptr; }
+    if (dsWrapper_) { releaseWrapper(dsWrapper_); dsWrapper_ = nullptr; }
+    if (bbSurface_) { releaseSurface(bbSurface_); bbSurface_ = nullptr; }
+    if (dsSurface_) { releaseSurface(dsSurface_); dsSurface_ = nullptr; }
 }
 
 HRESULT D3D9Device::QueryInterface(REFIID riid, void** ppvObject) {
@@ -929,7 +929,7 @@ HRESULT D3D9Device::GetBackBuffer(UINT iSwapChain, UINT iBackBuffer,
     if (!bbWrapper_) return D3DERR_INVALIDCALL;
 
     // Return the backbuffer wrapper surface
-    static_cast<D3D9SurfaceWrapper*>(bbWrapper_)->AddRef();
+    bbWrapper_->AddRef();
     *ppBackBuffer = static_cast<IDirect3DSurface9*>(bbWrapper_);
     return D3D_OK;
 }
@@ -989,7 +989,7 @@ HRESULT D3D9Device::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface
     *ppZStencilSurface = nullptr;
 
     if (dsWrapper_) {
-        static_cast<D3D9SurfaceWrapper*>(dsWrapper_)->AddRef();
+        dsWrapper_->AddRef();
         *ppZStencilSurface = static_cast<IDirect3DSurface9*>(dsWrapper_);
         return D3D_OK;
     }
