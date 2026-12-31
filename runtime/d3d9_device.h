@@ -191,6 +191,19 @@ private:
     DWORD behaviorFlags_;
     D3DDEVICE_CREATION_PARAMETERS creationParams_;
     IDirect3DSwapChain9* swapChain_ = nullptr;
+
+    // Phase 2: Surface management (ref offsets from 0.60.4)
+    void* bbSurface_ = nullptr;         // +0x3378 backbuffer surface (0xb20)
+    void* dsSurface_ = nullptr;         // +0x3380 depth-stencil surface (0xb20)
+    void* bbWrapper_ = nullptr;         // +0x3388 backbuffer wrapper (0x30, vtable 0x7af4610)
+    void* dsWrapper_ = nullptr;         // +0x3390 depth-stencil wrapper (0x30)
+    void* rtCache_[5] = {nullptr};      // +0x3398..+0x33b8 RT cache (5 ptrs)
+
+    // Viewport / render state
+    int viewportWidth_ = 0;             // +0x2fc8/+0x2fcc
+    int viewportHeight_ = 0;            // +0x2fe0/+0x2fe4
+    uint32_t rtDirty_ = 0;              // +0x33c0 RT dirty flags
+    uint32_t frameCount_ = 0;           // +0x35f8 frame counter
 };
 
 IDirect3D9* D3D9Create9();
