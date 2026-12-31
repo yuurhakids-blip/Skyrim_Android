@@ -1354,6 +1354,13 @@ HRESULT D3D9Device::CreateRenderTarget(UINT Width, UINT Height, D3DFORMAT Format
                                         IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
     return D3DERR_NOTAVAILABLE;
 }
+
+HRESULT D3D9Device::CreateDepthStencilSurface(UINT Width, UINT Height, D3DFORMAT Format,
+                                                D3DMULTISAMPLE_TYPE MultiSample,
+                                                DWORD MultisampleQuality, WINBOOL Discard,
+                                                IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
+    return D3DERR_NOTAVAILABLE;
+}
 HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
                                    IDirect3DSurface9*, const POINT*) {
     return D3DERR_NOTAVAILABLE;
