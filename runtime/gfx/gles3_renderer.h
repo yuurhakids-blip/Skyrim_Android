@@ -101,6 +101,7 @@ public:
                          int count) override;
     void draw(int mode, unsigned first, unsigned count) override;
     void deleteTexture(uint32_t glTexture);
+    void present();  // swap buffers (EGL/SDL)
 
     /* [V] Slot 76 (0x258): ST = 0x77f40fc: enables the secondary pipeline
      * handle pool and the alternate state-slot flags. */

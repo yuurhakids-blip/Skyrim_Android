@@ -1145,6 +1145,12 @@ void GLES3Renderer::deleteTexture(uint32_t glTexture) {
     }
 }
 
+void GLES3Renderer::present() {
+    if (window_ && glContext_) {
+        SDL_GL_SwapWindow(static_cast<SDL_Window*>(window_));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // syncRasterState (ref 0x77f9b20) — sync enable-bit caps 0x3000..0x3005 from
 // rasterDesired_ (+0xc) to rasterApplied_ (+0x14), gated by rasterStateValid_

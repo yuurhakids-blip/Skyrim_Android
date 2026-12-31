@@ -952,6 +952,10 @@ HRESULT D3D9Device::Present(const RECT* src_rect, const RECT* dst_rect,
 
     if (!renderer_) return D3DERR_INVALIDCALL;
     frameCount_++;
+
+    // Swap buffers (EGL/SDL) — required for visible output.
+    static_cast<gfx::GLES3Renderer*>(renderer_)->present();
+
     return D3D_OK;
 }
 
