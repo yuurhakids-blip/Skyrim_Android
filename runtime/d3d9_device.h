@@ -24,6 +24,14 @@ struct D3D9Surface;
 struct D3D9SurfaceWrapper;
 struct D3D9VertexShader;
 struct D3D9PixelShader;
+struct D3D9VertexBuffer;
+struct D3D9IndexBuffer;
+
+// Forward declaration of D3DPLANE (defined in d3d9.h)
+struct D3DPLANE {
+    D3DVECTOR Normal;
+    float Distance;
+};
 
 class D3D9Root : public IDirect3D9 {
 public:
@@ -336,6 +344,43 @@ private:
     int viewportHeight_ = 0;            // +0x2fe0/+0x2fe4
     uint32_t rtDirty_ = 0;              // +0x33c0 RT dirty flags
     uint32_t frameCount_ = 0;           // +0x35f8 frame counter
+
+    // Phase 4: Device state tracking
+    D3DMATRIX transforms_[4] = {};          // D3DTS_* matrices (world, view, proj, texture0)
+    D3DVIEWPORT9 viewport_ = {};          // viewport
+    RECT scissorRect_ = {};               // scissor rect
+    DWORD renderStates_[256] = {};        // D3DRS_* states
+    DWORD samplerStates_[20][16] = {};    // D3DSAMP_* per sampler
+    DWORD textureStageStates_[20][16] = {}; // D3DTSS_* per texture stage
+    UINT streamOffsets_[20] = {};         // stream offsets
+    UINT streamStrides_[20] = {};         // stream strides
+    UINT streamSourceFreqs_[20] = {};     // stream source frequencies
+    IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
+    DWORD fvf_ = 0;                       // FVF
+
+    // Phase 4: material / lights / clip
+    D3DMATERIAL9 material_ = {};          // current material
+    D3DLIGHT9 lights_[8] = {};            // light sources
+    WINBOOL lightEnable_[8] = {};         // light enable flags
+    D3DCLIPSTATUS9 clipStatus_ = {};      // clip status
+    D3DPLANE clipPlanes_[6] = {};         // clip planes
+    DWORD currentTexturePalette_ = 0;     // current texture palette
+
+    // Phase 4: shader constants
+    float vertexShaderConstants_[256][4] = {};   // vertex shader float constants
+    float pixelShaderConstants_[224][4] = {};    // pixel shader float constants
+    int vertexShaderIntConstants_[16][4] = {};   // vertex shader int constants
+    int pixelShaderIntConstants_[16][4] = {};    // pixel shader int constants
+    bool vertexShaderBoolConstants_[16][4] = {}; // vertex shader bool constants
+    bool pixelShaderBoolConstants_[16][4] = {};  // pixel shader bool constants
+
+    // Phase 4: shader objects
+    struct D3D9VertexShader* vertexShader_ = nullptr;
+    struct D3D9PixelShader* pixelShader_ = nullptr;
+
+    // Phase 4: buffer objects
+    D3D9VertexBuffer* vertexBuffers_[20] = {};   // vertex buffer objects
+    D3D9IndexBuffer* indexBuffer_ = nullptr;      // index buffer object
 
     // Friend helper functions (defined in .cpp)
     friend void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp);
