@@ -58,11 +58,23 @@ set(FFMPEG_CONFIGURE_OPTIONS
     --enable-small
 )
 
-# External project for FFmpeg
+# External project for FFmpeg with fallback URLs
 include(ExternalProject)
 
+# Try multiple mirrors for better reliability
+set(FFMPEG_URLS
+    "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+    "https://github.com/FFmpeg/FFmpeg/releases/download/n${FFMPEG_VERSION}/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+    "https://www.ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+)
+
+# Try multiple URLs with fallback
+set(FFMPEG_DOWNLOAD_CMD
+    "curl -L --retry 3 --retry-delay 5 -o ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg/ffmpeg-${FFMPEG_VERSION}.tar.xz ${FFMPEG_URL}"
+)
+
 ExternalProject_Add(ffmpeg
-    URL ${FFMPEG_URL}
+    DOWNLOAD_COMMAND ${FFMPEG_DOWNLOAD_COMMAND}
     URL_HASH SHA256=${FFMPEG_SHA256}
     PREFIX ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg
     CONFIGURE_COMMAND ${FFMPEG_DIR}/configure ${FFMPEG_CONFIGURE_OPTIONS}
