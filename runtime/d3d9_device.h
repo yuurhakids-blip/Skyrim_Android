@@ -16,6 +16,12 @@
 
 #include <d3d9.h>
 
+#ifdef __ANDROID__
+#include <GLES3/gl3.h>
+#else
+#include <GL/gl.h>
+#endif
+
 namespace gfx {
 class Renderer;
 }
