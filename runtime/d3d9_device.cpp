@@ -810,8 +810,8 @@ HRESULT D3D9Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     }
 
     pp_ = *pp;
-    if (pp_->BackBufferCount == 0) pp_->BackBufferCount = 1;
-    if (pp_->BackBufferFormat == D3DFMT_UNKNOWN) pp_->BackBufferFormat = D3DFMT_X8R8G8B8;
+    if (pp_.BackBufferCount == 0) pp_.BackBufferCount = 1;
+    if (pp_.BackBufferFormat == D3DFMT_UNKNOWN) pp_.BackBufferFormat = D3DFMT_X8R8G8B8;
 
     initHelper1_BuildSurfaces(this, pp);
     initHelper2_ResetState(this);
@@ -930,11 +930,6 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
 
 // --- Phase-1 stubs ---
 
-HRESULT D3D9Device::SetCursorProperties(UINT, UINT, IDirect3DSurface9*) { return D3D_OK; }
-void D3D9Device::SetCursorPosition(int, int, DWORD) {}
-WINBOOL D3D9Device::ShowCursor(WINBOOL) { return FALSE; }
-
-HRESULT D3D9Device::CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS*,
                                                IDirect3DSwapChain9**) {
     return D3DERR_NOTAVAILABLE;
 }
