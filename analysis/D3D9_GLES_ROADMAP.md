@@ -474,7 +474,7 @@ Other:
 - CreateTexture — real implementation with BCemu DXT emulation
 - DrawPrimitive, DrawIndexedPrimitive — renderer slot forward
 
-**Black screen fix (commit 79c4b59, CI build 52979453411):**
+**Black screen fix (commit 79c4b59, CI build 52979453411 — FAILED; fixed in 9f5d015, CI build 52980132609 — in progress):**
 
 Root cause: `LauncherActivity extends SkyrimActivity extends SDLActivity` (NOT NativeActivity).
 `android.app.lib_name=main` meta-data is IGNORED because neither activity is actually NativeActivity.
@@ -484,11 +484,14 @@ SDLActivity's built-in SDLMain thread does not reliably call `SDL_main` on all A
 Fix: Added direct JNI bridge from Java to `SDL_main`:
 - `runtime/android_main.cpp`: Added `Java_com_bestrim_skyrim_SkyrimActivity_nativeMain()` that calls `SDL_main(argc, argv)` with proper Java String[] → char** conversion. Added SKYRIM_LOG macro.
 - `android/app/src/main/java/com/bestrim/skyrim/SkyrimActivity.java`: Added `static { System.loadLibrary("main"); }`, `private static native int nativeMain(String[] args)`, and call `nativeMain(getArguments())` in `onCreate()` after library check.
+- `runtime/d3d9_device.h`: Added `struct D3D9VertexShader;` and `struct D3D9PixelShader;` forward declarations (needed by d3d9_shader.cpp).
 
 This ensures `main()` is executed and produces D3D9 logs via SKYRIM_LOG → logcat.
 
+Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward declarations — fixed in commit 9f5d015.
+
 ## Next action (now)
-1. Wait for CI build 52979453411 to complete
+1. Wait for CI build 52980132609 to complete
 2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
 3. Complete remaining Phase 4 stubs (1:1 port from Ghidra evidence)
 4. Phase 5: Full DXVK removal, final wiring, ship
