@@ -8,6 +8,7 @@
 void shadow_flush(void *obj);
 void shadow_forget(void *obj);
 #include "d3d9_bridge.h"
+#include "d3d9_device.h"
 void bc_forget(void *obj);
 bool bc_lock(void *tex, uint32_t sub, uint32_t w, uint32_t h, const RECT *r, DWORD flags, uint32_t out,
              const std::function<HRESULT(D3DLOCKED_RECT *, const RECT *)> &lock, HRESULT *hr);
@@ -856,8 +857,6 @@ void B_IDirect3DSurface9_ReleaseDC(CPU *c) { RET(D3DERR_INVALIDCALL, 2); }
 
 // ---------------------------------------------------------------- entry point
 void d3d9_register_vtables(void);
-
-IDirect3D9* D3D9Create9();
 
 static void shim_Direct3DCreate9(CPU *c) {
     static bool init = false;
