@@ -508,5 +508,8 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 | Add back DXVK header path for d3d9.h | ✅ Done (commit d79017a) |
 | Fix missing D3D9Device methods | ✅ Done (commit 013fc72) |
 | Add dxvk_native_surface stub | ✅ Done (commit 6bfdc1c) |
-| CI build 52994217491 | ⏳ Running |
+| Add FFmpeg prebuilt libraries (libavcodec.so, libavutil.so) | ✅ Done (commit f80f5d8) - from reference 0.60.4 APK (FFmpeg 6.1.1) |
+| Add ffmpeg/ directory to CMake | ✅ Done (commit f80f5d8) |
+| Fix CI linker path to prebuilt FFmpeg | ⏳ Testing (CI build 53025634186 running) |
+| CI build 53025634186 | ⏳ Running |
 | User downloads APK, test black screen | ⏳ Pending |
