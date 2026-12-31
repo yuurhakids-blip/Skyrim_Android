@@ -192,3 +192,5 @@ private:
     D3DDEVICE_CREATION_PARAMETERS creationParams_;
     IDirect3DSwapChain9* swapChain_ = nullptr;
 };
+
+IDirect3D9* D3D9Create9();
