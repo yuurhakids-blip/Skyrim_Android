@@ -491,10 +491,12 @@ This ensures `main()` is executed and produces D3D9 logs via SKYRIM_LOG → logc
 Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward declarations — fixed in commit 9f5d015.
 
 ## Next action (now)
-1. Wait for CI build 52988157300 to complete (struct definition fix)
-2. **Phase 5: Full DXVK removal, final wiring, ship** — STARTING NOW
-   - Remove DXVK linkage from active game path in CMakeLists.txt
-   - Remove DXVK references from platform_sdl.c, main.c, etc.
-   - Complete D3D9 → GLES3Renderer final wiring
-   - Prepare release candidate
+1. Wait for CI build 52988157300 to complete (struct definition fix + DXVK removal)
+2. **Phase 5: Full DXVK removal** — DONE (commit f80f5d8)
+   - Removed add_subdirectory(dxvk) from CMakeLists.txt
+   - Removed dxvk_d3d9 from target_link_libraries
+   - Removed DXVK include paths and DXVK_NATIVE definition
+   - Updated platform_sdl.c comment (OpenGL ES 3 instead of Vulkan/DXVK)
+   - Updated main.c comment (DXVK removed)
 3. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
+4. Phase 5: Final wiring, ship — prepare release candidate
