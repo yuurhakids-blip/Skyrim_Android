@@ -589,3 +589,18 @@ find game folder → start SkyrimActivity("game") → SDLActivity loads
 nativeRunMain("libmain.so","SDL_main",[gameDir]) → SDL_main(2,
 ["app_process",gameDir]) → main() → chdir(gameDir) → check_game_dir →
 platform_init → GLES3 D3D9 renderer.
+
+### F43 — CI 53044503666 FAILED: duplicate JNI symbols; fix = use gen/jni.c
+The 18 JNI bridges (14 Native_* + 4 Pad_*) were ALREADY implemented in
+`gen/jni.c` (tracked in git, 545 lines, ported from the same 0.60.4 reference
+exports documented in its header, incl. nVerifySig + nStatus — a superset of
+the temporary runtime/jni_native.cpp). The earlier audit missed gen/ (searched
+only runtime/ + android/app/jni/). Fix:
+- Deleted runtime/jni_native.cpp (redundant duplicate).
+- d3d9_device.cpp: D3D9Device::Present now calls the existing
+  `plus_present_tick()` (gen/jni.c) so nPresentCounts becomes live; the
+  temporary rt_jni_note_present hooks are gone.
+Known cosmetic gap (pre-existing, gen/jni.c): nFrameMs frame counters
+(g_frame_last_ns/g_frame_count/g_frame_present_*) have no updater yet ->
+returns 0; plus_present_tick was never called before this fix. Follow-up:
+add a frame tick on the present path if the HUD frame-time readout matters.
