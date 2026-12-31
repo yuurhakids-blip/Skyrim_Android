@@ -66,8 +66,9 @@ void ANativeActivity_onCreate(ANativeActivity *activity, void *savedState, size_
     /* Store activity pointer as instance (reference stores state object here) */
     activity->instance = activity;
 
-    /* Start the game via SDL_main (main() is redefined to SDL_main on Android) */
-    SDL_main(0, nullptr);
+    /* Do NOT call SDL_main here - the Java side (SkyrimActivity.onCreate) will call
+     * nativeMain() via JNI, which then calls SDL_main. Calling SDL_main here
+     * causes a crash because the Java side hasn't set up yet. */
 }
 
 } // extern "C"
