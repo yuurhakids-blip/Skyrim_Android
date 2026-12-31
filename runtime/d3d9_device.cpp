@@ -20,8 +20,7 @@ void SDL_GetWindowSize(void* window, int* w, int* h);
 // disassembly R2 0x77c9230 / 0x77c9644 / 0x77ec9f4.
 // ---------------------------------------------------------------------------
 
-namespace {
-    gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
+gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
         int w = 1280, h = 720;
         void* win = platform_window();
         if (win) {
@@ -378,7 +377,6 @@ namespace {
         // RT dirty |= 3
         device->rtDirty_ |= 3;
     }
-}
 
 // ---------------------------------------------------------------------------
 // D3D9SwapChain Implementation

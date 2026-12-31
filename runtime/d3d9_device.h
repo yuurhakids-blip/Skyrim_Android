@@ -204,6 +204,15 @@ private:
     int viewportHeight_ = 0;            // +0x2fe0/+0x2fe4
     uint32_t rtDirty_ = 0;              // +0x33c0 RT dirty flags
     uint32_t frameCount_ = 0;           // +0x35f8 frame counter
+
+    // Friend helper functions in anonymous namespace (defined in .cpp)
+    friend void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp);
+    friend void initHelper2_ResetState(D3D9Device* device);
+    friend void initHelper3_BindBackbuffer(D3D9Device* device);
+    friend bool is_dxt(uint32_t f);
+    friend uint32_t block_bytes(uint32_t f);
+    friend void releaseSurface(void* surf);
+    friend void releaseWrapper(void* wrapper);
 };
 
 IDirect3D9* D3D9Create9();
