@@ -446,7 +446,8 @@ int main(int argc, char **argv) {
     mprotect(MEM, 0x10000, PROT_NONE);
     rt_init_shims();
     { extern void rt_watchdog_start(void); rt_watchdog_start(); }
-    /* dxvk writes its pipeline state cache to the working directory; keep the game folder clean */
+    /* DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
+     * These env vars are harmless fallbacks if DXVK is loaded by another module. */
     if (!getenv("DXVK_STATE_CACHE_PATH")) setenv("DXVK_STATE_CACHE_PATH", g_save_dir, 1);
     /* 0.2.6: no compile status HUD (as in 0.1.5); DXVK_HUD=portstatus enables it. */
     check_game_dir();

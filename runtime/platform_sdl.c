@@ -1,4 +1,4 @@
-/* Host platform layer on SDL2: window (Vulkan surface for DXVK), event pump.
+/* Host platform layer on SDL2: window (OpenGL ES 3 surface for GLES3 renderer), event pump.
  * The same code runs on desktop Linux and on Android. */
 #include "game.h"
 #include "rt.h"

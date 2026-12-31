@@ -23,11 +23,11 @@ set_source_files_properties(${D3DC_SRC} PROPERTIES COMPILE_OPTIONS "-O2")
 
 add_library(main SHARED ${RT_SRC} ${RT_CXX} ${GFX_SRC} $<TARGET_OBJECTS:lbgen>)
 target_include_directories(main PRIVATE ${PORT}/runtime ${PORT}/gen ../sdlinc
-    ../dxvk/include/native/directx ../dxvk/include/native/windows ../dxvk/include/native)
-target_compile_definitions(main PRIVATE DXVK_NATIVE GAME_SKYRIM)
+    ../dxvk/include/native/windows ../dxvk/include/native)
+target_compile_definitions(main PRIVATE GAME_SKYRIM)
 target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-char -Wno-everything
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
 # Link exactly like the reference libmain.so: DT_NEEDED libEGL.so + libGLESv3.so
 # (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
-# Keep current D3D9 bridge linked to DXVK until GLES bridge is complete.
-target_link_libraries(main PRIVATE SDL2 dxvk_d3d9 m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)
+# DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
+target_link_libraries(main PRIVATE SDL2 m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)

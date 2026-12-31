@@ -491,26 +491,10 @@ This ensures `main()` is executed and produces D3D9 logs via SKYRIM_LOG → logc
 Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward declarations — fixed in commit 9f5d015.
 
 ## Next action (now)
-1. Fix CI build failures (build 52980132609 failed)
-2. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
-3. **Phase 4 stubs now implemented** (from functions-52709775102.txt evidence):
-   - Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState
-   - SetViewport/GetViewport, SetTransform/GetTransform, MultiplyTransform
-   - SetScissorRect/GetScissorRect, SetMaterial/GetMaterial
-   - SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane
-   - SetClipStatus/GetClipStatus, SetTexture/GetTexture
-   - SetCurrentTexturePalette/GetCurrentTexturePalette, SetStreamSource/GetStreamSource
-   - SetStreamSourceFreq/GetStreamSourceFreq, SetIndices/GetIndices
-   - SetVertexDeclaration/GetVertexDeclaration, SetFVF/GetFVF
-   - SetVertexShader/GetVertexShader, SetPixelShader/GetPixelShader
-   - Set/GetVertexShaderConstantF/I/B, Set/GetPixelShaderConstantF/I/B
-   - BeginScene, EndScene, Clear, DrawPrimitiveUP, DrawIndexedPrimitiveUP
-   - ProcessVertices, DrawRectPatch, DrawTriPatch, DeletePatch, CreateQuery
-   - ValidateDevice, SetPaletteEntries/GetPaletteEntries
-   - CreateVolumeTexture, CreateCubeTexture, CreateVertexBuffer, CreateIndexBuffer
-   - CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, UpdateTexture
-   - GetRenderTargetData, StretchRect, ColorFill, CreateOffscreenPlainSurface
-   - GetRenderTarget, GetFrontBufferData
-4. Remaining stubs (no Ghidra evidence): GetRenderTarget, BeginScene, EndScene,
-   Clear, CreateStateBlock, EndStateBlock, etc. — need Ghidra evidence
-5. Phase 5: Full DXVK removal, final wiring, ship
+1. Wait for CI build 52988157300 to complete (struct definition fix)
+2. **Phase 5: Full DXVK removal, final wiring, ship** — STARTING NOW
+   - Remove DXVK linkage from active game path in CMakeLists.txt
+   - Remove DXVK references from platform_sdl.c, main.c, etc.
+   - Complete D3D9 → GLES3Renderer final wiring
+   - Prepare release candidate
+3. Download APK, run `adb logcat | grep SkyrimNative` to verify main() executes
