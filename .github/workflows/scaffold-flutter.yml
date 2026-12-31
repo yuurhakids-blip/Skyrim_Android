@@ -1,0 +1,57 @@
+name: Scaffold Flutter module (one-shot)
+
+# One-shot job: generates the add-to-app Flutter module scaffold with the
+# real flutter tool (no local SDK on termux — the official SDK is glibc and
+# does not run on bionic). The generated module is committed to flutter-btch;
+# after that all edits are plain text (Dart/Gradle) and CI validates builds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      flutter_version:
+        description: 'Flutter version to pin (AGP 8.1.1 / Gradle 8.1.1 compatible)'
+        required: false
+        default: '3.24.5'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout flutter-btch
+        uses: actions/checkout@v4
+        with:
+          ref: flutter-btch
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ inputs.flutter_version || '3.24.5' }}
+          cache: true
+
+      - name: Create add-to-app module
+        run: |
+          flutter --version
+          flutter create --template module --platforms android \
+            --org com.bestrim --project-name launcher_flutter launcher_flutter
+          cd launcher_flutter
+          flutter pub get
+          echo "==== generated files ===="
+          find . -type f -not -path "./.dart_tool/*" -not -path "./.idea/*" | sort | head -60
+
+      - name: Commit & push scaffold
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add launcher_flutter
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Scaffold launcher_flutter add-to-app module (flutter create --template module, Flutter ${{ inputs.flutter_version || '3.24.5' }})"
+            git push origin flutter-btch
+          fi
