@@ -191,5 +191,5 @@ private:
     D3DPRESENT_PARAMETERS pp_;
     DWORD behaviorFlags_;
     D3DDEVICE_CREATION_PARAMETERS creationParams_;
-    IDirect3DSwapChain9* swpChain_ = nullptr;
+    IDirect3DSwapChain9* swapChain_ = nullptr;
 };

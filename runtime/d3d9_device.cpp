@@ -1,6 +1,6 @@
 // runtime/d3d9_device.cpp — Ported IDirect3D9 and IDirect3DDevice9 implementation
 #include "d3d9_device.h"
-#include "gfx/renderer.h"
+#include "gfx/gles3_renderer.h"
 #include "rt.h"
 #include <cstring>
 #include <cstdlib>
@@ -21,7 +21,7 @@ namespace {
         if (outW) *outW = w;
         if (outH) *outH = h;
 
-        static gfx::Renderer* s_renderer = nullptr;
+        static gfx::GLES3Renderer* s_renderer = nullptr;
         if (!s_renderer) {
             LOG("startup: graphics: creating the OpenGL ES 3 context and renderer (window %dx%d)", w, h);
             s_renderer = gfx::createGLES3RendererST();
