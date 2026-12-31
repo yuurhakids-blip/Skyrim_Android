@@ -507,5 +507,6 @@ Build 52979453411 failed due to missing D3D9VertexShader/D3D9PixelShader forward
 | Remove DXVK from active build path | ✅ Done (commit f80f5d8) |
 | Add back DXVK header path for d3d9.h | ✅ Done (commit d79017a) |
 | Fix missing D3D9Device methods | ✅ Done (commit 013fc72) |
-| CI build 52990869680 | ⏳ Running |
+| Add dxvk_native_surface stub | ✅ Done (commit 6bfdc1c) |
+| CI build 52994217491 | ⏳ Running |
 | User downloads APK, test black screen | ⏳ Pending |
