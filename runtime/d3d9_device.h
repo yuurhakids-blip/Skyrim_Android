@@ -54,12 +54,12 @@ public:
                                       D3DFORMAT AdapterFormat,
                                       D3DFORMAT RenderTargetFormat,
                                       D3DFORMAT DepthStencilFormat) override;
-    STDMETHOD(CheckDeviceFormatConversion)(THIS_ UINT Adapter, D3DDEVTYPE SourceType,
-                                           D3DDEVTYPE TargetType, D3DFORMAT SourceFormat,
+    STDMETHOD(CheckDeviceFormatConversion)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
+                                           D3DFORMAT SourceFormat,
                                            D3DFORMAT TargetFormat) override;
     STDMETHOD(GetDeviceCaps)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType,
                              D3DCAPS9* pCaps) override;
-    STDMETHOD(GetAdapterMonitor)(THIS_ UINT Adapter, HMONITOR* pMonitor) override;
+    STDMETHOD_(HMONITOR, GetAdapterMonitor)(THIS_ UINT Adapter) override;
     STDMETHOD(CreateDevice)(THIS_ UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow,
                             DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters,
                             IDirect3DDevice9** ppReturnedDeviceInterface) override;
