@@ -1383,39 +1383,7 @@ HRESULT D3D9Device::GetStreamSource(UINT, IDirect3DVertexBuffer9**, UINT*, UINT*
 HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
 
-// ---------------------------------------------------------------------------
-// Phase 3: CreateVertexShader/CreatePixelShader (full translatePS/generateFFVS/
-// generateFFPS port deferred to later Ghidra evidence).
-// ---------------------------------------------------------------------------
-
-HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
-                                        IDirect3DVertexShader9** shader) {
-    if (!shader) return D3DERR_INVALIDCALL;
-    *shader = nullptr;
-    if (!renderer_) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    // Compile basic GLSL vertex + fragment shader into one program
-    gfx::AttribBinding bindings[2] = {
-        {0, 0, 0}, // lb_a0 -> position
-        {0, 0, 1}, // lb_a1 -> texcoord
-    };
-    unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, bindings, 2);
-    if (!prog) return D3DERR_INVALIDCALL;
-
-    unsigned handle = gl->registerProgram(0, prog, bindings, 2);
-    if (!handle) return D3DERR_INVALIDCALL;
-
-    D3D9VertexShader* vsObj = new D3D9VertexShader();
-    vsObj->glProgram = prog;
-    vsObj->poolHandle = handle;
-    vsObj->device = this;
-    vsObj->refCount = 1;
-    *shader = reinterpret_cast<IDirect3DVertexShader9*>(vsObj);
-    return D3D_OK;
-}
-
+// Shader objects (CreateVertexShader/CreatePixelShader ported in d3d9_shader.cpp)
 HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9* pShader) {
     auto* vs = reinterpret_cast<D3D9VertexShader*>(pShader);
     if (vs == vertexShader_) return D3D_OK;
@@ -1454,30 +1422,7 @@ HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) { return D3DERR_N
 HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
-                                       IDirect3DPixelShader9** shader) {
-    if (!shader) return D3DERR_INVALIDCALL;
-    *shader = nullptr;
-    if (!renderer_) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    // Compile basic GLSL vertex + fragment shader into one program
-    unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, nullptr, 0);
-    if (!prog) return D3DERR_INVALIDCALL;
-
-    unsigned handle = gl->registerProgram(0, prog, nullptr, 0);
-    if (!handle) return D3DERR_INVALIDCALL;
-
-    D3D9PixelShader* psObj = new D3D9PixelShader();
-    psObj->glProgram = prog;
-    psObj->poolHandle = handle;
-    psObj->device = this;
-    psObj->refCount = 1;
-    *shader = reinterpret_cast<IDirect3DPixelShader9*>(psObj);
-    return D3D_OK;
-}
-
+// Shader objects (CreatePixelShader ported in d3d9_shader.cpp)
 HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9* pShader) {
     auto* ps = reinterpret_cast<D3D9PixelShader*>(pShader);
     if (ps == pixelShader_) return D3D_OK;
