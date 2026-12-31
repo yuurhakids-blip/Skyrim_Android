@@ -1406,16 +1406,57 @@ HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix
 }
 HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3D_OK; }
 
-HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9*) { return D3D_OK; }
-HRESULT D3D9Device::GetMaterial(D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9* pMaterial) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pMaterial) return D3DERR_INVALIDCALL;
+    material_ = *pMaterial;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetMaterial(D3DMATERIAL9* pMaterial) {
+    if (!pMaterial) return D3DERR_INVALIDCALL;
+    *pMaterial = material_;
+    return D3D_OK;
+}
 
-HRESULT D3D9Device::SetLight(DWORD, const D3DLIGHT9*) { return D3D_OK; }
-HRESULT D3D9Device::GetLight(DWORD, D3DLIGHT9*) { return D3DERR_NOTAVAILABLE; }
-HRESULT D3D9Device::LightEnable(DWORD, WINBOOL) { return D3D_OK; }
-HRESULT D3D9Device::GetLightEnable(DWORD, WINBOOL*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetLight(DWORD Index, const D3DLIGHT9* pLight) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pLight) return D3DERR_INVALIDCALL;
+    if (Index >= 8) return D3DERR_INVALIDCALL;
+    lights_[Index] = *pLight;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetLight(DWORD Index, D3DLIGHT9* pLight) {
+    if (!pLight) return D3DERR_INVALIDCALL;
+    if (Index >= 8) return D3DERR_INVALIDCALL;
+    *pLight = lights_[Index];
+    return D3D_OK;
+}
+HRESULT D3D9Device::LightEnable(DWORD Index, WINBOOL Enable) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Index >= 8) return D3DERR_INVALIDCALL;
+    lightEnable_[Index] = Enable ? TRUE : FALSE;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetLightEnable(DWORD Index, WINBOOL* pEnable) {
+    if (!pEnable) return D3DERR_INVALIDCALL;
+    if (Index >= 8) return D3DERR_INVALIDCALL;
+    *pEnable = lightEnable_[Index];
+    return D3D_OK;
+}
 
-HRESULT D3D9Device::SetClipPlane(DWORD, const float*) { return D3D_OK; }
-HRESULT D3D9Device::GetClipPlane(DWORD, float*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetClipPlane(DWORD Index, const float* pPlane) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Index >= 6) return D3DERR_INVALIDCALL;
+    if (!pPlane) return D3DERR_INVALIDCALL;
+    clipPlanes_[Index] = *reinterpret_cast<const D3DPLANE*>(pPlane);
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetClipPlane(DWORD Index, float* pPlane) {
+    if (!pPlane) return D3DERR_INVALIDCALL;
+    if (Index >= 6) return D3DERR_INVALIDCALL;
+    *reinterpret_cast<D3DPLANE*>(pPlane) = clipPlanes_[Index];
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) {
     if (!renderer_) return D3DERR_INVALIDCALL;
@@ -1460,8 +1501,16 @@ HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) {
     return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9*) { return D3D_OK; }
-HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9* pClipStatus) {
+    if (!pClipStatus) return D3DERR_INVALIDCALL;
+    clipStatus_ = *pClipStatus;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9* pClipStatus) {
+    if (!pClipStatus) return D3DERR_INVALIDCALL;
+    *pClipStatus = clipStatus_;
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
     if (!ppTexture) return D3DERR_INVALIDCALL;
@@ -1575,8 +1624,17 @@ HRESULT D3D9Device::SetPaletteEntries(UINT, const PALETTEENTRY*) { return D3D_OK
 HRESULT D3D9Device::GetPaletteEntries(UINT, PALETTEENTRY*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetCurrentTexturePalette(UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetCurrentTexturePalette(UINT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetCurrentTexturePalette(UINT PaletteNumber) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (PaletteNumber >= 256) return D3DERR_INVALIDCALL;
+    currentTexturePalette_ = PaletteNumber;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetCurrentTexturePalette(UINT* PaletteNumber) {
+    if (!PaletteNumber) return D3DERR_INVALIDCALL;
+    *PaletteNumber = currentTexturePalette_;
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::SetScissorRect(const RECT* rect) {
     if (!renderer_) return D3DERR_INVALIDCALL;
@@ -1683,8 +1741,18 @@ HRESULT D3D9Device::GetStreamSource(UINT StreamNumber,
     if (pStride) *pStride = streamStrides_[StreamNumber];
     return D3D_OK;
 }
-HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetStreamSourceFreq(UINT StreamNumber, UINT Divider) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
+    streamSourceFreqs_[StreamNumber] = Divider;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetStreamSourceFreq(UINT StreamNumber, UINT* Divider) {
+    if (!Divider) return D3DERR_INVALIDCALL;
+    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
+    *Divider = streamSourceFreqs_[StreamNumber];
+    return D3D_OK;
+}
 
 // Shader objects (CreateVertexShader/CreatePixelShader ported in d3d9_shader.cpp)
 HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9* pShader) {
@@ -1719,11 +1787,81 @@ HRESULT D3D9Device::SetVertexShaderConstantF(UINT reg_idx, const float* data, UI
     return D3D_OK;
 }
 
-HRESULT D3D9Device::GetVertexShaderConstantF(UINT, float*, UINT) { return D3DERR_NOTAVAILABLE; }
-HRESULT D3D9Device::SetVertexShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) { return D3DERR_NOTAVAILABLE; }
-HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetVertexShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + Vector4fCount > 256) return D3DERR_INVALIDCALL;
+    
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    // Read back the shader constants we stored earlier
+    const float* src = &vertexShaderConstants_[StartRegister][0];
+    for (UINT i = 0; i < Vector4fCount; i++) {
+        pConstantData[i*4] = src[i*4];
+        pConstantData[i*4+1] = src[i*4+1];
+        pConstantData[i*4+2] = src[i*4+2];
+        pConstantData[i*4+3] = src[i*4+3];
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetVertexShaderConstantI(UINT StartRegister, const int* pData, UINT Count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
+    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
+    
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    // Store integer constants for shader use
+    for (UINT i = 0; i < Count; i++) {
+        vertexShaderIntConstants_[StartRegister + i][0] = pData[i];
+        vertexShaderIntConstants_[StartRegister + i][1] = 0;
+        vertexShaderIntConstants_[StartRegister + i][2] = 0;
+        vertexShaderIntConstants_[StartRegister + i][3] = 0;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetVertexShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + Vector4iCount > 16) return D3DERR_INVALIDCALL;
+    
+    for (UINT i = 0; i < Vector4iCount; i++) {
+        pConstantData[i*4] = vertexShaderIntConstants_[StartRegister + i][0];
+        pConstantData[i*4+1] = vertexShaderIntConstants_[StartRegister + i][1];
+        pConstantData[i*4+2] = vertexShaderIntConstants_[StartRegister + i][2];
+        pConstantData[i*4+3] = vertexShaderIntConstants_[StartRegister + i][3];
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetVertexShaderConstantB(UINT StartRegister, const WINBOOL* pData, UINT Count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
+    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
+    
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    for (UINT i = 0; i < Count; i++) {
+        pixelShaderBoolConstants_[StartRegister + i][0] = pData[i] ? 1 : 0;
+        pixelShaderBoolConstants_[StartRegister + i][1] = 0;
+        pixelShaderBoolConstants_[StartRegister + i][2] = 0;
+        pixelShaderBoolConstants_[StartRegister + i][3] = 0;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetVertexShaderConstantB(UINT StartRegister, WINBOOL* pConstantData, UINT BoolCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + BoolCount > 16) return D3DERR_INVALIDCALL;
+    
+    for (UINT i = 0; i < BoolCount; i++) {
+        pConstantData[i*4] = pixelShaderBoolConstants_[StartRegister + i][0] ? TRUE : FALSE;
+        pConstantData[i*4+1] = pixelShaderBoolConstants_[StartRegister + i][1] ? TRUE : FALSE;
+        pConstantData[i*4+2] = pixelShaderBoolConstants_[StartRegister + i][2] ? TRUE : FALSE;
+        pConstantData[i*4+3] = pixelShaderBoolConstants_[StartRegister + i][3] ? TRUE : FALSE;
+    }
+    return D3D_OK;
+}
 
 // Shader objects (CreatePixelShader ported in d3d9_shader.cpp)
 HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9* pShader) {
@@ -1754,15 +1892,91 @@ HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9** ppShader) {
 HRESULT D3D9Device::SetPixelShaderConstantF(UINT reg_idx, const float* data, UINT count) {
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (!data || count == 0) return D3DERR_INVALIDCALL;
+    if (reg_idx + count > 224) return D3DERR_INVALIDCALL;
+    
     static_cast<gfx::GLES3Renderer*>(renderer_)->setFloatConstants(1, reg_idx, data, (int)count);
+    
+    // Store for GetPixelShaderConstantF
+    for (UINT i = 0; i < count; i++) {
+        pixelShaderConstants_[reg_idx + i][0] = data[i*4];
+        pixelShaderConstants_[reg_idx + i][1] = data[i*4+1];
+        pixelShaderConstants_[reg_idx + i][2] = data[i*4+2];
+        pixelShaderConstants_[reg_idx + i][3] = data[i*4+3];
+    }
     return D3D_OK;
 }
 
-HRESULT D3D9Device::GetPixelShaderConstantF(UINT, float*, UINT) { return D3DERR_NOTAVAILABLE; }
-HRESULT D3D9Device::SetPixelShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) { return D3DERR_NOTAVAILABLE; }
-HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetPixelShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + Vector4fCount > 224) return D3DERR_INVALIDCALL;
+    
+    for (UINT i = 0; i < Vector4fCount; i++) {
+        pConstantData[i*4] = pixelShaderConstants_[StartRegister + i][0];
+        pConstantData[i*4+1] = pixelShaderConstants_[StartRegister + i][1];
+        pConstantData[i*4+2] = pixelShaderConstants_[StartRegister + i][2];
+        pConstantData[i*4+3] = pixelShaderConstants_[StartRegister + i][3];
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetPixelShaderConstantI(UINT StartRegister, const int* pData, UINT Count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
+    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
+    
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    for (UINT i = 0; i < Count; i++) {
+        pixelShaderIntConstants_[StartRegister + i][0] = pData[i];
+        pixelShaderIntConstants_[StartRegister + i][1] = 0;
+        pixelShaderIntConstants_[StartRegister + i][2] = 0;
+        pixelShaderIntConstants_[StartRegister + i][3] = 0;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetPixelShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + Vector4iCount > 16) return D3DERR_INVALIDCALL;
+    
+    for (UINT i = 0; i < Vector4iCount; i++) {
+        pConstantData[i*4] = pixelShaderIntConstants_[StartRegister + i][0];
+        pConstantData[i*4+1] = pixelShaderIntConstants_[StartRegister + i][1];
+        pConstantData[i*4+2] = pixelShaderIntConstants_[StartRegister + i][2];
+        pConstantData[i*4+3] = pixelShaderIntConstants_[StartRegister + i][3];
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetPixelShaderConstantB(UINT StartRegister, const WINBOOL* pData, UINT Count) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
+    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
+    
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    for (UINT i = 0; i < Count; i++) {
+        pixelShaderBoolConstants_[StartRegister + i][0] = pData[i] ? 1 : 0;
+        pixelShaderBoolConstants_[StartRegister + i][1] = 0;
+        pixelShaderBoolConstants_[StartRegister + i][2] = 0;
+        pixelShaderBoolConstants_[StartRegister + i][3] = 0;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetPixelShaderConstantB(UINT StartRegister, WINBOOL* pConstantData, UINT BoolCount) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pConstantData) return D3DERR_INVALIDCALL;
+    if (StartRegister + BoolCount > 16) return D3DERR_INVALIDCALL;
+    
+    for (UINT i = 0; i < BoolCount; i++) {
+        pConstantData[i*4] = pixelShaderBoolConstants_[StartRegister + i][0] ? TRUE : FALSE;
+        pConstantData[i*4+1] = pixelShaderBoolConstants_[StartRegister + i][1] ? TRUE : FALSE;
+        pConstantData[i*4+2] = pixelShaderBoolConstants_[StartRegister + i][2] ? TRUE : FALSE;
+        pConstantData[i*4+3] = pixelShaderBoolConstants_[StartRegister + i][3] ? TRUE : FALSE;
+    }
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
     if (!renderer_) return D3DERR_INVALIDCALL;

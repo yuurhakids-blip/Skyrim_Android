@@ -103,6 +103,95 @@ private:
     class D3D9Device* device_ = nullptr;
 };
 
+// Standalone vertex buffer class
+struct D3D9VertexBuffer {
+    uint32_t glBuffer = 0;
+    uint32_t size = 0;
+    uint32_t usage = 0;
+    uint32_t fvf = 0;
+    uint8_t* lockPtr = nullptr;
+    uint32_t lockOffset = 0;
+    uint32_t lockSize = 0;
+    uint32_t lockFlags = 0;
+    bool locked = false;
+    uint32_t refCount = 1;
+
+    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+        if (!ppData) return D3DERR_INVALIDCALL;
+        if (locked) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+        void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        lockPtr = static_cast<uint8_t*>(ptr);
+        lockOffset = Offset;
+        lockSize = Size;
+        lockFlags = Flags;
+        locked = true;
+        *ppData = ptr;
+        return D3D_OK;
+    }
+    HRESULT Unlock() {
+        if (!locked) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+        lockPtr = nullptr;
+        lockOffset = 0;
+        lockSize = 0;
+        lockFlags = 0;
+        locked = false;
+        return D3D_OK;
+    }
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+// Standalone index buffer class
+struct D3D9IndexBuffer {
+    uint32_t glBuffer = 0;
+    uint32_t size = 0;
+    D3DFORMAT format = D3DFMT_INDEX16;
+    uint8_t* lockPtr = nullptr;
+    uint32_t lockOffset = 0;
+    uint32_t lockSize = 0;
+    uint32_t lockFlags = 0;
+    bool locked = false;
+    uint32_t refCount = 1;
+
+    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+        if (!ppData) return D3DERR_INVALIDCALL;
+        if (locked) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
+        void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        lockPtr = static_cast<uint8_t*>(ptr);
+        lockOffset = Offset;
+        lockSize = Size;
+        lockFlags = Flags;
+        locked = true;
+        *ppData = ptr;
+        return D3D_OK;
+    }
+    HRESULT Unlock() {
+        if (!locked) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+        lockPtr = nullptr;
+        lockOffset = 0;
+        lockSize = 0;
+        lockFlags = 0;
+        locked = false;
+        return D3D_OK;
+    }
+    ULONG AddRef() { return ++refCount; }
+    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+};
+
+// Forward declaration of D3DPLANE (defined in d3d9.h)
+struct D3DPLANE {
+    D3DVECTOR Normal;
+    float Distance;
+};
+
 class D3D9Device : public IDirect3DDevice9 {
 public:
     D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer, const D3DPRESENT_PARAMETERS& pp, DWORD behaviorFlags);
@@ -370,95 +459,8 @@ private:
     uint32_t defaultProgram_ = 0;   // default GLSL program for FFP rendering
 
     // Phase 4: vertex/index buffers
-    struct D3D9VertexBuffer {
-        uint32_t glBuffer = 0;      // GL buffer name
-        uint32_t size = 0;          // buffer size in bytes
-        uint32_t usage = 0;         // D3DUSAGE_*
-        uint32_t fvf = 0;           // FVF if used
-        uint8_t* lockPtr = nullptr; // current lock pointer
-        uint32_t lockOffset = 0;    // lock offset
-        uint32_t lockSize = 0;      // lock size
-        uint32_t lockFlags = 0;     // lock flags
-        bool locked = false;        // lock state
-        uint32_t refCount = 1;
-
-        HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-            if (!ppData) return D3DERR_INVALIDCALL;
-            if (locked) return D3DERR_INVALIDCALL;
-
-            glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
-            void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
-                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-            if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-
-            lockPtr = static_cast<uint8_t*>(ptr);
-            lockOffset = Offset;
-            lockSize = Size;
-            lockFlags = Flags;
-            locked = true;
-            *ppData = ptr;
-            return D3D_OK;
-        }
-
-        HRESULT Unlock() {
-            if (!locked) return D3DERR_INVALIDCALL;
-
-            glUnmapBuffer(GL_ARRAY_BUFFER);
-            lockPtr = nullptr;
-            lockOffset = 0;
-            lockSize = 0;
-            lockFlags = 0;
-            locked = false;
-            return D3D_OK;
-        }
-
-        ULONG AddRef() { return ++refCount; }
-        ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-    };
-    struct D3D9IndexBuffer {
-        uint32_t glBuffer = 0;      // GL buffer name
-        uint32_t size = 0;          // buffer size in bytes
-        D3DFORMAT format = D3DFMT_INDEX16; // index format
-        uint8_t* lockPtr = nullptr; // current lock pointer
-        uint32_t lockOffset = 0;    // lock offset
-        uint32_t lockSize = 0;      // lock size
-        uint32_t lockFlags = 0;     // lock flags
-        bool locked = false;        // lock state
-        uint32_t refCount = 1;
-
-        HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-            if (!ppData) return D3DERR_INVALIDCALL;
-            if (locked) return D3DERR_INVALIDCALL;
-
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
-            void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
-                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-            if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-
-            lockPtr = static_cast<uint8_t*>(ptr);
-            lockOffset = Offset;
-            lockSize = Size;
-            lockFlags = Flags;
-            locked = true;
-            *ppData = ptr;
-            return D3D_OK;
-        }
-
-        HRESULT Unlock() {
-            if (!locked) return D3DERR_INVALIDCALL;
-
-            glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
-            lockPtr = nullptr;
-            lockOffset = 0;
-            lockSize = 0;
-            lockFlags = 0;
-            locked = false;
-            return D3D_OK;
-        }
-
-        ULONG AddRef() { return ++refCount; }
-        ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-    };
+    // Vertex buffer pool - uses standalone D3D9VertexBuffer class
+    // Index buffer object (standalone struct defined above)
 
     // Phase 4: device state tracking
     D3D9VertexBuffer* vertexBuffers_[20] = {};   // vertex buffer objects
@@ -473,6 +475,24 @@ private:
     IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
     DWORD fvf_ = 0;                         // FVF
     RECT scissorRect_ = {};                 // scissor rect
+
+    // Phase 4: shader constants
+    float vertexShaderConstants_[256][4] = {};   // vertex shader float constants
+    float pixelShaderConstants_[224][4] = {};    // pixel shader float constants
+    int vertexShaderIntConstants_[16][4] = {};   // vertex shader int constants
+    int pixelShaderIntConstants_[16][4] = {};    // pixel shader int constants
+    bool vertexShaderBoolConstants_[16][4] = {}; // vertex shader bool constants
+    bool pixelShaderBoolConstants_[16][4] = {};  // pixel shader bool constants
+
+    // Phase 4: additional state
+    D3DMATERIAL9 material_ = {};                  // current material
+    D3DLIGHT9 lights_[8] = {};                    // light sources
+    WINBOOL lightEnable_[8] = {};                 // light enable flags
+    D3DCLIPSTATUS9 clipStatus_ = {};              // clip status
+    D3DPLANE clipPlanes_[6] = {};                 // clip planes
+    DWORD currentTexturePalette_ = 0;             // current texture palette
+    UINT streamSourceFreqs_[20] = {};             // stream source frequencies
+
 };
 
 // ============================================================
