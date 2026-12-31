@@ -616,6 +616,7 @@ void GLES3Renderer::slot24(int a, int b, int c) {
 
 // ---------------------------------------------------------------------------
 // Slot 34 (0x77efe78): createProgramFromSources
+unsigned GLES3Renderer::createProgramFromSources(const char* vsSource,
                                                  const char* fsSource,
                                                  const AttribBinding* bindings,
                                                  int count) {
