@@ -37,7 +37,9 @@ jobs:
       - name: Create add-to-app module
         run: |
           flutter --version
-          flutter create --template module --platforms android \
+          # NOTE: the module template does not accept --platforms (it always
+          # generates both platform embedders); run 53055185786 failed on it.
+          flutter create --template module \
             --org com.bestrim --project-name launcher_flutter launcher_flutter
           cd launcher_flutter
           flutter pub get
