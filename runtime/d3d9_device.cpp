@@ -1252,16 +1252,18 @@ HRESULT D3D9Device::GetRenderTarget(DWORD, IDirect3DSurface9**) {
 HRESULT D3D9Device::BeginScene() { return D3D_OK; }
 HRESULT D3D9Device::EndScene() { return D3D_OK; }
 
-HRESULT D3D9Device::SetTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3D_OK; }
-HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE, D3DMATRIX*) {
-    return D3DERR_NOTAVAILABLE;
-}
-HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) {
+HRESULT D3D9Device::SetTransform(D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pMatrix) return D3DERR_INVALIDCALL;
+    transforms_[State] = *pMatrix;
     return D3D_OK;
 }
-
-HRESULT D3D9Device::SetViewport(const D3DVIEWPORT9*) { return D3D_OK; }
-HRESULT D3D9Device::GetViewport(D3DVIEWPORT9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix) {
+    if (!pMatrix) return D3DERR_INVALIDCALL;
+    *pMatrix = transforms_[State];
+    return D3D_OK;
+}
+HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3D_OK; }
 
 HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9*) { return D3D_OK; }
 HRESULT D3D9Device::GetMaterial(D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE; }
@@ -1274,9 +1276,39 @@ HRESULT D3D9Device::GetLightEnable(DWORD, WINBOOL*) { return D3DERR_NOTAVAILABLE
 HRESULT D3D9Device::SetClipPlane(DWORD, const float*) { return D3D_OK; }
 HRESULT D3D9Device::GetClipPlane(DWORD, float*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE, DWORD) { return D3D_OK; }
-HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE, DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    renderStates_[State] = Value;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    switch (State) {
+    case 7:
+        if (Value) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        break;
+    case 13:
+        if (Value) glDepthMask(GL_TRUE); else glDepthMask(GL_FALSE);
+        break;
+    case 14:
+        if (Value == 1) { glEnable(GL_CULL_FACE); glCullFace(GL_CW); }
+        else if (Value == 2) { glEnable(GL_CULL_FACE); glCullFace(GL_CCW); }
+        else glDisable(GL_CULL_FACE);
+        break;
+    case 84:
+        // glPolygonMode not available in GLES3 ES 3.0 core
+        break;
+    default:
+        break;
+    }
+
+    return D3D_OK;
+}
+
+
+HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue) {
+    if (!pValue) return D3DERR_INVALIDCALL;
+    *pValue = renderStates_[State];
+    return D3D_OK;
 }
 
 HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE, IDirect3DStateBlock9**) {
@@ -1315,19 +1347,84 @@ HRESULT D3D9Device::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) {
     return D3D_OK;
 }
 
-HRESULT D3D9Device::GetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
-                                          DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
+                                          DWORD* pValue) {
+    if (!pValue) return D3DERR_INVALIDCALL;
+    if (Stage >= 20) return D3DERR_INVALIDCALL;
+    *pValue = textureStageStates_[Stage][Type];
+    return D3D_OK;
 }
-HRESULT D3D9Device::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
-                                          DWORD) {
+HRESULT D3D9Device::SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
+                                          DWORD Value) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Stage >= 20) return D3DERR_INVALIDCALL;
+
+    textureStageStates_[Stage][Type] = Value;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    switch (Type) {
+    case D3DTSS_COLOROP:
+    case D3DTSS_COLORARG1:
+    case D3DTSS_COLORARG2:
+        // Texture combiners mapped to shader in generateFFPS
+        break;
+    case D3DTSS_ALPHAOP:
+    case D3DTSS_ALPHAARG1:
+    case D3DTSS_ALPHAARG2:
+        break;
+    case D3DTSS_TEXCOORDINDEX:
+        break;
+    default:
+        break;
+    }
+
     return D3D_OK;
 }
 
-HRESULT D3D9Device::GetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::GetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD* pValue) {
+    if (!pValue) return D3DERR_INVALIDCALL;
+    if (Sampler >= 20) return D3DERR_INVALIDCALL;
+    *pValue = samplerStates_[Sampler][Type];
+    return D3D_OK;
 }
-HRESULT D3D9Device::SetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD) {
+HRESULT D3D9Device::SetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Sampler >= 20) return D3DERR_INVALIDCALL;
+
+    samplerStates_[Sampler][Type] = Value;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    // Map D3D sampler states to GL sampler/texture parameters
+    switch (Type) {
+    case D3DSAMP_ADDRESSU:
+    case D3DRS_WRAP0: // repurposed
+    case D3DRS_WRAP1:
+    case D3DRS_WRAP2:
+    case D3DRS_WRAP3:
+        // GL_TEXTURE_WRAP_S/T/R
+        break;
+    case D3DSAMP_ADDRESSV:
+        break;
+    case D3DSAMP_ADDRESSW:
+        break;
+    case D3DSAMP_BORDERCOLOR:
+        break;
+    case D3DSAMP_MAGFILTER:
+    case D3DSAMP_MINFILTER:
+    case D3DSAMP_MIPFILTER:
+        break;
+    case D3DSAMP_MIPMAPLODBIAS:
+        break;
+    case D3DSAMP_MAXMIPLEVEL:
+        break;
+    case D3DSAMP_MAXANISOTROPY:
+        break;
+    default:
+        break;
+    }
+
     return D3D_OK;
 }
 
@@ -1340,8 +1437,30 @@ HRESULT D3D9Device::GetPaletteEntries(UINT, PALETTEENTRY*) {
 HRESULT D3D9Device::SetCurrentTexturePalette(UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetCurrentTexturePalette(UINT*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetScissorRect(const RECT*) { return D3D_OK; }
-HRESULT D3D9Device::GetScissorRect(RECT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetScissorRect(const RECT* rect) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    scissorRect_ = rect ? *rect : RECT{0, 0, 0, 0};
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetScissorRect(RECT* rect) {
+    if (!rect) return D3DERR_INVALIDCALL;
+    *rect = scissorRect_;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetViewport(const D3DVIEWPORT9* pViewport) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (!pViewport) return D3DERR_INVALIDCALL;
+    viewport_ = *pViewport;
+    glViewport((GLint)pViewport->X, (GLint)pViewport->Y,
+               (GLsizei)pViewport->Width, (GLsizei)pViewport->Height);
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetViewport(D3DVIEWPORT9* pViewport) {
+    if (!pViewport) return D3DERR_INVALIDCALL;
+    *pViewport = viewport_;
+    return D3D_OK;
+}
 
 HRESULT D3D9Device::SetSoftwareVertexProcessing(WINBOOL) { return D3D_OK; }
 WINBOOL D3D9Device::GetSoftwareVertexProcessing() { return FALSE; }
@@ -1366,19 +1485,56 @@ HRESULT D3D9Device::CreateVertexDeclaration(const D3DVERTEXELEMENT9*,
                                              IDirect3DVertexDeclaration9**) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9*) { return D3D_OK; }
-HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9**) {
-    return D3DERR_NOTAVAILABLE;
-}
-
-HRESULT D3D9Device::SetFVF(DWORD) { return D3D_OK; }
-HRESULT D3D9Device::GetFVF(DWORD*) { return D3DERR_NOTAVAILABLE; }
-
-HRESULT D3D9Device::SetStreamSource(UINT, IDirect3DVertexBuffer9*, UINT, UINT) {
+HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (vertexDecl_) vertexDecl_->Release();
+    vertexDecl_ = pDecl;
+    if (vertexDecl_) vertexDecl_->AddRef();
     return D3D_OK;
 }
-HRESULT D3D9Device::GetStreamSource(UINT, IDirect3DVertexBuffer9**, UINT*, UINT*) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9** ppDecl) {
+    if (!ppDecl) return D3DERR_INVALIDCALL;
+    *ppDecl = vertexDecl_;
+    if (vertexDecl_) vertexDecl_->AddRef();
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetFVF(DWORD FVF) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    fvf_ = FVF;
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetFVF(DWORD* pFVF) {
+    if (!pFVF) return D3DERR_INVALIDCALL;
+    *pFVF = fvf_;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::SetStreamSource(UINT StreamNumber,
+                                   IDirect3DVertexBuffer9* pStreamData,
+                                   UINT OffsetInBytes, UINT Stride) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
+
+    streamSources_[StreamNumber] = pStreamData;
+    streamOffsets_[StreamNumber] = OffsetInBytes;
+    streamStrides_[StreamNumber] = Stride;
+
+    if (pStreamData) pStreamData->AddRef();
+
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetStreamSource(UINT StreamNumber,
+                                   IDirect3DVertexBuffer9** ppStreamData,
+                                   UINT* OffsetInBytes, UINT* pStride) {
+    if (!ppStreamData) return D3DERR_INVALIDCALL;
+    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
+
+    *ppStreamData = streamSources_[StreamNumber];
+    if (*ppStreamData) (*ppStreamData)->AddRef();
+    if (OffsetInBytes) *OffsetInBytes = streamOffsets_[StreamNumber];
+    if (pStride) *pStride = streamStrides_[StreamNumber];
+    return D3D_OK;
 }
 HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
@@ -1461,9 +1617,18 @@ HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) { return D3DERR_NO
 HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9*) { return D3D_OK; }
-HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9**) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (indexBuffer_) indexBuffer_->Release();
+    indexBuffer_ = pIndexData;
+    if (indexBuffer_) indexBuffer_->AddRef();
+    return D3D_OK;
+}
+HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9** ppIndexData) {
+    if (!ppIndexData) return D3DERR_INVALIDCALL;
+    *ppIndexData = indexBuffer_;
+    if (indexBuffer_) indexBuffer_->AddRef();
+    return D3D_OK;
 }
 
 

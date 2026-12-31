@@ -348,6 +348,20 @@ private:
     struct D3D9VertexShader* vertexShader_ = nullptr;
     struct D3D9PixelShader* pixelShader_ = nullptr;
     uint32_t defaultProgram_ = 0;   // default GLSL program for FFP rendering
+
+    // Phase 4: device state tracking
+    DWORD renderStates_[256] = {};          // D3DRS_* states
+    DWORD samplerStates_[20][16] = {};      // D3DSAMP_* per sampler
+    DWORD textureStageStates_[20][16] = {}; // D3DTSS_* per texture stage
+    D3DVIEWPORT9 viewport_ = {};            // viewport
+    D3DMATRIX transforms_[4] = {};          // D3DTS_* matrices (world, view, proj, texture0)
+    IDirect3DVertexBuffer9* streamSources_[20] = {}; // vertex streams
+    UINT streamOffsets_[20] = {};           // stream offsets
+    UINT streamStrides_[20] = {};           // stream strides
+    IDirect3DIndexBuffer9* indexBuffer_ = nullptr; // index buffer
+    IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
+    DWORD fvf_ = 0;                         // FVF
+    RECT scissorRect_ = {};                 // scissor rect
 };
 
 // ============================================================
