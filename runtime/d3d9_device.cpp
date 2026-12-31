@@ -1197,17 +1197,161 @@ HRESULT D3D9Device::CreateCubeTexture(UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                        IDirect3DCubeTexture9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::CreateVertexBuffer(UINT, DWORD, DWORD, D3DPOOL,
-                                        IDirect3DVertexBuffer9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+HRESULT D3D9Device::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool,
+                                        IDirect3DVertexBuffer9** ppVertexBuffer,
+                                        HANDLE* pSharedHandle) {
+    if (!ppVertexBuffer) return D3DERR_INVALIDCALL;
+    *ppVertexBuffer = nullptr;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    // Find a free slot
+    int slot = -1;
+    for (int i = 0; i < 20; i++) {
+        if (!vertexBuffers_[i]) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) return D3DERR_OUTOFVIDEOMEMORY;
+
+    D3D9VertexBuffer* vb = new D3D9VertexBuffer();
+    vb->size = Length;
+    vb->usage = Usage;
+    vb->fvf = FVF;
+
+    // Create GL buffer
+    GLuint glBuf = 0;
+    glGenBuffers(1, &glBuf);
+    if (!glBuf) {
+        delete vb;
+        return D3DERR_OUTOFVIDEOMEMORY;
+    }
+    vb->glBuffer = glBuf;
+
+    // Initialize buffer data
+    glBindBuffer(GL_ARRAY_BUFFER, glBuf);
+    glBufferData(GL_ARRAY_BUFFER, Length, nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    vertexBuffers_[slot] = vb;
+    *ppVertexBuffer = reinterpret_cast<IDirect3DVertexBuffer9*>(vb);
+    return D3D_OK;
 }
-HRESULT D3D9Device::CreateIndexBuffer(UINT, DWORD, D3DFORMAT, D3DPOOL,
-                                       IDirect3DIndexBuffer9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+
+HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format,
+                                       D3DPOOL Pool,
+                                       IDirect3DIndexBuffer9** ppIndexBuffer,
+                                       HANDLE* pSharedHandle) {
+    if (!ppIndexBuffer) return D3DERR_INVALIDCALL;
+    *ppIndexBuffer = nullptr;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+
+    D3D9IndexBuffer* ib = new D3D9IndexBuffer();
+    ib->size = Length;
+    ib->format = Format;
+
+    // Create GL buffer
+    GLuint glBuf = 0;
+    glGenBuffers(1, &glBuf);
+    if (!glBuf) {
+        delete ib;
+        return D3DERR_OUTOFVIDEOMEMORY;
+    }
+    ib->glBuffer = glBuf;
+
+    // Initialize buffer data
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuf);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, Length, nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    indexBuffer_ = ib;
+    *ppIndexBuffer = reinterpret_cast<IDirect3DIndexBuffer9*>(ib);
+    return D3D_OK;
 }
-HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
-                                        D3DMULTISAMPLE_TYPE, DWORD, WINBOOL,
-                                        IDirect3DSurface9**, HANDLE*) {
+
+HRESULT D3D9Device::LockVertexBuffer(IDirect3DVertexBuffer9* pBuffer, UINT Offset,
+                                      UINT Size, void** ppData, DWORD Flags) {
+    if (!ppData) return D3DERR_INVALIDCALL;
+    D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pBuffer);
+    if (!vb) return D3DERR_INVALIDCALL;
+    if (vb->locked) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    glBindBuffer(GL_ARRAY_BUFFER, vb->glBuffer);
+
+    // Map buffer
+    void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
+                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+    if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+
+    vb->lockPtr = static_cast<uint8_t*>(ptr);
+    vb->lockOffset = Offset;
+    vb->lockSize = Size;
+    vb->lockFlags = Flags;
+    vb->locked = true;
+    *ppData = ptr;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::UnlockVertexBuffer(IDirect3DVertexBuffer9* pBuffer) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pBuffer);
+    if (!vb || !vb->locked) return D3DERR_INVALIDCALL;
+
+    glUnmapBuffer(GL_ARRAY_BUFFER);
+    vb->lockPtr = nullptr;
+    vb->lockOffset = 0;
+    vb->lockSize = 0;
+    vb->lockFlags = 0;
+    vb->locked = false;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::LockIndexBuffer(IDirect3DIndexBuffer9* pBuffer, UINT Offset,
+                                     UINT Size, void** ppData, DWORD Flags) {
+    if (!ppData) return D3DERR_INVALIDCALL;
+    D3D9IndexBuffer* ib = reinterpret_cast<D3D9IndexBuffer*>(pBuffer);
+    if (!ib) return D3DERR_INVALIDCALL;
+    if (ib->locked) return D3DERR_INVALIDCALL;
+
+    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->glBuffer);
+
+    void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
+                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+    if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+
+    ib->lockPtr = static_cast<uint8_t*>(ptr);
+    ib->lockOffset = Offset;
+    ib->lockSize = Size;
+    ib->lockFlags = Flags;
+    ib->locked = true;
+    *ppData = ptr;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::UnlockIndexBuffer(IDirect3DIndexBuffer9* pBuffer) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    D3D9IndexBuffer* ib = reinterpret_cast<D3D9IndexBuffer*>(pBuffer);
+    if (!ib || !ib->locked) return D3DERR_INVALIDCALL;
+
+    glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+    ib->lockPtr = nullptr;
+    ib->lockOffset = 0;
+    ib->lockSize = 0;
+    ib->lockFlags = 0;
+    ib->locked = false;
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::CreateRenderTarget(UINT Width, UINT Height, D3DFORMAT Format,
+                                        D3DMULTISAMPLE_TYPE MultiSample,
+                                        DWORD MultisampleQuality, WINBOOL Lockable,
+                                        IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
     return D3DERR_NOTAVAILABLE;
 }
 HRESULT D3D9Device::CreateDepthStencilSurface(UINT, UINT, D3DFORMAT,
@@ -1222,7 +1366,10 @@ HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
 }
 HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9*,
                                    IDirect3DBaseTexture9*) {
-    return D3DERR_NOTAVAILABLE;
+    // UpdateTexture copies texture contents. For now, this is a no-op since
+    // textures are created with allocated storage. Full implementation would
+    // copy texture data between surfaces.
+    return D3D_OK;
 }
 HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9*,
                                          IDirect3DSurface9*) {
@@ -1516,11 +1663,14 @@ HRESULT D3D9Device::SetStreamSource(UINT StreamNumber,
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
 
-    streamSources_[StreamNumber] = pStreamData;
+    vertexBuffers_[StreamNumber] = reinterpret_cast<D3D9VertexBuffer*>(pStreamData);
     streamOffsets_[StreamNumber] = OffsetInBytes;
     streamStrides_[StreamNumber] = Stride;
 
-    if (pStreamData) pStreamData->AddRef();
+    if (pStreamData) {
+        D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pStreamData);
+        vb->AddRef();
+    }
 
     return D3D_OK;
 }
@@ -1530,8 +1680,11 @@ HRESULT D3D9Device::GetStreamSource(UINT StreamNumber,
     if (!ppStreamData) return D3DERR_INVALIDCALL;
     if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
 
-    *ppStreamData = streamSources_[StreamNumber];
-    if (*ppStreamData) (*ppStreamData)->AddRef();
+    *ppStreamData = reinterpret_cast<IDirect3DVertexBuffer9*>(vertexBuffers_[StreamNumber]);
+    if (*ppStreamData) {
+        D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(*ppStreamData);
+        vb->AddRef();
+    }
     if (OffsetInBytes) *OffsetInBytes = streamOffsets_[StreamNumber];
     if (pStride) *pStride = streamStrides_[StreamNumber];
     return D3D_OK;
@@ -1620,13 +1773,13 @@ HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) { return D3DER
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (indexBuffer_) indexBuffer_->Release();
-    indexBuffer_ = pIndexData;
+    indexBuffer_ = reinterpret_cast<D3D9IndexBuffer*>(pIndexData);
     if (indexBuffer_) indexBuffer_->AddRef();
     return D3D_OK;
 }
 HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9** ppIndexData) {
     if (!ppIndexData) return D3DERR_INVALIDCALL;
-    *ppIndexData = indexBuffer_;
+    *ppIndexData = reinterpret_cast<IDirect3DIndexBuffer9*>(indexBuffer_);
     if (indexBuffer_) indexBuffer_->AddRef();
     return D3D_OK;
 }

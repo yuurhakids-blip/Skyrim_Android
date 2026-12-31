@@ -16,6 +16,12 @@
 
 #include <d3d9.h>
 
+#ifdef __ANDROID__
+#include <GLES3/gl3.h>
+#else
+#include <GL/gl.h>
+#endif
+
 namespace gfx {
 class Renderer;
 }
@@ -287,6 +293,12 @@ public:
     STDMETHOD(GetStreamSourceFreq)(THIS_ UINT StreamNumber, UINT* Divider) override;
     STDMETHOD(SetIndices)(THIS_ IDirect3DIndexBuffer9* pIndexData) override;
     STDMETHOD(GetIndices)(THIS_ IDirect3DIndexBuffer9** ppIndexData) override;
+    STDMETHOD(LockVertexBuffer)(THIS_ IDirect3DVertexBuffer9* pBuffer, UINT Offset,
+                                 UINT Size, void** ppData, DWORD Flags);
+    STDMETHOD(UnlockVertexBuffer)(THIS_ IDirect3DVertexBuffer9* pBuffer);
+    STDMETHOD(LockIndexBuffer)(THIS_ IDirect3DIndexBuffer9* pBuffer, UINT Offset,
+                                UINT Size, void** ppData, DWORD Flags);
+    STDMETHOD(UnlockIndexBuffer)(THIS_ IDirect3DIndexBuffer9* pBuffer);
     STDMETHOD(CreatePixelShader)(THIS_ const DWORD* byte_code,
                                  IDirect3DPixelShader9** shader) override;
     STDMETHOD(SetPixelShader)(THIS_ IDirect3DPixelShader9* pShader) override;
@@ -343,22 +355,121 @@ private:
     friend void releaseWrapper(struct D3D9SurfaceWrapper* wrapper);
     friend void releaseVertexShader(struct D3D9VertexShader* vs);
     friend void releasePixelShader(struct D3D9PixelShader* ps);
+    friend void releaseVertexBuffer(struct D3D9VertexBuffer* vb);
+    friend void releaseIndexBuffer(struct D3D9IndexBuffer* ib);
+    friend HRESULT lockVertexBuffer(struct D3D9VertexBuffer* vb, UINT Offset, UINT Size,
+                                     void** ppData, DWORD Flags);
+    friend HRESULT unlockVertexBuffer(struct D3D9VertexBuffer* vb);
+    friend HRESULT lockIndexBuffer(struct D3D9IndexBuffer* ib, UINT Offset, UINT Size,
+                                    void** ppData, DWORD Flags);
+    friend HRESULT unlockIndexBuffer(struct D3D9IndexBuffer* ib);
 
     // Phase 3: shader objects
     struct D3D9VertexShader* vertexShader_ = nullptr;
     struct D3D9PixelShader* pixelShader_ = nullptr;
     uint32_t defaultProgram_ = 0;   // default GLSL program for FFP rendering
 
+    // Phase 4: vertex/index buffers
+    struct D3D9VertexBuffer {
+        uint32_t glBuffer = 0;      // GL buffer name
+        uint32_t size = 0;          // buffer size in bytes
+        uint32_t usage = 0;         // D3DUSAGE_*
+        uint32_t fvf = 0;           // FVF if used
+        uint8_t* lockPtr = nullptr; // current lock pointer
+        uint32_t lockOffset = 0;    // lock offset
+        uint32_t lockSize = 0;      // lock size
+        uint32_t lockFlags = 0;     // lock flags
+        bool locked = false;        // lock state
+        uint32_t refCount = 1;
+
+        HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+            if (!ppData) return D3DERR_INVALIDCALL;
+            if (locked) return D3DERR_INVALIDCALL;
+
+            glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+            void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
+                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+            if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+
+            lockPtr = static_cast<uint8_t*>(ptr);
+            lockOffset = Offset;
+            lockSize = Size;
+            lockFlags = Flags;
+            locked = true;
+            *ppData = ptr;
+            return D3D_OK;
+        }
+
+        HRESULT Unlock() {
+            if (!locked) return D3DERR_INVALIDCALL;
+
+            glUnmapBuffer(GL_ARRAY_BUFFER);
+            lockPtr = nullptr;
+            lockOffset = 0;
+            lockSize = 0;
+            lockFlags = 0;
+            locked = false;
+            return D3D_OK;
+        }
+
+        ULONG AddRef() { return ++refCount; }
+        ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+    };
+    struct D3D9IndexBuffer {
+        uint32_t glBuffer = 0;      // GL buffer name
+        uint32_t size = 0;          // buffer size in bytes
+        D3DFORMAT format = D3DFMT_INDEX16; // index format
+        uint8_t* lockPtr = nullptr; // current lock pointer
+        uint32_t lockOffset = 0;    // lock offset
+        uint32_t lockSize = 0;      // lock size
+        uint32_t lockFlags = 0;     // lock flags
+        bool locked = false;        // lock state
+        uint32_t refCount = 1;
+
+        HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
+            if (!ppData) return D3DERR_INVALIDCALL;
+            if (locked) return D3DERR_INVALIDCALL;
+
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
+            void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
+                                         GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+            if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+
+            lockPtr = static_cast<uint8_t*>(ptr);
+            lockOffset = Offset;
+            lockSize = Size;
+            lockFlags = Flags;
+            locked = true;
+            *ppData = ptr;
+            return D3D_OK;
+        }
+
+        HRESULT Unlock() {
+            if (!locked) return D3DERR_INVALIDCALL;
+
+            glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+            lockPtr = nullptr;
+            lockOffset = 0;
+            lockSize = 0;
+            lockFlags = 0;
+            locked = false;
+            return D3D_OK;
+        }
+
+        ULONG AddRef() { return ++refCount; }
+        ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+    };
+
     // Phase 4: device state tracking
+    D3D9VertexBuffer* vertexBuffers_[20] = {};   // vertex buffer objects
+    D3D9IndexBuffer* indexBuffer_ = nullptr;      // index buffer object
     DWORD renderStates_[256] = {};          // D3DRS_* states
     DWORD samplerStates_[20][16] = {};      // D3DSAMP_* per sampler
     DWORD textureStageStates_[20][16] = {}; // D3DTSS_* per texture stage
     D3DVIEWPORT9 viewport_ = {};            // viewport
     D3DMATRIX transforms_[4] = {};          // D3DTS_* matrices (world, view, proj, texture0)
-    IDirect3DVertexBuffer9* streamSources_[20] = {}; // vertex streams
     UINT streamOffsets_[20] = {};           // stream offsets
     UINT streamStrides_[20] = {};           // stream strides
-    IDirect3DIndexBuffer9* indexBuffer_ = nullptr; // index buffer
     IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
     DWORD fvf_ = 0;                         // FVF
     RECT scissorRect_ = {};                 // scissor rect
@@ -391,5 +502,7 @@ struct D3D9PixelShader {
 
 inline void releaseVertexShader(D3D9VertexShader* vs);
 inline void releasePixelShader(D3D9PixelShader* ps);
+inline void releaseVertexBuffer(struct D3D9VertexBuffer* vb);
+inline void releaseIndexBuffer(struct D3D9IndexBuffer* ib);
 
 IDirect3D9* D3D9Create9();
