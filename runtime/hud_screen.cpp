@@ -28,6 +28,14 @@
 #include <pthread.h>
 #include <initializer_list>
 #include <SDL2/SDL.h>
+
+// DXVK removed — stub for dxvk_native_surface (Phase 5).
+// This was used to set up a native surface on the second display for DXVK's HUD.
+// Without DXVK, the second-screen HUD is disabled.
+extern "C" void dxvk_native_surface(void *hwnd, void *window, uint32_t width, uint32_t height) {
+    (void)hwnd; (void)window; (void)width; (void)height;
+    // No-op: second-screen HUD disabled without DXVK
+}
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/native_window.h>
