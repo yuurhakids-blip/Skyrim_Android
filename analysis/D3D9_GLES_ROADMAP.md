@@ -416,32 +416,70 @@ Implemented:
 - LockVertexBuffer/UnlockVertexBuffer/LockIndexBuffer/UnlockIndexBuffer with glMapBufferRange
 - UpdateTexture stub returns D3D_OK
 
-**Remaining Phase 4 items:**
-- Set/GetVertexShaderConstantI/B — stub (D3D_OK / D3DERR_NOTAVAILABLE)
-- Set/GetPixelShaderConstantI/B — stub
-- SetStreamSourceFreq/GetStreamSourceFreq — stub
-- SetCurrentTexturePalette/GetCurrentTexturePalette — stub
-- SetClipPlane/GetClipPlane — stub
-- SetMaterial/GetMaterial — stub
-- SetLight/GetLight/LightEnable/GetLightEnable — stub
-- SetClipStatus/GetClipStatus — stub
-- StretchRect — stub
-- ColorFill — stub
-- CreateRenderTarget — stub
-- CreateDepthStencilSurface — stub
-- UpdateSurface — stub
-- GetFrontBufferData — stub
-- CreateOffscreenPlainSurface — stub
-- GetRenderTargetData — stub
-- CreateQuery — stub
-- DrawRectPatch/DrawTriPatch/DeletePatch — stub
+### F36 — Phase 4 bug fixes (CI build 52973499047 — in progress)
+
+Fixed compilation/linker errors:
+- `D3DPLANE` duplicate definition — removed duplicate, single `struct D3DPLANE` before `D3D9Device` class
+- `CreateDepthStencilSurface` undefined symbol (linker error) — implemented in d3d9_device.cpp:1358 (returns D3DERR_NOTAVAILABLE)
+- Shader constant subscript bugs (`array[0][i][k]` → `array[i][k]`) — fixed all occurrences in Set/GetVertexShaderConstantF/I/B and Set/GetPixelShaderConstantF/I/B
+- renderer.h slot16 `formatIsValid` signature — already correct `(unsigned fmt, bool flag, int mode)`
+- `driverInfo_` size — already `0x160` bytes in gles3_renderer.h
+- `gles3_present_frame` / `GLES3Renderer::present()` — fixed, `present()` exists at gles3_renderer.cpp:1148
+- Local NDK r30 check — all syntax checks pass, all unit tests pass
+
+**Reverted all "karang" implementations (no Ghidra evidence) to stubs per PROJECT_ROADMAP.md rule #2:**
+All methods without Ghidra evidence now return `D3DERR_NOTAVAILABLE` with `ponytail:` comments:
+
+Surface/Resource:
+- CreateRenderTarget, CreateDepthStencilSurface, UpdateSurface, GetRenderTargetData
+- GetFrontBufferData, StretchRect, ColorFill, CreateOffscreenPlainSurface
+- GetRenderTarget, CreateVolumeTexture, CreateCubeTexture
+- CreateAdditionalSwapChain, GetFrontBufferData (swapchain), GetRasterStatus (swapchain)
+- GetPresentParameters (swapchain)
+
+State:
+- Set/GetRenderState, Set/GetSamplerState, Set/GetTextureStageState
+- SetViewport/GetViewport, SetTransform/GetTransform, MultiplyTransform
+- SetScissorRect/GetScissorRect, SetMaterial/GetMaterial
+- SetLight/GetLight/LightEnable/GetLightEnable, SetClipPlane/GetClipPlane
+- SetClipStatus/GetClipStatus, SetTexture, GetTexture
+- SetCurrentTexturePalette/GetCurrentTexturePalette, SetScissorRect/GetScissorRect
+- SetSoftwareVertexProcessing/GetSoftwareVertexProcessing, SetNPatchMode/GetNPatchMode
+- ValidateDevice, SetPaletteEntries/GetPaletteEntries
+
+Shader/Buffer:
+- Set/GetVertexShaderConstantF/I/B, Set/GetPixelShaderConstantF/I/B
+- SetVertexShader/GetVertexShader, SetPixelShader/GetPixelShader
+- SetStreamSource/GetStreamSource, SetStreamSourceFreq/GetStreamSourceFreq
+- SetIndices/GetIndices, SetVertexDeclaration/GetVertexDeclaration, SetFVF/GetFVF
+- SetTransform/GetTransform, MultiplyTransform
+
+Draw:
+- BeginScene, EndScene, Clear, DrawPrimitiveUP, DrawIndexedPrimitiveUP, ProcessVertices
+- DrawRectPatch, DrawTriPatch, DeletePatch, CreateQuery
+
+State blocks:
+- CreateStateBlock, BeginStateBlock, EndStateBlock
+
+Cursor/Gamma:
+- SetCursorProperties, SetCursorPosition, ShowCursor
+- SetDialogBoxMode, SetGammaRamp, GetGammaRamp
+
+Other:
+- EvictManagedResources, GetAvailableTextureMem
+
+**Already implemented (not stub):**
+- CreateVertexShader / CreatePixelShader — in d3d9_shader.cpp (uses generateFFVS/generateFFPS, F34)
+- SetRenderTarget, SetDepthStencilSurface, GetDepthStencilSurface — renderer slot forward
+- CreateTexture — real implementation with BCemu DXT emulation
+- DrawPrimitive, DrawIndexedPrimitive — renderer slot forward
 
 **Black screen issue:** `libmain.so` native code (`main()`) never executes because `LauncherActivity extends SkyrimActivity extends SDLActivity` (NOT `NativeActivity`). `android.app.lib_name` meta-data only works with `NativeActivity`. SDLActivity loads libmain.so via `getLibraries()` returning `["SDL2", "main"]` but `SDL_main()` → `main()` may not execute properly.
 
-**Debug logging added** (commit e58430a): `main()` and `platform_init()` log via `SKYRIM_LOG()` macro. CI build 52963027908 has this logging.
+**Debug logging added** (commit e58430a): `main()` and `platform_init()` log via `SKYRIM_LOG()` macro.
 
 ## Next action (now)
-1. CI build 52965350149 — all Phase 4 changes pushed, waiting for completion
+1. Wait for CI build 52973499047 to complete (Phase 4 bug fixes)
 2. Download APK, run `adb logcat | grep SkyrimNative` to diagnose black screen
-3. Complete remaining Phase 4 stubs
+3. Request Ghidra evidence for remaining stub methods (1:1 port from Ghidra evidence)
 4. Phase 5: Full DXVK removal, final wiring, ship

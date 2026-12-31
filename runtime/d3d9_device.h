@@ -16,12 +16,6 @@
 
 #include <d3d9.h>
 
-#ifdef __ANDROID__
-#include <GLES3/gl3.h>
-#else
-#include <GL/gl.h>
-#endif
-
 namespace gfx {
 class Renderer;
 }
@@ -101,95 +95,6 @@ public:
 private:
     LONG refCount_ = 1;
     class D3D9Device* device_ = nullptr;
-};
-
-// Standalone vertex buffer class
-struct D3D9VertexBuffer {
-    uint32_t glBuffer = 0;
-    uint32_t size = 0;
-    uint32_t usage = 0;
-    uint32_t fvf = 0;
-    uint8_t* lockPtr = nullptr;
-    uint32_t lockOffset = 0;
-    uint32_t lockSize = 0;
-    uint32_t lockFlags = 0;
-    bool locked = false;
-    uint32_t refCount = 1;
-
-    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-        if (!ppData) return D3DERR_INVALIDCALL;
-        if (locked) return D3DERR_INVALIDCALL;
-        glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
-        void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
-                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-        lockPtr = static_cast<uint8_t*>(ptr);
-        lockOffset = Offset;
-        lockSize = Size;
-        lockFlags = Flags;
-        locked = true;
-        *ppData = ptr;
-        return D3D_OK;
-    }
-    HRESULT Unlock() {
-        if (!locked) return D3DERR_INVALIDCALL;
-        glUnmapBuffer(GL_ARRAY_BUFFER);
-        lockPtr = nullptr;
-        lockOffset = 0;
-        lockSize = 0;
-        lockFlags = 0;
-        locked = false;
-        return D3D_OK;
-    }
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-// Standalone index buffer class
-struct D3D9IndexBuffer {
-    uint32_t glBuffer = 0;
-    uint32_t size = 0;
-    D3DFORMAT format = D3DFMT_INDEX16;
-    uint8_t* lockPtr = nullptr;
-    uint32_t lockOffset = 0;
-    uint32_t lockSize = 0;
-    uint32_t lockFlags = 0;
-    bool locked = false;
-    uint32_t refCount = 1;
-
-    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-        if (!ppData) return D3DERR_INVALIDCALL;
-        if (locked) return D3DERR_INVALIDCALL;
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
-        void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
-                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-        lockPtr = static_cast<uint8_t*>(ptr);
-        lockOffset = Offset;
-        lockSize = Size;
-        lockFlags = Flags;
-        locked = true;
-        *ppData = ptr;
-        return D3D_OK;
-    }
-    HRESULT Unlock() {
-        if (!locked) return D3DERR_INVALIDCALL;
-        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
-        lockPtr = nullptr;
-        lockOffset = 0;
-        lockSize = 0;
-        lockFlags = 0;
-        locked = false;
-        return D3D_OK;
-    }
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-// Forward declaration of D3DPLANE (defined in d3d9.h)
-struct D3DPLANE {
-    D3DVECTOR Normal;
-    float Distance;
 };
 
 class D3D9Device : public IDirect3DDevice9 {
@@ -382,12 +287,6 @@ public:
     STDMETHOD(GetStreamSourceFreq)(THIS_ UINT StreamNumber, UINT* Divider) override;
     STDMETHOD(SetIndices)(THIS_ IDirect3DIndexBuffer9* pIndexData) override;
     STDMETHOD(GetIndices)(THIS_ IDirect3DIndexBuffer9** ppIndexData) override;
-    STDMETHOD(LockVertexBuffer)(THIS_ IDirect3DVertexBuffer9* pBuffer, UINT Offset,
-                                 UINT Size, void** ppData, DWORD Flags);
-    STDMETHOD(UnlockVertexBuffer)(THIS_ IDirect3DVertexBuffer9* pBuffer);
-    STDMETHOD(LockIndexBuffer)(THIS_ IDirect3DIndexBuffer9* pBuffer, UINT Offset,
-                                UINT Size, void** ppData, DWORD Flags);
-    STDMETHOD(UnlockIndexBuffer)(THIS_ IDirect3DIndexBuffer9* pBuffer);
     STDMETHOD(CreatePixelShader)(THIS_ const DWORD* byte_code,
                                  IDirect3DPixelShader9** shader) override;
     STDMETHOD(SetPixelShader)(THIS_ IDirect3DPixelShader9* pShader) override;
@@ -442,87 +341,6 @@ private:
     friend uint32_t block_bytes(uint32_t f);
     friend void releaseSurface(struct D3D9Surface* surf);
     friend void releaseWrapper(struct D3D9SurfaceWrapper* wrapper);
-    friend void releaseVertexShader(struct D3D9VertexShader* vs);
-    friend void releasePixelShader(struct D3D9PixelShader* ps);
-    friend void releaseVertexBuffer(struct D3D9VertexBuffer* vb);
-    friend void releaseIndexBuffer(struct D3D9IndexBuffer* ib);
-    friend HRESULT lockVertexBuffer(struct D3D9VertexBuffer* vb, UINT Offset, UINT Size,
-                                     void** ppData, DWORD Flags);
-    friend HRESULT unlockVertexBuffer(struct D3D9VertexBuffer* vb);
-    friend HRESULT lockIndexBuffer(struct D3D9IndexBuffer* ib, UINT Offset, UINT Size,
-                                    void** ppData, DWORD Flags);
-    friend HRESULT unlockIndexBuffer(struct D3D9IndexBuffer* ib);
-
-    // Phase 3: shader objects
-    struct D3D9VertexShader* vertexShader_ = nullptr;
-    struct D3D9PixelShader* pixelShader_ = nullptr;
-    uint32_t defaultProgram_ = 0;   // default GLSL program for FFP rendering
-
-    // Phase 4: vertex/index buffers
-    // Vertex buffer pool - uses standalone D3D9VertexBuffer class
-    // Index buffer object (standalone struct defined above)
-
-    // Phase 4: device state tracking
-    D3D9VertexBuffer* vertexBuffers_[20] = {};   // vertex buffer objects
-    D3D9IndexBuffer* indexBuffer_ = nullptr;      // index buffer object
-    DWORD renderStates_[256] = {};          // D3DRS_* states
-    DWORD samplerStates_[20][16] = {};      // D3DSAMP_* per sampler
-    DWORD textureStageStates_[20][16] = {}; // D3DTSS_* per texture stage
-    D3DVIEWPORT9 viewport_ = {};            // viewport
-    D3DMATRIX transforms_[4] = {};          // D3DTS_* matrices (world, view, proj, texture0)
-    UINT streamOffsets_[20] = {};           // stream offsets
-    UINT streamStrides_[20] = {};           // stream strides
-    IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
-    DWORD fvf_ = 0;                         // FVF
-    RECT scissorRect_ = {};                 // scissor rect
-
-    // Phase 4: shader constants
-    float vertexShaderConstants_[256][4] = {};   // vertex shader float constants
-    float pixelShaderConstants_[224][4] = {};    // pixel shader float constants
-    int vertexShaderIntConstants_[16][4] = {};   // vertex shader int constants
-    int pixelShaderIntConstants_[16][4] = {};    // pixel shader int constants
-    bool vertexShaderBoolConstants_[16][4] = {}; // vertex shader bool constants
-    bool pixelShaderBoolConstants_[16][4] = {};  // pixel shader bool constants
-
-    // Phase 4: additional state
-    D3DMATERIAL9 material_ = {};                  // current material
-    D3DLIGHT9 lights_[8] = {};                    // light sources
-    WINBOOL lightEnable_[8] = {};                 // light enable flags
-    D3DCLIPSTATUS9 clipStatus_ = {};              // clip status
-    D3DPLANE clipPlanes_[6] = {};                 // clip planes
-    DWORD currentTexturePalette_ = 0;             // current texture palette
-    UINT streamSourceFreqs_[20] = {};             // stream source frequencies
-
 };
-
-// ============================================================
-// Phase 3: Shader objects (basic GLSL stubs to fix black screen)
-// Full translatePS/generateFFVS/generateFFPS port deferred to next Ghidra evidence.
-// ============================================================
-
-struct D3D9VertexShader {
-    uint32_t glProgram = 0;     // raw GL program name
-    uint32_t poolHandle = 0;    // renderer program pool handle
-    uint32_t refCount = 1;
-    class D3D9Device* device = nullptr;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-struct D3D9PixelShader {
-    uint32_t glProgram = 0;     // raw GL program name
-    uint32_t poolHandle = 0;    // renderer program pool handle
-    uint32_t refCount = 1;
-    class D3D9Device* device = nullptr;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-inline void releaseVertexShader(D3D9VertexShader* vs);
-inline void releasePixelShader(D3D9PixelShader* ps);
-inline void releaseVertexBuffer(struct D3D9VertexBuffer* vb);
-inline void releaseIndexBuffer(struct D3D9IndexBuffer* ib);
 
 IDirect3D9* D3D9Create9();

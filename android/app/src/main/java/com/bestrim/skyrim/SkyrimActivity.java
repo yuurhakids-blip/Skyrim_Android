@@ -59,6 +59,14 @@ public class SkyrimActivity extends SDLActivity implements p, g {
     private int viewH;
     private int viewW;
 
+    /* JNI bridge to SDL_main -> main() in libmain.so.
+     * SDLActivity's built-in SDLMain thread does not reliably call SDL_main,
+     * so we call it directly from onCreate(). */
+    static {
+        System.loadLibrary("main");
+    }
+    private static native int nativeMain(String[] args);
+
     private void fitSurface(int i, int i2) {
         if (i <= 0 || i2 <= 0 || SDLActivity.mSurface == null || i < i2) {
             return;
@@ -630,6 +638,9 @@ public class SkyrimActivity extends SDLActivity implements p, g {
             finish();
             return;
         }
+        step("nativeMain: calling SDL_main -> main() with game dir: " + gameDir());
+        nativeMain(getArguments());
+        step("nativeMain: SDL_main returned");
         step("native init (Native.init: hooks, signature check)");
         Native.c(gameDir());
         step("native init done");

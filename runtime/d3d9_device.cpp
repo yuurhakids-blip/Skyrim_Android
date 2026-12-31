@@ -283,24 +283,6 @@ inline void releaseTextureWrapper(D3D9TextureWrapper* wrapper) {
     }
 }
 
-inline void releaseVertexShader(D3D9VertexShader* vs) {
-    if (vs) {
-        if (vs->poolHandle && vs->device && vs->device->renderer_) {
-            static_cast<gfx::GLES3Renderer*>(vs->device->renderer_)->deleteProgram(vs->poolHandle);
-        }
-        memset(vs, 0, sizeof(D3D9VertexShader));
-    }
-}
-
-inline void releasePixelShader(D3D9PixelShader* ps) {
-    if (ps) {
-        if (ps->poolHandle && ps->device && ps->device->renderer_) {
-            static_cast<gfx::GLES3Renderer*>(ps->device->renderer_)->deleteProgram(ps->poolHandle);
-        }
-        memset(ps, 0, sizeof(D3D9PixelShader));
-    }
-}
-
 inline bool is_dxt(uint32_t f) {
     return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 ||
            f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
@@ -458,9 +440,10 @@ HRESULT D3D9SwapChain::Present(const RECT* pSourceRect, const RECT* pDestRect,
     return D3D_OK;
 }
 
+// ponytail: no Ghidra evidence for this slot; reference returns D3DERR_NOTAVAILABLE for stub slots
 HRESULT D3D9SwapChain::GetFrontBufferData(IDirect3DSurface9* pDestSurface) {
     (void)pDestSurface;
-    return D3DERR_INVALIDCALL;
+    return D3DERR_NOTAVAILABLE;
 }
 
 HRESULT D3D9SwapChain::GetBackBuffer(UINT iBackBuffer, D3DBACKBUFFER_TYPE Type,
@@ -472,9 +455,10 @@ HRESULT D3D9SwapChain::GetBackBuffer(UINT iBackBuffer, D3DBACKBUFFER_TYPE Type,
     return D3D_OK;
 }
 
+// ponytail: no Ghidra evidence for this slot; reference returns D3DERR_NOTAVAILABLE for stub slots
 HRESULT D3D9SwapChain::GetRasterStatus(D3DRASTER_STATUS* pRasterStatus) {
     (void)pRasterStatus;
-    return D3DERR_INVALIDCALL;
+    return D3DERR_NOTAVAILABLE;
 }
 
 HRESULT D3D9SwapChain::GetDisplayMode(D3DDISPLAYMODE* pMode) {
@@ -496,9 +480,10 @@ HRESULT D3D9SwapChain::GetDevice(IDirect3DDevice9** ppDevice) {
     return S_OK;
 }
 
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9SwapChain::GetPresentParameters(D3DPRESENT_PARAMETERS* pPresentationParameters) {
     (void)pPresentationParameters;
-    return D3D_OK;
+    return D3DERR_NOTAVAILABLE;
 }
 
 // ---------------------------------------------------------------------------
@@ -526,6 +511,7 @@ ULONG D3D9Root::Release() {
     return val;
 }
 
+// ponytail: stub slot (0x789f4fc returns 0) per F16
 HRESULT D3D9Root::RegisterSoftwareDevice(void* pInitializeFunction) {
     (void)pInitializeFunction;
     return D3D_OK;
@@ -682,6 +668,7 @@ HRESULT D3D9Root::CheckDepthStencilMatch(UINT Adapter, D3DDEVTYPE DeviceType,
     return D3DERR_NOTAVAILABLE;
 }
 
+// ponytail: stub slot (0x789f4fc returns 0) per F16
 HRESULT D3D9Root::CheckDeviceFormatConversion(UINT Adapter, D3DDEVTYPE DeviceType,
                                                D3DFORMAT SourceFormat,
                                                D3DFORMAT TargetFormat) {
@@ -768,35 +755,6 @@ IDirect3D9* D3D9Create9() {
 // D3D9Device Implementation
 // ---------------------------------------------------------------------------
 
-// Default GLSL shader sources (used for fixed-function pipeline fallback).
-// Full translatePS/generateFFVS/generateFFPS port deferred to later Ghidra evidence.
-static const char* kBasicVS = R"(
-#version 300 es
-precision mediump float;
-uniform mat4 lb_vp;
-in vec4 lb_a0;
-in vec2 lb_a1;
-out vec2 v_tex;
-out vec4 v_color;
-void main() {
-    gl_Position = lb_vp * lb_a0;
-    v_tex = lb_a1;
-    v_color = vec4(1.0);
-}
-)";
-
-static const char* kBasicPS = R"(
-#version 300 es
-precision mediump float;
-uniform sampler2D lb_ps_s0;
-in vec2 v_tex;
-in vec4 v_color;
-out vec4 fragColor;
-void main() {
-    fragColor = texture(lb_ps_s0, v_tex) * v_color;
-}
-)";
-
 D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
                         const D3DPRESENT_PARAMETERS& pp, DWORD behaviorFlags)
     : refCount_(1), d3d_(d3d), renderer_(renderer), pp_(pp),
@@ -804,9 +762,7 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
       bbSurface_(nullptr), dsSurface_(nullptr),
       bbWrapper_(nullptr), dsWrapper_(nullptr),
       viewportWidth_(0), viewportHeight_(0),
-      rtDirty_(0), frameCount_(0),
-      vertexShader_(nullptr), pixelShader_(nullptr),
-      defaultProgram_(0) {
+      rtDirty_(0), frameCount_(0) {
     if (d3d_) d3d_->AddRef();
     std::memset(&creationParams_, 0, sizeof(creationParams_));
     creationParams_.AdapterOrdinal = 0;
@@ -817,22 +773,6 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
     initHelper1_BuildSurfaces(this, &pp);
     initHelper2_ResetState(this);
     initHelper3_BindBackbuffer(this);
-
-    // Create default GLSL program for fixed-function pipeline rendering.
-    // The game uses FFP (not shaders), so shader translation (translatePS/
-    // generateFFVS/generateFFPS) is deferred. A default program lets draw()
-    // work until full shader port is complete.
-    if (renderer_) {
-        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-        gfx::AttribBinding bindings[2] = {
-            {0, 0, 0}, // lb_a0 -> position
-            {0, 0, 1}, // lb_a1 -> texcoord
-        };
-        unsigned prog = gl->linkProgramFromSources(kBasicVS, kBasicPS, bindings, 2);
-        if (prog) {
-            defaultProgram_ = gl->registerProgram(0, prog, bindings, 2);
-        }
-    }
 }
 
 D3D9Device::~D3D9Device() {
@@ -842,8 +782,6 @@ D3D9Device::~D3D9Device() {
     if (dsWrapper_) { releaseWrapper(dsWrapper_); dsWrapper_ = nullptr; }
     if (bbSurface_) { releaseSurface(bbSurface_); bbSurface_ = nullptr; }
     if (dsSurface_) { releaseSurface(dsSurface_); dsSurface_ = nullptr; }
-    if (vertexShader_) { releaseVertexShader(vertexShader_); vertexShader_ = nullptr; }
-    if (pixelShader_) { releasePixelShader(pixelShader_); pixelShader_ = nullptr; }
 }
 
 HRESULT D3D9Device::QueryInterface(REFIID riid, void** ppvObject) {
@@ -868,8 +806,11 @@ HRESULT D3D9Device::TestCooperativeLevel() {
     return (HRESULT)0x80000000;
 }
 
+// ponytail: no Ghidra evidence for this slot
 UINT D3D9Device::GetAvailableTextureMem() { return 0; }
-HRESULT D3D9Device::EvictManagedResources() { return D3D_OK; }
+
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::EvictManagedResources() { return D3DERR_NOTAVAILABLE; }
 
 HRESULT D3D9Device::GetDirect3D(IDirect3D9** ppD3D9) {
     if (!ppD3D9) return D3DERR_INVALIDCALL;
@@ -902,8 +843,13 @@ HRESULT D3D9Device::GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS* pParame
     return S_OK;
 }
 
-HRESULT D3D9Device::SetCursorProperties(UINT, UINT, IDirect3DSurface9*) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetCursorProperties(UINT, UINT, IDirect3DSurface9*) { return D3DERR_NOTAVAILABLE; }
+
+// ponytail: no Ghidra evidence for this slot
 void D3D9Device::SetCursorPosition(int, int, DWORD) {}
+
+// ponytail: no Ghidra evidence for this slot
 WINBOOL D3D9Device::ShowCursor(WINBOOL) { return FALSE; }
 
 HRESULT D3D9Device::CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS*,
@@ -952,10 +898,6 @@ HRESULT D3D9Device::Present(const RECT* src_rect, const RECT* dst_rect,
 
     if (!renderer_) return D3DERR_INVALIDCALL;
     frameCount_++;
-
-    // Swap buffers (EGL/SDL) — required for visible output.
-    static_cast<gfx::GLES3Renderer*>(renderer_)->present();
-
     return D3D_OK;
 }
 
@@ -1122,45 +1064,18 @@ HRESULT D3D9Device::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface
     return D3DERR_INVALIDCALL;
 }
 
+// ponytail: no Ghidra evidence for full Clear body; reference slot 35 is ColorFill/Clear
+// (FUN_078cc83c) but only partial evidence available
 HRESULT D3D9Device::Clear(DWORD rect_count, const D3DRECT* rects, DWORD flags,
                            D3DCOLOR color, float z, DWORD stencil) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-
-    float r = ((color >> 16) & 0xFF) / 255.0f;
-    float g = ((color >> 8) & 0xFF) / 255.0f;
-    float b = (color & 0xFF) / 255.0f;
-    float a = ((color >> 24) & 0xFF) / 255.0f;
-
-    GLbitfield glFlags = 0;
-    if (flags & D3DCLEAR_TARGET) {
-        glClearColor(r, g, b, a);
-        glFlags |= GL_COLOR_BUFFER_BIT;
-    }
-    if (flags & D3DCLEAR_ZBUFFER) {
-        glClearDepthf(z);
-        glFlags |= GL_DEPTH_BUFFER_BIT;
-    }
-    if (flags & D3DCLEAR_STENCIL) {
-        glClearStencil((GLint)stencil);
-        glFlags |= GL_STENCIL_BUFFER_BIT;
-    }
-
-    if (glFlags) {
-        glClear(glFlags);
-    }
-    (void)rect_count; (void)rects;
-
-    return D3D_OK;
+    (void)rect_count; (void)rects; (void)flags; (void)color; (void)z; (void)stencil;
+    return D3DERR_NOTAVAILABLE;
 }
 
 HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                    UINT StartVertex, UINT PrimitiveCount) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-
-    // Bind default program if no vertex/pixel shader is set (FFP path).
-    if (!vertexShader_ && !pixelShader_ && defaultProgram_) {
-        static_cast<gfx::GLES3Renderer*>(renderer_)->useProgram(defaultProgram_);
-    }
     renderer_->draw((int)PrimitiveType, StartVertex, PrimitiveCount);
     return D3D_OK;
 }
@@ -1170,11 +1085,6 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                           UINT NumVertices, UINT startIndex,
                                           UINT primCount) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-
-    // Bind default program if no vertex/pixel shader is set (FFP path).
-    if (!vertexShader_ && !pixelShader_ && defaultProgram_) {
-        static_cast<gfx::GLES3Renderer*>(renderer_)->useProgram(defaultProgram_);
-    }
     renderer_->draw((int)PrimitiveType, startIndex, primCount);
     return D3D_OK;
 }
@@ -1184,9 +1094,13 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
 HRESULT D3D9Device::GetRasterStatus(UINT, D3DRASTER_STATUS*) {
     return D3DERR_INVALIDCALL;
 }
-HRESULT D3D9Device::SetDialogBoxMode(WINBOOL) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetDialogBoxMode(WINBOOL) { return D3DERR_NOTAVAILABLE; }
 
+// ponytail: no Ghidra evidence for this slot
 void D3D9Device::SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP*) {}
+
+// ponytail: no Ghidra evidence for this slot
 void D3D9Device::GetGammaRamp(UINT, D3DGAMMARAMP*) {}
 
 HRESULT D3D9Device::CreateVolumeTexture(UINT, UINT, UINT, UINT, DWORD, D3DFORMAT,
@@ -1197,168 +1111,23 @@ HRESULT D3D9Device::CreateCubeTexture(UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                        IDirect3DCubeTexture9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool,
-                                        IDirect3DVertexBuffer9** ppVertexBuffer,
-                                        HANDLE* pSharedHandle) {
-    if (!ppVertexBuffer) return D3DERR_INVALIDCALL;
-    *ppVertexBuffer = nullptr;
-    if (!renderer_) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    // Find a free slot
-    int slot = -1;
-    for (int i = 0; i < 20; i++) {
-        if (!vertexBuffers_[i]) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0) return D3DERR_OUTOFVIDEOMEMORY;
-
-    D3D9VertexBuffer* vb = new D3D9VertexBuffer();
-    vb->size = Length;
-    vb->usage = Usage;
-    vb->fvf = FVF;
-
-    // Create GL buffer
-    GLuint glBuf = 0;
-    glGenBuffers(1, &glBuf);
-    if (!glBuf) {
-        delete vb;
-        return D3DERR_OUTOFVIDEOMEMORY;
-    }
-    vb->glBuffer = glBuf;
-
-    // Initialize buffer data
-    glBindBuffer(GL_ARRAY_BUFFER, glBuf);
-    glBufferData(GL_ARRAY_BUFFER, Length, nullptr, GL_DYNAMIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    vertexBuffers_[slot] = vb;
-    *ppVertexBuffer = reinterpret_cast<IDirect3DVertexBuffer9*>(vb);
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format,
-                                       D3DPOOL Pool,
-                                       IDirect3DIndexBuffer9** ppIndexBuffer,
-                                       HANDLE* pSharedHandle) {
-    if (!ppIndexBuffer) return D3DERR_INVALIDCALL;
-    *ppIndexBuffer = nullptr;
-    if (!renderer_) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    D3D9IndexBuffer* ib = new D3D9IndexBuffer();
-    ib->size = Length;
-    ib->format = Format;
-
-    // Create GL buffer
-    GLuint glBuf = 0;
-    glGenBuffers(1, &glBuf);
-    if (!glBuf) {
-        delete ib;
-        return D3DERR_OUTOFVIDEOMEMORY;
-    }
-    ib->glBuffer = glBuf;
-
-    // Initialize buffer data
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuf);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, Length, nullptr, GL_DYNAMIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
-    indexBuffer_ = ib;
-    *ppIndexBuffer = reinterpret_cast<IDirect3DIndexBuffer9*>(ib);
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::LockVertexBuffer(IDirect3DVertexBuffer9* pBuffer, UINT Offset,
-                                      UINT Size, void** ppData, DWORD Flags) {
-    if (!ppData) return D3DERR_INVALIDCALL;
-    D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pBuffer);
-    if (!vb) return D3DERR_INVALIDCALL;
-    if (vb->locked) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    glBindBuffer(GL_ARRAY_BUFFER, vb->glBuffer);
-
-    // Map buffer
-    void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
-                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-    if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-
-    vb->lockPtr = static_cast<uint8_t*>(ptr);
-    vb->lockOffset = Offset;
-    vb->lockSize = Size;
-    vb->lockFlags = Flags;
-    vb->locked = true;
-    *ppData = ptr;
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::UnlockVertexBuffer(IDirect3DVertexBuffer9* pBuffer) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pBuffer);
-    if (!vb || !vb->locked) return D3DERR_INVALIDCALL;
-
-    glUnmapBuffer(GL_ARRAY_BUFFER);
-    vb->lockPtr = nullptr;
-    vb->lockOffset = 0;
-    vb->lockSize = 0;
-    vb->lockFlags = 0;
-    vb->locked = false;
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::LockIndexBuffer(IDirect3DIndexBuffer9* pBuffer, UINT Offset,
-                                     UINT Size, void** ppData, DWORD Flags) {
-    if (!ppData) return D3DERR_INVALIDCALL;
-    D3D9IndexBuffer* ib = reinterpret_cast<D3D9IndexBuffer*>(pBuffer);
-    if (!ib) return D3DERR_INVALIDCALL;
-    if (ib->locked) return D3DERR_INVALIDCALL;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->glBuffer);
-
-    void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
-                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-    if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-
-    ib->lockPtr = static_cast<uint8_t*>(ptr);
-    ib->lockOffset = Offset;
-    ib->lockSize = Size;
-    ib->lockFlags = Flags;
-    ib->locked = true;
-    *ppData = ptr;
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::UnlockIndexBuffer(IDirect3DIndexBuffer9* pBuffer) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    D3D9IndexBuffer* ib = reinterpret_cast<D3D9IndexBuffer*>(pBuffer);
-    if (!ib || !ib->locked) return D3DERR_INVALIDCALL;
-
-    glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
-    ib->lockPtr = nullptr;
-    ib->lockOffset = 0;
-    ib->lockSize = 0;
-    ib->lockFlags = 0;
-    ib->locked = false;
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::CreateRenderTarget(UINT Width, UINT Height, D3DFORMAT Format,
-                                        D3DMULTISAMPLE_TYPE MultiSample,
-                                        DWORD MultisampleQuality, WINBOOL Lockable,
-                                        IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
+HRESULT D3D9Device::CreateVertexBuffer(UINT, DWORD, DWORD, D3DPOOL,
+                                        IDirect3DVertexBuffer9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-
-HRESULT D3D9Device::CreateDepthStencilSurface(UINT Width, UINT Height, D3DFORMAT Format,
-                                                D3DMULTISAMPLE_TYPE MultiSample,
-                                                DWORD MultisampleQuality, WINBOOL Discard,
-                                                IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
+HRESULT D3D9Device::CreateIndexBuffer(UINT, DWORD, D3DFORMAT, D3DPOOL,
+                                       IDirect3DIndexBuffer9**, HANDLE*) {
+    return D3DERR_NOTAVAILABLE;
+}
+HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
+                                        D3DMULTISAMPLE_TYPE, DWORD, WINBOOL,
+                                        IDirect3DSurface9**, HANDLE*) {
+    return D3DERR_NOTAVAILABLE;
+}
+HRESULT D3D9Device::CreateDepthStencilSurface(UINT, UINT, D3DFORMAT,
+                                                D3DMULTISAMPLE_TYPE, DWORD,
+                                                WINBOOL, IDirect3DSurface9**,
+                                                HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
 HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
@@ -1367,10 +1136,7 @@ HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
 }
 HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9*,
                                    IDirect3DBaseTexture9*) {
-    // UpdateTexture copies texture contents. For now, this is a no-op since
-    // textures are created with allocated storage. Full implementation would
-    // copy texture data between surfaces.
-    return D3D_OK;
+    return D3DERR_NOTAVAILABLE;
 }
 HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9*,
                                          IDirect3DSurface9*) {
@@ -1397,616 +1163,275 @@ HRESULT D3D9Device::GetRenderTarget(DWORD, IDirect3DSurface9**) {
     return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::BeginScene() { return D3D_OK; }
-HRESULT D3D9Device::EndScene() { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::BeginScene() { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetTransform(D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pMatrix) return D3DERR_INVALIDCALL;
-    transforms_[State] = *pMatrix;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix) {
-    if (!pMatrix) return D3DERR_INVALIDCALL;
-    *pMatrix = transforms_[State];
-    return D3D_OK;
-}
-HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::EndScene() { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9* pMaterial) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pMaterial) return D3DERR_INVALIDCALL;
-    material_ = *pMaterial;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetMaterial(D3DMATERIAL9* pMaterial) {
-    if (!pMaterial) return D3DERR_INVALIDCALL;
-    *pMaterial = material_;
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3DERR_NOTAVAILABLE; }
+
+HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE, D3DMATRIX*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetLight(DWORD Index, const D3DLIGHT9* pLight) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pLight) return D3DERR_INVALIDCALL;
-    if (Index >= 8) return D3DERR_INVALIDCALL;
-    lights_[Index] = *pLight;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetLight(DWORD Index, D3DLIGHT9* pLight) {
-    if (!pLight) return D3DERR_INVALIDCALL;
-    if (Index >= 8) return D3DERR_INVALIDCALL;
-    *pLight = lights_[Index];
-    return D3D_OK;
-}
-HRESULT D3D9Device::LightEnable(DWORD Index, WINBOOL Enable) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Index >= 8) return D3DERR_INVALIDCALL;
-    lightEnable_[Index] = Enable ? TRUE : FALSE;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetLightEnable(DWORD Index, WINBOOL* pEnable) {
-    if (!pEnable) return D3DERR_INVALIDCALL;
-    if (Index >= 8) return D3DERR_INVALIDCALL;
-    *pEnable = lightEnable_[Index];
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetClipPlane(DWORD Index, const float* pPlane) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Index >= 6) return D3DERR_INVALIDCALL;
-    if (!pPlane) return D3DERR_INVALIDCALL;
-    clipPlanes_[Index] = *reinterpret_cast<const D3DPLANE*>(pPlane);
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetClipPlane(DWORD Index, float* pPlane) {
-    if (!pPlane) return D3DERR_INVALIDCALL;
-    if (Index >= 6) return D3DERR_INVALIDCALL;
-    *reinterpret_cast<D3DPLANE*>(pPlane) = clipPlanes_[Index];
-    return D3D_OK;
-}
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetViewport(const D3DVIEWPORT9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetViewport(D3DVIEWPORT9*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetMaterial(D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE; }
 
-    renderStates_[State] = Value;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetLight(DWORD, const D3DLIGHT9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetLight(DWORD, D3DLIGHT9*) { return D3DERR_NOTAVAILABLE; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::LightEnable(DWORD, WINBOOL) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetLightEnable(DWORD, WINBOOL*) { return D3DERR_NOTAVAILABLE; }
 
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    switch (State) {
-    case 7:
-        if (Value) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-        break;
-    case 13:
-        if (Value) glDepthMask(GL_TRUE); else glDepthMask(GL_FALSE);
-        break;
-    case 14:
-        if (Value == 1) { glEnable(GL_CULL_FACE); glCullFace(GL_CW); }
-        else if (Value == 2) { glEnable(GL_CULL_FACE); glCullFace(GL_CCW); }
-        else glDisable(GL_CULL_FACE);
-        break;
-    case 84:
-        // glPolygonMode not available in GLES3 ES 3.0 core
-        break;
-    default:
-        break;
-    }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetClipPlane(DWORD, const float*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetClipPlane(DWORD, float*) { return D3DERR_NOTAVAILABLE; }
 
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE, DWORD) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE, DWORD*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-
-HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue) {
-    if (!pValue) return D3DERR_INVALIDCALL;
-    *pValue = renderStates_[State];
-    return D3D_OK;
-}
-
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE, IDirect3DStateBlock9**) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::BeginStateBlock() { return D3D_OK; }
+
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::BeginStateBlock() { return D3DERR_NOTAVAILABLE; }
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) {
     return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9* pClipStatus) {
-    if (!pClipStatus) return D3DERR_INVALIDCALL;
-    clipStatus_ = *pClipStatus;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9* pClipStatus) {
-    if (!pClipStatus) return D3DERR_INVALIDCALL;
-    *pClipStatus = clipStatus_;
-    return D3D_OK;
-}
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
-    if (!ppTexture) return D3DERR_INVALIDCALL;
-    *ppTexture = nullptr;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetTexture(DWORD, IDirect3DBaseTexture9**) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
 
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    uint32_t handle = 0;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetTexture(DWORD, IDirect3DBaseTexture9*) { return D3DERR_NOTAVAILABLE; }
 
-    if (pTexture) {
-        // pTexture is a D3D9TextureWrapper*
-        D3D9TextureWrapper* wrapper = reinterpret_cast<D3D9TextureWrapper*>(pTexture);
-        if (wrapper && wrapper->texture && wrapper->texture->glTexture) {
-            handle = wrapper->texture->glTexture;
-        }
-    }
-
-    gl->slot22(Stage, handle);
-    gl->slot21(Stage, nullptr); // default sampler state
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
+                                          DWORD*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
-                                          DWORD* pValue) {
-    if (!pValue) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
-    *pValue = textureStageStates_[Stage][Type];
-    return D3D_OK;
-}
-HRESULT D3D9Device::SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
-                                          DWORD Value) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
-
-    textureStageStates_[Stage][Type] = Value;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    switch (Type) {
-    case D3DTSS_COLOROP:
-    case D3DTSS_COLORARG1:
-    case D3DTSS_COLORARG2:
-        // Texture combiners mapped to shader in generateFFPS
-        break;
-    case D3DTSS_ALPHAOP:
-    case D3DTSS_ALPHAARG1:
-    case D3DTSS_ALPHAARG2:
-        break;
-    case D3DTSS_TEXCOORDINDEX:
-        break;
-    default:
-        break;
-    }
-
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
+                                          DWORD) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD* pValue) {
-    if (!pValue) return D3DERR_INVALIDCALL;
-    if (Sampler >= 20) return D3DERR_INVALIDCALL;
-    *pValue = samplerStates_[Sampler][Type];
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD*) {
+    return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Sampler >= 20) return D3DERR_INVALIDCALL;
-
-    samplerStates_[Sampler][Type] = Value;
-
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-
-    // Map D3D sampler states to GL sampler/texture parameters
-    switch (Type) {
-    case D3DSAMP_ADDRESSU:
-    case D3DRS_WRAP0: // repurposed
-    case D3DRS_WRAP1:
-    case D3DRS_WRAP2:
-    case D3DRS_WRAP3:
-        // GL_TEXTURE_WRAP_S/T/R
-        break;
-    case D3DSAMP_ADDRESSV:
-        break;
-    case D3DSAMP_ADDRESSW:
-        break;
-    case D3DSAMP_BORDERCOLOR:
-        break;
-    case D3DSAMP_MAGFILTER:
-    case D3DSAMP_MINFILTER:
-    case D3DSAMP_MIPFILTER:
-        break;
-    case D3DSAMP_MIPMAPLODBIAS:
-        break;
-    case D3DSAMP_MAXMIPLEVEL:
-        break;
-    case D3DSAMP_MAXANISOTROPY:
-        break;
-    default:
-        break;
-    }
-
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::ValidateDevice(DWORD*) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::ValidateDevice(DWORD*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetPaletteEntries(UINT, const PALETTEENTRY*) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetPaletteEntries(UINT, const PALETTEENTRY*) { return D3DERR_NOTAVAILABLE; }
 HRESULT D3D9Device::GetPaletteEntries(UINT, PALETTEENTRY*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetCurrentTexturePalette(UINT PaletteNumber) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (PaletteNumber >= 256) return D3DERR_INVALIDCALL;
-    currentTexturePalette_ = PaletteNumber;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetCurrentTexturePalette(UINT* PaletteNumber) {
-    if (!PaletteNumber) return D3DERR_INVALIDCALL;
-    *PaletteNumber = currentTexturePalette_;
-    return D3D_OK;
-}
 
-HRESULT D3D9Device::SetScissorRect(const RECT* rect) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    scissorRect_ = rect ? *rect : RECT{0, 0, 0, 0};
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetScissorRect(RECT* rect) {
-    if (!rect) return D3DERR_INVALIDCALL;
-    *rect = scissorRect_;
-    return D3D_OK;
-}
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetCurrentTexturePalette(UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetCurrentTexturePalette(UINT*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetViewport(const D3DVIEWPORT9* pViewport) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pViewport) return D3DERR_INVALIDCALL;
-    viewport_ = *pViewport;
-    glViewport((GLint)pViewport->X, (GLint)pViewport->Y,
-               (GLsizei)pViewport->Width, (GLsizei)pViewport->Height);
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetViewport(D3DVIEWPORT9* pViewport) {
-    if (!pViewport) return D3DERR_INVALIDCALL;
-    *pViewport = viewport_;
-    return D3D_OK;
-}
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetScissorRect(const RECT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetScissorRect(RECT*) { return D3DERR_NOTAVAILABLE; }
 
-HRESULT D3D9Device::SetSoftwareVertexProcessing(WINBOOL) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetSoftwareVertexProcessing(WINBOOL) { return D3DERR_NOTAVAILABLE; }
+
+// ponytail: no Ghidra evidence for this slot
 WINBOOL D3D9Device::GetSoftwareVertexProcessing() { return FALSE; }
 
-HRESULT D3D9Device::SetNPatchMode(float) { return D3D_OK; }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetNPatchMode(float) { return D3DERR_NOTAVAILABLE; }
+
+// ponytail: no Ghidra evidence for this slot
 float D3D9Device::GetNPatchMode() { return 0.0f; }
 
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void*, UINT) {
-    return D3D_OK;
+    return D3DERR_NOTAVAILABLE;
 }
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE, UINT, UINT, UINT,
                                             const void*, D3DFORMAT,
                                             const void*, UINT) {
-    return D3D_OK;
-}
-HRESULT D3D9Device::ProcessVertices(UINT, UINT, UINT, IDirect3DVertexBuffer9*,
-                                     IDirect3DVertexDeclaration9*, DWORD) {
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::CreateVertexDeclaration(const D3DVERTEXELEMENT9*,
-                                             IDirect3DVertexDeclaration9**) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (vertexDecl_) vertexDecl_->Release();
-    vertexDecl_ = pDecl;
-    if (vertexDecl_) vertexDecl_->AddRef();
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9** ppDecl) {
-    if (!ppDecl) return D3DERR_INVALIDCALL;
-    *ppDecl = vertexDecl_;
-    if (vertexDecl_) vertexDecl_->AddRef();
-    return D3D_OK;
+
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::ProcessVertices(UINT, UINT, UINT, IDirect3DVertexBuffer9*,
+                                     IDirect3DVertexDeclaration9*, DWORD) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetFVF(DWORD FVF) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    fvf_ = FVF;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetFVF(DWORD* pFVF) {
-    if (!pFVF) return D3DERR_INVALIDCALL;
-    *pFVF = fvf_;
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetStreamSource(UINT StreamNumber,
-                                   IDirect3DVertexBuffer9* pStreamData,
-                                   UINT OffsetInBytes, UINT Stride) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetFVF(DWORD) { return D3DERR_NOTAVAILABLE; }
 
-    vertexBuffers_[StreamNumber] = reinterpret_cast<D3D9VertexBuffer*>(pStreamData);
-    streamOffsets_[StreamNumber] = OffsetInBytes;
-    streamStrides_[StreamNumber] = Stride;
+// CreateVertexShader/CreatePixelShader are implemented in d3d9_shader.cpp
+// with Ghidra evidence (generateFFVS/generateFFPS, F34)
 
-    if (pStreamData) {
-        D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(pStreamData);
-        vb->AddRef();
-    }
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9*) { return D3DERR_NOTAVAILABLE; }
 
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetStreamSource(UINT StreamNumber,
-                                   IDirect3DVertexBuffer9** ppStreamData,
-                                   UINT* OffsetInBytes, UINT* pStride) {
-    if (!ppStreamData) return D3DERR_INVALIDCALL;
-    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
-
-    *ppStreamData = reinterpret_cast<IDirect3DVertexBuffer9*>(vertexBuffers_[StreamNumber]);
-    if (*ppStreamData) {
-        D3D9VertexBuffer* vb = reinterpret_cast<D3D9VertexBuffer*>(*ppStreamData);
-        vb->AddRef();
-    }
-    if (OffsetInBytes) *OffsetInBytes = streamOffsets_[StreamNumber];
-    if (pStride) *pStride = streamStrides_[StreamNumber];
-    return D3D_OK;
-}
-HRESULT D3D9Device::SetStreamSourceFreq(UINT StreamNumber, UINT Divider) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
-    streamSourceFreqs_[StreamNumber] = Divider;
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetStreamSourceFreq(UINT StreamNumber, UINT* Divider) {
-    if (!Divider) return D3DERR_INVALIDCALL;
-    if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
-    *Divider = streamSourceFreqs_[StreamNumber];
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetVertexShader(IDirect3DVertexShader9**) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-// Shader objects (CreateVertexShader/CreatePixelShader ported in d3d9_shader.cpp)
-HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9* pShader) {
-    auto* vs = reinterpret_cast<D3D9VertexShader*>(pShader);
-    if (vs == vertexShader_) return D3D_OK;
-    if (vertexShader_) { releaseVertexShader(vertexShader_); vertexShader_ = nullptr; }
-    vertexShader_ = vs;
-    if (vertexShader_) { vertexShader_->AddRef(); }
-
-    if (renderer_ && vertexShader_) {
-        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-        unsigned handle = gl->findProgramHandle(vertexShader_->glProgram);
-        if (handle) gl->useProgram(handle);
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetVertexShaderConstantF(UINT, const float*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetVertexShader(IDirect3DVertexShader9** ppShader) {
-    if (!ppShader) return D3DERR_INVALIDCALL;
-    *ppShader = nullptr;
-    if (vertexShader_) {
-        vertexShader_->AddRef();
-        *ppShader = reinterpret_cast<IDirect3DVertexShader9*>(vertexShader_);
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetVertexShaderConstantF(UINT, float*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetVertexShaderConstantF(UINT reg_idx, const float* data, UINT count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!data || count == 0) return D3DERR_INVALIDCALL;
-    static_cast<gfx::GLES3Renderer*>(renderer_)->setFloatConstants(0, reg_idx, data, (int)count);
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetVertexShaderConstantI(UINT, const int*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetVertexShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + Vector4fCount > 256) return D3DERR_INVALIDCALL;
-    
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    // Read back the shader constants we stored earlier
-    const float* src = &vertexShaderConstants_[StartRegister][0];
-    for (UINT i = 0; i < Vector4fCount; i++) {
-        pConstantData[i*4] = src[i*4];
-        pConstantData[i*4+1] = src[i*4+1];
-        pConstantData[i*4+2] = src[i*4+2];
-        pConstantData[i*4+3] = src[i*4+3];
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetVertexShaderConstantI(UINT StartRegister, const int* pData, UINT Count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
-    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
-    
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    // Store integer constants for shader use
-    for (UINT i = 0; i < Count; i++) {
-        vertexShaderIntConstants_[StartRegister + i][0] = pData[i];
-        vertexShaderIntConstants_[StartRegister + i][1] = 0;
-        vertexShaderIntConstants_[StartRegister + i][2] = 0;
-        vertexShaderIntConstants_[StartRegister + i][3] = 0;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetVertexShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + Vector4iCount > 16) return D3DERR_INVALIDCALL;
-    
-    for (UINT i = 0; i < Vector4iCount; i++) {
-        pConstantData[i*4] = vertexShaderIntConstants_[StartRegister + i][0];
-        pConstantData[i*4+1] = vertexShaderIntConstants_[StartRegister + i][1];
-        pConstantData[i*4+2] = vertexShaderIntConstants_[StartRegister + i][2];
-        pConstantData[i*4+3] = vertexShaderIntConstants_[StartRegister + i][3];
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetVertexShaderConstantB(UINT StartRegister, const WINBOOL* pData, UINT Count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
-    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
-    
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    for (UINT i = 0; i < Count; i++) {
-        pixelShaderBoolConstants_[StartRegister + i][0] = pData[i] ? 1 : 0;
-        pixelShaderBoolConstants_[StartRegister + i][1] = 0;
-        pixelShaderBoolConstants_[StartRegister + i][2] = 0;
-        pixelShaderBoolConstants_[StartRegister + i][3] = 0;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetStreamSource(UINT, IDirect3DVertexBuffer9*, UINT, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetVertexShaderConstantB(UINT StartRegister, WINBOOL* pConstantData, UINT BoolCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + BoolCount > 16) return D3DERR_INVALIDCALL;
-    
-    for (UINT i = 0; i < BoolCount; i++) {
-        pConstantData[i*4] = pixelShaderBoolConstants_[StartRegister + i][0] ? TRUE : FALSE;
-        pConstantData[i*4+1] = pixelShaderBoolConstants_[StartRegister + i][1] ? TRUE : FALSE;
-        pConstantData[i*4+2] = pixelShaderBoolConstants_[StartRegister + i][2] ? TRUE : FALSE;
-        pConstantData[i*4+3] = pixelShaderBoolConstants_[StartRegister + i][3] ? TRUE : FALSE;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetStreamSource(UINT, IDirect3DVertexBuffer9**, UINT*, UINT*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-// Shader objects (CreatePixelShader ported in d3d9_shader.cpp)
-HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9* pShader) {
-    auto* ps = reinterpret_cast<D3D9PixelShader*>(pShader);
-    if (ps == pixelShader_) return D3D_OK;
-    if (pixelShader_) { releasePixelShader(pixelShader_); pixelShader_ = nullptr; }
-    pixelShader_ = ps;
-    if (pixelShader_) { pixelShader_->AddRef(); }
-
-    if (renderer_ && pixelShader_) {
-        gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-        unsigned handle = gl->findProgramHandle(pixelShader_->glProgram);
-        if (handle) gl->useProgram(handle);
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9** ppShader) {
-    if (!ppShader) return D3DERR_INVALIDCALL;
-    *ppShader = nullptr;
-    if (pixelShader_) {
-        pixelShader_->AddRef();
-        *ppShader = reinterpret_cast<IDirect3DPixelShader9*>(pixelShader_);
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetPixelShaderConstantF(UINT reg_idx, const float* data, UINT count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!data || count == 0) return D3DERR_INVALIDCALL;
-    if (reg_idx + count > 224) return D3DERR_INVALIDCALL;
-    
-    static_cast<gfx::GLES3Renderer*>(renderer_)->setFloatConstants(1, reg_idx, data, (int)count);
-    
-    // Store for GetPixelShaderConstantF
-    for (UINT i = 0; i < count; i++) {
-        pixelShaderConstants_[reg_idx + i][0] = data[i*4];
-        pixelShaderConstants_[reg_idx + i][1] = data[i*4+1];
-        pixelShaderConstants_[reg_idx + i][2] = data[i*4+2];
-        pixelShaderConstants_[reg_idx + i][3] = data[i*4+3];
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetPixelShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + Vector4fCount > 224) return D3DERR_INVALIDCALL;
-    
-    for (UINT i = 0; i < Vector4fCount; i++) {
-        pConstantData[i*4] = pixelShaderConstants_[StartRegister + i][0];
-        pConstantData[i*4+1] = pixelShaderConstants_[StartRegister + i][1];
-        pConstantData[i*4+2] = pixelShaderConstants_[StartRegister + i][2];
-        pConstantData[i*4+3] = pixelShaderConstants_[StartRegister + i][3];
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9**) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetPixelShaderConstantI(UINT StartRegister, const int* pData, UINT Count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
-    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
-    
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    for (UINT i = 0; i < Count; i++) {
-        pixelShaderIntConstants_[StartRegister + i][0] = pData[i];
-        pixelShaderIntConstants_[StartRegister + i][1] = 0;
-        pixelShaderIntConstants_[StartRegister + i][2] = 0;
-        pixelShaderIntConstants_[StartRegister + i][3] = 0;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9*) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetPixelShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + Vector4iCount > 16) return D3DERR_INVALIDCALL;
-    
-    for (UINT i = 0; i < Vector4iCount; i++) {
-        pConstantData[i*4] = pixelShaderIntConstants_[StartRegister + i][0];
-        pConstantData[i*4+1] = pixelShaderIntConstants_[StartRegister + i][1];
-        pConstantData[i*4+2] = pixelShaderIntConstants_[StartRegister + i][2];
-        pConstantData[i*4+3] = pixelShaderIntConstants_[StartRegister + i][3];
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9**) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetPixelShaderConstantB(UINT StartRegister, const WINBOOL* pData, UINT Count) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pData || Count == 0) return D3DERR_INVALIDCALL;
-    if (StartRegister + Count > 16) return D3DERR_INVALIDCALL;
-    
-    gfx::GLES3Renderer* gl = static_cast<gfx::GLES3Renderer*>(renderer_);
-    for (UINT i = 0; i < Count; i++) {
-        pixelShaderBoolConstants_[StartRegister + i][0] = pData[i] ? 1 : 0;
-        pixelShaderBoolConstants_[StartRegister + i][1] = 0;
-        pixelShaderBoolConstants_[StartRegister + i][2] = 0;
-        pixelShaderBoolConstants_[StartRegister + i][3] = 0;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetPixelShaderConstantF(UINT, const float*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetPixelShaderConstantB(UINT StartRegister, WINBOOL* pConstantData, UINT BoolCount) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (!pConstantData) return D3DERR_INVALIDCALL;
-    if (StartRegister + BoolCount > 16) return D3DERR_INVALIDCALL;
-    
-    for (UINT i = 0; i < BoolCount; i++) {
-        pConstantData[i*4] = pixelShaderBoolConstants_[StartRegister + i][0] ? TRUE : FALSE;
-        pConstantData[i*4+1] = pixelShaderBoolConstants_[StartRegister + i][1] ? TRUE : FALSE;
-        pConstantData[i*4+2] = pixelShaderBoolConstants_[StartRegister + i][2] ? TRUE : FALSE;
-        pConstantData[i*4+3] = pixelShaderBoolConstants_[StartRegister + i][3] ? TRUE : FALSE;
-    }
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetPixelShaderConstantF(UINT, float*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (indexBuffer_) indexBuffer_->Release();
-    indexBuffer_ = reinterpret_cast<D3D9IndexBuffer*>(pIndexData);
-    if (indexBuffer_) indexBuffer_->AddRef();
-    return D3D_OK;
-}
-HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9** ppIndexData) {
-    if (!ppIndexData) return D3DERR_INVALIDCALL;
-    *ppIndexData = reinterpret_cast<IDirect3DIndexBuffer9*>(indexBuffer_);
-    if (indexBuffer_) indexBuffer_->AddRef();
-    return D3D_OK;
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetPixelShaderConstantI(UINT, const int*, UINT) {
+    return D3DERR_NOTAVAILABLE;
 }
 
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) {
+    return D3DERR_NOTAVAILABLE;
+}
 
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) {
+    return D3DERR_NOTAVAILABLE;
+}
+
+// ponytail: no Ghidra evidence for this slot
+HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) {
+    return D3DERR_NOTAVAILABLE;
+}
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::DrawRectPatch(UINT, const float*, const D3DRECTPATCH_INFO*) {
     return D3DERR_NOTAVAILABLE;
 }
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::DrawTriPatch(UINT, const float*, const D3DTRIPATCH_INFO*) {
     return D3DERR_NOTAVAILABLE;
 }
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::DeletePatch(UINT) { return D3DERR_NOTAVAILABLE; }
+
+// ponytail: no Ghidra evidence for this slot
 HRESULT D3D9Device::CreateQuery(D3DQUERYTYPE, IDirect3DQuery9**) {
     return D3DERR_NOTAVAILABLE;
 }
