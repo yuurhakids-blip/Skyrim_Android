@@ -1,10 +1,15 @@
 name: Ghidra headless reference analysis
 
+# Caching model (fixed): the analyzed Ghidra project lives in actions/cache,
+# keyed by the reference binary. Steady-state runs only handle the small
+# evidence zip; the 400++ MB analysis project is NEVER downloaded from a
+# release again except a one-time cold-cache bootstrap (seed_run_id).
+
 on:
   workflow_dispatch:
     inputs:
       targets:
-        description: 'Space-separated function addresses to decompile'
+        description: 'Space-separated R2 function addresses to decompile (Ghidra = R2 + 0x100000)'
         required: false
         default: '0x77e7824 0x77e9554 0x78013e4 0x77f97fc 0x78007d4 0x77f9b20 0x77f9c88 0x77ffd50 0x7801ea4'
         type: string
@@ -13,15 +18,10 @@ on:
         required: false
         default: 'libmain.so'
         type: string
-      reuse_run_id:
-        description: 'Successful Ghidra run containing reusable analyzed project; empty means full analysis'
+      seed_run_id:
+        description: 'One-time cold-cache seed: run id whose ghidra-analysis-<id>.zip bootstraps the cache. Empty = full analysis on cold cache. Ignored on cache hit.'
         required: false
         default: ''
-        type: string
-      reuse_reference_asset:
-        description: 'Reference asset used to create reusable project; must match reference_asset'
-        required: false
-        default: 'libmain.so'
         type: string
 
 permissions:
@@ -47,50 +47,66 @@ jobs:
           echo '93a5d11a9ad510622acaaf908c556a7b9b764d338e78a7567f3689bf5081fd54  '"$RUNNER_TEMP/ghidra.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
 
+      - name: Restore Ghidra project cache
+        id: ghidra-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ghidra-project
+          key: ghidra-project-v2-${{ inputs.reference_asset }}
+
       - name: Analyze and export evidence
         env:
           GH_TOKEN: ${{ secrets.GHIDRA_REF_TOKEN }}
           TARGETS: ${{ inputs.targets }}
           REF_REPO: yuurhakids-blip/skyrim-reference-artifacts
           REFERENCE_ASSET: ${{ inputs.reference_asset }}
-          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
-          REUSE_REFERENCE_ASSET: ${{ inputs.reuse_reference_asset }}
+          SEED_RUN_ID: ${{ inputs.seed_run_id }}
+          CACHE_HIT: ${{ steps.ghidra-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'Set GHIDRA_REF_TOKEN secret first'; exit 1; }
           [[ "$REFERENCE_ASSET" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'invalid reference_asset'; exit 1; }
-          if [ -n "$REUSE_RUN_ID" ] && [ "$REFERENCE_ASSET" != "$REUSE_REFERENCE_ASSET" ]; then
-            echo 'reuse_run_id project must match reference_asset; use empty reuse_run_id for a new reference binary'
-            exit 1
-          fi
           mkdir -p "$RUNNER_TEMP/evidence"
           read -r -a targets <<< "$TARGETS"
           PROGRAM_NAME=$(basename "$REFERENCE_ASSET")
-          if [ -n "$REUSE_RUN_ID" ]; then
-            mkdir -p "$RUNNER_TEMP/project-cache"
+          HEADLESS="$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless"
+          PROJECT_DIR="$RUNNER_TEMP/ghidra-project"
+          SCRIPTS="$GITHUB_WORKSPACE/analysis/tools"
+          EVID="$RUNNER_TEMP/evidence/functions.txt"
+          EXPORTED=false
+
+          if [ "$CACHE_HIT" = "true" ] && [ -f "$PROJECT_DIR/SkyrimRef.gpr" ]; then
+            echo "::notice::cache hit — reusing analyzed project"
+          elif [ -n "$SEED_RUN_ID" ]; then
+            echo "::notice::cold cache — one-time bootstrap from ghidra-analysis-${SEED_RUN_ID}.zip"
+            mkdir -p "$RUNNER_TEMP/seed" "$PROJECT_DIR"
             gh release download ref-1.9.2b --repo "$REF_REPO" \
-              --pattern "ghidra-analysis-${REUSE_RUN_ID}.zip" --dir "$RUNNER_TEMP/project-cache"
-            unzip -q "$RUNNER_TEMP/project-cache/ghidra-analysis-${REUSE_RUN_ID}.zip" -d "$RUNNER_TEMP/project-cache"
-            project_dir="$RUNNER_TEMP/project-cache/home/runner/work/_temp/ghidra-project"
-            test -f "$project_dir/SkyrimRef.gpr"
-            "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
-              "$project_dir" SkyrimRef -process "$PROGRAM_NAME" -noanalysis -max-cpu 4 \
-              -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
-              -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
-            zip -q "$RUNNER_TEMP/ghidra-evidence-${GITHUB_RUN_ID}.zip" \
-              "$RUNNER_TEMP/evidence/functions.txt"
-            gh release upload ref-1.9.2b "$RUNNER_TEMP/ghidra-evidence-${GITHUB_RUN_ID}.zip" \
-              --repo "$REF_REPO"
+              --pattern "ghidra-analysis-${SEED_RUN_ID}.zip" --dir "$RUNNER_TEMP/seed"
+            unzip -q "$RUNNER_TEMP/seed/ghidra-analysis-${SEED_RUN_ID}.zip" -d "$RUNNER_TEMP/seed"
+            cp -a "$RUNNER_TEMP/seed/home/runner/work/_temp/ghidra-project/." "$PROJECT_DIR/"
+            rm -rf "$RUNNER_TEMP/seed"
+            test -f "$PROJECT_DIR/SkyrimRef.gpr" || { echo 'seed zip missing SkyrimRef.gpr'; exit 1; }
           else
-            mkdir -p "$RUNNER_TEMP/ghidra-project"
+            echo "::notice::cold cache, no seed — full analysis"
+            mkdir -p "$PROJECT_DIR"
             gh release download ref-1.9.2b --repo "$REF_REPO" --pattern "$REFERENCE_ASSET" --dir "$RUNNER_TEMP"
-            "$RUNNER_TEMP/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
-              "$RUNNER_TEMP/ghidra-project" SkyrimRef \
+            "$HEADLESS" "$PROJECT_DIR" SkyrimRef \
               -import "$RUNNER_TEMP/$REFERENCE_ASSET" -overwrite -max-cpu 4 \
-              -scriptPath "$GITHUB_WORKSPACE/analysis/tools" \
-              -postScript ExportEvidence.java "$RUNNER_TEMP/evidence/functions.txt" "${targets[@]}"
-            zip -qr "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
-              "$RUNNER_TEMP/ghidra-project" "$RUNNER_TEMP/evidence/functions.txt"
-            gh release upload ref-1.9.2b "$RUNNER_TEMP/ghidra-analysis-${GITHUB_RUN_ID}.zip" \
-              --repo "$REF_REPO"
+              -scriptPath "$SCRIPTS" \
+              -postScript ExportEvidence.java "$EVID" "${targets[@]}"
+            EXPORTED=true
           fi
+
+          if [ "$EXPORTED" != "true" ]; then
+            "$HEADLESS" "$PROJECT_DIR" SkyrimRef -process "$PROGRAM_NAME" -noanalysis -max-cpu 4 \
+              -scriptPath "$SCRIPTS" \
+              -postScript ExportEvidence.java "$EVID" "${targets[@]}"
+          fi
+
+          # Only the small evidence zip goes to the release. The analyzed
+          # project is cached by actions/cache (post step saves on miss),
+          # never uploaded here.
+          zip -q "$RUNNER_TEMP/ghidra-evidence-${GITHUB_RUN_ID}.zip" "$EVID"
+          gh release upload ref-1.9.2b "$RUNNER_TEMP/ghidra-evidence-${GITHUB_RUN_ID}.zip" \
+            --repo "$REF_REPO"
+          echo "::notice::evidence uploaded as ghidra-evidence-${GITHUB_RUN_ID}.zip"
