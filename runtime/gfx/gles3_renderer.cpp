@@ -995,9 +995,9 @@ void GLES3Renderer::draw(int mode, unsigned first, unsigned count) {
     unsigned mask = applyVertexAttributes(*entry, attribState_, 0, 0);
     postApplyProgram(*entry, mask);
 
-    byte glMode;
-    unsigned n;
-    byte m = mode & 0xFF;
+    GLenum glMode = 0;
+    unsigned n = 0;
+    unsigned m = mode & 0xFFu;
     if (m < 3) {
         if (m == 1) {
             n = count << 1;
@@ -1008,25 +1008,21 @@ void GLES3Renderer::draw(int mode, unsigned first, unsigned count) {
         if (m == 2) {
             n = count << 1;
             glMode = 1; // GL_LINES
-            goto draw;
         }
     } else {
         if (m == 3) {
             n = count + 1;
             glMode = 3; // GL_LINE_STRIP
-            goto draw;
-        }
-        if (m == 4) {
+        } else if (m == 4) {
             n = count * 3;
             glMode = 4; // GL_TRIANGLES
-            goto draw;
+        } else {
+            n = count + 2;
+            glMode = 4; // GL_TRIANGLES
+            if (m == 5) glMode = 5; // GL_TRIANGLE_STRIP
+            if (m == 6) glMode = 6; // GL_TRIANGLE_FAN
         }
     }
-    n = count + 2;
-    glMode = 4; // GL_TRIANGLES
-    if (m == 5) glMode = 5; // GL_TRIANGLE_STRIP
-    if (m == 6) glMode = 6; // GL_TRIANGLE_FAN
-draw:
     recordDraw(n);
     glDrawArrays(glMode, first, n);
 }
@@ -1300,6 +1296,7 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
 
         if (offset < 0) goto disable_slot;
 
+        {
         // Check if state changed, apply if needed
         AttribSlotCache& cache = attribSlotCache_[slot];
         if (cache.bufferName != buf->name || cache.size != size ||
@@ -1333,15 +1330,16 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
         cache.constantSet = 0;
         enableMask |= (1u << slot);
         continue;
+        }
 
 disable_slot:
         // Disable this attribute slot
-        AttribSlotCache& cache = attribSlotCache_[slot];
-        if (cache.enabled != 0 || cache.constantSet == 0) {
+        AttribSlotCache& slotCache = attribSlotCache_[slot];
+        if (slotCache.enabled != 0 || slotCache.constantSet == 0) {
             glDisableVertexAttribArray(slot);
             glVertexAttrib4f(slot, 0, 0, 0, 1.0f);
-            cache.enabled = 0;
-            cache.constantSet = 1;
+            slotCache.enabled = 0;
+            slotCache.constantSet = 1;
         }
     }
 
