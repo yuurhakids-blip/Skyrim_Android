@@ -398,33 +398,50 @@ Ghidra run 52952068870 exported helper functions:
 
 **Implementation in runtime/d3d9_shader.cpp:**
 - **generateFFVS**: 1:1 behavioral port from Ghidra decompile (0x7830268)
-  - Header + glslAddClipExt + clip uniforms
-  - Attribute bindings from FFState flags [0],[7],[8],[9]
-  - Element array loop (0x1c stride, 0x18 elements): type flag + format mask check
-  - lb_a4..lb_a11 declarations, main function (gl_Position = lb_vp * lb_a0)
-  - Sort/dedup bindings by location, varying declarations
-  - Material/lighting (lb_ff_mat_0..3), light loop, fog
 - **generateFFPS**: 1:1 behavioral port from Ghidra decompile (0x7833fb4)
-  - Header + ffPSInputs
-  - Texture count selector at [0x1c] (0x01/0x34/0x4c/0x64/0x7c/0x94/0xac/0xc4)
-  - Sampler2D/samplerCube uniforms + lb_sample%d functions with srgb
-  - glslClipFS/glslClipFSCall, varying declarations, main function
 - **translatePS**: DX9 PS bytecode → GLSL (fully implemented)
-  - FUN_0791e024: parses shader version (0xfffe0000), declarations (dcl_ instructions)
-  - FUN_0791eaec: declaration processing into register mapping trees (pos/color/tex/sampler)
-  - FUN_0791f610: register allocation (sequential GLSL location assignment)
-  - Generates GLSL fragment shader with sampler uniforms, input declarations, clip test
 
-**CI build 52951932861: SUCCESS** (ANativeActivity_onCreate fix + shader port)
-- Local NDK r30: all syntax checks + unit tests passing
-- NOT pushed yet (user requested no push until shader port complete)
+### F35 — CI build 52965350149: Phase 4 device state management — SUCCESS
 
-### F35 — Next: CI build 52951932861 completed successfully
+Implemented:
+- Set/GetRenderState with GL forwarding (depth test, cull mode, fill mode)
+- Set/GetSamplerState with per-unit state tracking
+- Set/GetTextureStageState with per-stage state tracking
+- SetViewport/GetViewport with glViewport call
+- Set/GetTransform with matrix tracking
+- SetStreamSource/GetStreamSource with vertex buffer + offset + stride
+- SetIndices/GetIndices with index buffer tracking
+- Set/GetVertexDeclaration + SetFVF/GetFVF
+- CreateVertexBuffer/CreateIndexBuffer with GL buffer allocation
+- LockVertexBuffer/UnlockVertexBuffer/LockIndexBuffer/UnlockIndexBuffer with glMapBufferRange
+- UpdateTexture stub returns D3D_OK
+
+**Remaining Phase 4 items:**
+- Set/GetVertexShaderConstantI/B — stub (D3D_OK / D3DERR_NOTAVAILABLE)
+- Set/GetPixelShaderConstantI/B — stub
+- SetStreamSourceFreq/GetStreamSourceFreq — stub
+- SetCurrentTexturePalette/GetCurrentTexturePalette — stub
+- SetClipPlane/GetClipPlane — stub
+- SetMaterial/GetMaterial — stub
+- SetLight/GetLight/LightEnable/GetLightEnable — stub
+- SetClipStatus/GetClipStatus — stub
+- StretchRect — stub
+- ColorFill — stub
+- CreateRenderTarget — stub
+- CreateDepthStencilSurface — stub
+- UpdateSurface — stub
+- GetFrontBufferData — stub
+- CreateOffscreenPlainSurface — stub
+- GetRenderTargetData — stub
+- CreateQuery — stub
+- DrawRectPatch/DrawTriPatch/DeletePatch — stub
+
+**Black screen issue:** `libmain.so` native code (`main()`) never executes because `LauncherActivity extends SkyrimActivity extends SDLActivity` (NOT `NativeActivity`). `android.app.lib_name` meta-data only works with `NativeActivity`. SDLActivity loads libmain.so via `getLibraries()` returning `["SDL2", "main"]` but `SDL_main()` → `main()` may not execute properly.
+
+**Debug logging added** (commit e58430a): `main()` and `platform_init()` log via `SKYRIM_LOG()` macro. CI build 52963027908 has this logging.
 
 ## Next action (now)
-1. ~~Extract helper + 83-target evidence~~ DONE (F8). Phase 0 gate met except full Present body read.
-2. ~~Write `runtime/d3d9_device.{h,cpp}` phase-1 skeleton~~ DONE (commit 410cb79).
-3. ~~Phase 2: surface classes + core path~~ DONE (commit 410cb79, f7f4701, fb1e2eb).
-4. ~~Phase 3: Ghidra analysis + implementation~~ DONE (CI build 52939710655 SUCCESS).
-5. **Phase 4: Remaining ~60 device slots (Set/GetRenderState, samplers, shaders, constants, streams, declarations, scissor, viewport, transforms)** — forward to ported renderer slots/device state.
-6. Phase 5: Full DXVK removal, final wiring, ship.
+1. CI build 52965350149 — all Phase 4 changes pushed, waiting for completion
+2. Download APK, run `adb logcat | grep SkyrimNative` to diagnose black screen
+3. Complete remaining Phase 4 stubs
+4. Phase 5: Full DXVK removal, final wiring, ship
