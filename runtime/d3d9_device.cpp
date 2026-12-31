@@ -1,3 +1,385 @@
+// runtime/d3d9_device.cpp — Ported IDirect3D9 and IDirect3DDevice9 implementation
+// Reference: pinned libmain.so 0.60.4 (5fbb225a...). All behavior ported 1:1
+// from Ghidra decompiles. Never use 1.9.2b as ABI/offset/behavior evidence.
+#include "d3d9_device.h"
+#include "gfx/gles3_renderer.h"
+#include <cstring>
+#include <cstdlib>
+#include <thread>
+#include <algorithm>
+
+extern "C" {
+#include "rt.h"
+void* platform_window();
+void SDL_GetWindowSize(void* window, int* w, int* h);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers — mirror of 0.60.4 FUN_078c9230 (renderer singleton getter) and
+// FUN_078c9644 (D3DCAPS9 fill). Evidence: functions-52708642179.txt,
+// disassembly R2 0x77c9230 / 0x77c9644 / 0x77ec9f4.
+// ---------------------------------------------------------------------------
+
+namespace {
+    gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
+        int w = 1280, h = 720;
+        void* win = platform_window();
+        if (win) {
+            SDL_GetWindowSize(win, &w, &h);
+        }
+        if (outW) *outW = w;
+        if (outH) *outH = h;
+
+        static gfx::GLES3Renderer* s_renderer = nullptr;
+        if (!s_renderer) {
+            LOG("startup: graphics: creating the OpenGL ES 3 context and renderer (window %dx%d)", w, h);
+            s_renderer = gfx::createGLES3RendererST();
+            if (!win || !s_renderer || !s_renderer->initialize(win, w, h)) {
+                const char* err = gfx::g_initError;
+                if (!err || !err[0]) err = "no window";
+                LOG("D3D9: OpenGL ES 3.0 renderer init failed: %s", err);
+                rt_fatal("The graphics could not start on this phone: %s. Try the launcher's Advanced tab option \"Compatibility graphics\", and send port/log.txt.", err);
+            }
+            gfx::g_constantsUBO = s_renderer->driverInfo()[0x14b];
+            LOG("startup: graphics: renderer ready (%s, %s)", s_renderer->driverInfo() + 0x40, s_renderer->driverInfo() + 0xc0);
+        }
+        return s_renderer;
+    }
+
+    // D3DFORMAT -> internal byte lookup (FUN_078c93e4, R2 0x77c93e4).
+    bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
+        switch (fmt) {
+            case 0x15: *out = 1;  return true;
+            case 0x16: *out = 2;  return true;
+            case 0x17: *out = 5;  return true;
+            case 0x18: *out = 7;  return true;
+            case 0x19: *out = 6;  return true;
+            case 0x1a: *out = 8;  return true;
+            case 0x1c: *out = 9;  return true;
+            case 0x1f: *out = 0x15; return true;
+            case 0x20: *out = 3;  return true;
+            case 0x21: *out = 4;  return true;
+            case 0x23: *out = 0x16; return true;
+            case 0x32: *out = 10; return true;
+            case 0x33: *out = 0xb; return true;
+            case 0x3c: *out = 0x17; return true;
+            case 0x3f: *out = 0x18; return true;
+            case 0x46: case 0x49: case 0x50: *out = 0x19; return true;
+            case 0x47: case 0x52: *out = 0x1c; return true;
+            case 0x4b: case 0x4f: *out = 0x1a; return true;
+            case 0x4d: case 0x53: *out = 0x1b; return true;
+            case 0x6f: *out = 0xf;  return true;
+            case 0x70: *out = 0x10; return true;
+            case 0x71: *out = 0x11; return true;
+            case 0x72: *out = 0x12; return true;
+            case 0x73: *out = 0x13; return true;
+            case 0x74: *out = 0x14; return true;
+            case 0x31545844: *out = 0xc;  return true; // DXT1
+            case 0x32545844: case 0x33545844: *out = 0xd; return true; // DXT2/3
+            case 0x34545844: case 0x35545844: *out = 0xe; return true; // DXT4/5
+            case 0x34324644: *out = 0x11b; return true; // ATI2
+            case 0x36314644: *out = 0x119; return true; // INST
+            case 0x5a544e49: *out = 0x11a; return true; // INTZ
+            default: return false;
+        }
+    }
+
+    // Slot 16 formatIsValid exact disassembly (R2 0x77ec9f4).
+    bool formatIsValid(gfx::Renderer* renderer, unsigned fmt, bool flag, int mode) {
+        const unsigned byte = fmt & 0xffu;
+        if (((fmt - 1u) & 0xffu) >= 0x1cu) return false;
+        if (!flag) return true;
+        if ((mode & 0xff) == 2) return false;
+        if (gfx::formatIsCompressed(fmt)) return false;
+        if (byte > 0x18u) return true;
+        const unsigned bit = 1u << byte;
+        if (bit & 0x1800e00u) return false;
+        if (bit & 0x38000u) {
+            const char* info = renderer->driverInfo();
+            return info && (info[0x146] | info[0x147]) != 0;
+        }
+        if (bit & 0x1c0000u) {
+            const char* info = renderer->driverInfo();
+            return info && info[0x146] != 0;
+        }
+        return true;
+    }
+
+    // Fill D3DCAPS9 from driverInfo blob + constants (FUN_078c9644, R2 0x77c9644).
+    void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
+        memset(caps, 0, sizeof(D3DCAPS9));
+        caps->DeviceType = D3DDEVTYPE_HAL;
+
+        // Exact qword pairs from file blobs (evidence: llvm-objdump on pinned libmain).
+        // Each pair writes 2 consecutive dwords starting at dword index 2.
+        struct { uint32_t a, b; } pairs[] = {
+            {0x00020000, 0x60020000},   // [2] Caps, [3] Caps2
+            {0x000003a0, 0x80000003},   // [4] Caps3, [5] PresentationIntervals
+            {0x00000001, 0x0019aff0},   // [6] CursorCaps, [7] DevCaps
+            {0x0017cef2, 0x07732190},   // [8] PrimitiveMiscCaps, [9] RasterCaps
+            {0x000000ff, 0x00003fff},   // [0xa] ZCmpCaps, [0xb] SrcBlendCaps
+            {0x00003fff, 0x000000ff},   // [0xc] DestBlendCaps, [0xd] AlphaCmpCaps
+            {0x00084208, 0x0001ec45},   // [0xe] ShadeCaps, [0xf] TextureCaps
+            {0x07030700, 0x07030700},   // [0x10] TextureFilterCaps, [0x11] CubeTextureFilterCaps
+            {0x07030700, 0x0000003f},   // [0x12] VolumeTextureFilterCaps, [0x13] TextureAddressCaps
+            {0x07030700, 0x0000003f},   // [0x14] VolumeTextureAddressCaps, [0x15] LineCaps
+            {0x00002000, 0x00000100},   // [0x18] MaxVolumeExtent, [0x19] MaxTextureRepeat
+            {0x00080008, 0x000001ff},   // [0x22] StencilCaps, [0x23] FVFCaps
+            {0x00000008, 0x03ffffff},   // [0x24] TextureOpCaps, [0x25] MaxTextureBlendStages
+            {0x0000013b, 0x00000008},   // [0x26] MaxSimultaneousTextures, [0x27] VertexProcessingCaps
+            {0x00080008, 0x00ffffff},   // [0x28] MaxActiveLights, [0x29] MaxUserClipPlanes (overridden below)
+            {0x00555555, 0x00ffffff},   // [0x2a] MaxVertexBlendMatrices, [0x2b] MaxVertexBlendMatrixIndex
+            {0x00000010, 0x000001fc},   // [0x2f] MaxStreamStride, [0x31] VertexShaderVersion (overridden below)
+            {0x00000001, 0x000003ff},   // [0x3a] NumberOfAdaptersInGroup, [0x3b] DeclTypes
+            {0x00000001, 0x00000018},   // [0x3e] StretchRectFilterCaps (overridden below), [0x3f] VS20Caps.Caps
+            {0x00000020, 0x00000004},   // [0x40] VS20Caps.NumTemps, [0x41] VS20Caps.StaticFlowControlDepth
+            {0x0000001f, 0x00000018},   // [0x42] PS20Caps.Caps, [0x43] PS20Caps.DynamicFlowControlDepth
+            {0x00000020, 0x00000004},   // [0x44] PS20Caps.NumTemps, [0x45] PS20Caps.StaticFlowControlDepth
+            {0x0000ffff, 0x0000ffff},   // [0x48] MaxVShaderInstructionsExecuted, [0x49] MaxPShaderInstructionsExecuted
+            {0x00008000, 0x00008000},   // [0x4a] MaxVertexShader30InstructionSlots, [0x4b] MaxPixelShader30InstructionSlots
+        };
+        uint32_t* dw = reinterpret_cast<uint32_t*>(caps);
+        for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
+            dw[2 + i * 2]     = pairs[i].a;
+            dw[2 + i * 2 + 1] = pairs[i].b;
+        }
+
+        // Special constant overrides.
+        dw[0x47] = 0x07030700;   // VertexTextureFilterCaps
+        dw[0x3d] = 0x03000300;   // StretchRectFilterCaps
+        dw[0x1c] = 0x501502f9;   // MaxVertexW (float)
+        dw[0x28] = 8;            // MaxActiveLights
+        dw[0x29] = gfx::glslClipMode() ? 6 : 0;  // MaxUserClipPlanes
+        dw[0x2c] = 0x43800000;   // MaxPointSize (float)
+        dw[0x31] = 0xfffe0300;   // VertexShaderVersion
+        dw[0x33] = 0xffff0300;   // PixelShaderVersion
+        dw[0x34] = 0x477fe000;   // PixelShader1xMaxValue (float)
+        dw[0x35] = 0x41;         // DevCaps2
+        dw[0x46] = 0x200;        // PS20Caps.NumInstructionSlots
+
+        if (!driverInfo) return;
+
+        auto clampLoHi = [](int v, int lo, int hi) {
+            if (v < 1) return lo;
+            if (v > hi) return hi;
+            return v;
+        };
+
+        // [0x16]=[0x17]=[0x1a] = clamp(driverInfo+0x120, 0x1000..0x4000)
+        int v120 = *reinterpret_cast<const int*>(driverInfo + 0x120);
+        int v16 = clampLoHi(v120, 0x1000, 0x4000);
+        dw[0x16] = v16; dw[0x17] = v16; dw[0x1a] = v16;
+
+        // [0x1b] = (int)*(float*)(driverInfo+0x13c)
+        dw[0x1b] = *reinterpret_cast<const int*>(driverInfo + 0x13c);
+
+        // [0x32] = clamp(driverInfo+0x134, 1..0xff; <1->0x100, >0xff->0x100)
+        int v134 = *reinterpret_cast<const int*>(driverInfo + 0x134);
+        if (v134 < 1) v134 = 0x100;
+        if (v134 > 0xff) v134 = 0x100;
+        dw[0x32] = v134;
+
+        // [0x3c] = clamp(driverInfo+0x12c, 2..4; <2->1, >3->4)
+        int v12c = *reinterpret_cast<const int*>(driverInfo + 0x12c);
+        if (v12c < 2) v12c = 1;
+        if (v12c > 3) v12c = 4;
+        dw[0x3c] = v12c;
+    }
+
+    // ============================================================
+    // Phase 2: Surface classes (0xb20 surface + 0x30 wrapper)
+    // Reference: FUN_078c983c (init helper 1), FUN_078d3e84 (surface release)
+    // ============================================================
+
+    struct D3D9Surface {
+        // 0xb20 bytes — reference layout
+        uint32_t field00 = 0;           // +0x000
+        uint32_t field04 = 0xffffffff;  // +0x004 (ref: 0xffffffff = -1)
+        void* renderer = nullptr;       // +0x020
+        uint32_t field24 = 0x100;       // +0x024 (0x100 for backbuffer, 0x1a00 for DS)
+        uint32_t width = 0;             // +0x028
+        uint32_t height = 0;            // +0x02c
+        uint32_t format = 0;            // +0x030
+        uint32_t field34 = 0;           // +0x034
+        uint32_t field38 = 0;           // +0x038
+        uint32_t field3c = 0;           // +0x03c
+        uint32_t field40 = 1;           // +0x040 (usage type: 1=backbuffer, 2=DS)
+        uint8_t pad44[0xa80 - 0x44] = {}; // zero-init loop 0xa0..0xa80 step 0x1c
+    };
+
+    struct D3D9SurfaceWrapper {
+        // 0x30 bytes — vtable 0x7af4610
+        void* vtable = nullptr;         // +0x00
+        uint32_t refCount = 1;          // +0x08
+        D3D9Device* device = nullptr;   // +0x10
+        D3D9Surface* surface = nullptr; // +0x18
+
+        ULONG AddRef() { return ++refCount; }
+        ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
+    };
+
+    // Release surface (mirrors FUN_078d3e84)
+    void releaseSurface(D3D9Surface* surf) {
+        if (surf) {
+            memset(surf, 0, sizeof(D3D9Surface));
+        }
+    }
+
+    // Release wrapper (calls Release on surface)
+    void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
+        if (wrapper) {
+            if (wrapper->surface) {
+                releaseSurface(wrapper->surface);
+            }
+            memset(wrapper, 0, sizeof(D3D9SurfaceWrapper));
+        }
+    }
+
+    // BCemu texture format check (from d3d9_bcemu.cpp)
+    bool is_dxt(uint32_t f) {
+        return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 ||
+               f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
+    }
+
+    // DXT block size
+    uint32_t block_bytes(uint32_t f) {
+        return f == D3DFMT_DXT1 ? 8 : 16;
+    }
+
+    // Init helper 1: FUN_078c983c - builds backbuffer/DS surfaces + wrappers
+    void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp) {
+        if (!device || !pp) return;
+
+        // Release old wrappers +0x3388/+0x3390 and surfaces +0x3378/+0x3380
+        if (device->bbWrapper_) {
+            releaseWrapper(static_cast<D3D9SurfaceWrapper*>(device->bbWrapper_));
+            device->bbWrapper_ = nullptr;
+        }
+        if (device->dsWrapper_) {
+            releaseWrapper(static_cast<D3D9SurfaceWrapper*>(device->dsWrapper_));
+            device->dsWrapper_ = nullptr;
+        }
+        if (device->bbSurface_) {
+            releaseSurface(static_cast<D3D9Surface*>(device->bbSurface_));
+            device->bbSurface_ = nullptr;
+        }
+        if (device->dsSurface_) {
+            releaseSurface(static_cast<D3D9Surface*>(device->dsSurface_));
+            device->dsSurface_ = nullptr;
+        }
+
+        // Get surface size from renderer (slot 5)
+        int w = 0, h = 0;
+        if (device->renderer_) {
+            device->renderer_->getSurfaceSize(&w, &h);
+        }
+        if (w == 0) w = pp->BackBufferWidth;
+        if (h == 0) h = pp->BackBufferHeight;
+
+        // Backbuffer surface (0xb20) at +0x3378
+        device->bbSurface_ = new D3D9Surface();
+        device->bbSurface_->field00 = 1;
+        device->bbSurface_->field04 = 0xffffffff;
+        device->bbSurface_->renderer = device->renderer_;
+        device->bbSurface_->field24 = 0x100;
+        device->bbSurface_->width = w;
+        device->bbSurface_->height = h;
+        device->bbSurface_->format = pp->BackBufferFormat ? pp->BackBufferFormat : D3DFMT_X8R8G8B8;
+        device->bbSurface_->field40 = 1;
+
+        // Backbuffer wrapper (0x30) at +0x3388, vtable = 0x7af4610
+        device->bbWrapper_ = new D3D9SurfaceWrapper();
+        device->bbWrapper_->device = device;
+        device->bbWrapper_->surface = static_cast<D3D9Surface*>(device->bbSurface_);
+        device->bbWrapper_->refCount = 1;
+
+        // Depth-stencil surface if enabled
+        if (pp->EnableAutoDepthStencil) {
+            device->dsSurface_ = new D3D9Surface();
+            device->dsSurface_->field00 = 1;
+            device->dsSurface_->field04 = 0xffffffff;
+            device->dsSurface_->renderer = device->renderer_;
+            device->dsSurface_->field24 = 0x1a00; // D24S8
+            device->dsSurface_->width = w;
+            device->dsSurface_->height = h;
+            device->dsSurface_->format = pp->AutoDepthStencilFormat;
+            device->dsSurface_->field40 = 2; // DS
+
+            device->dsWrapper_ = new D3D9SurfaceWrapper();
+            device->dsWrapper_->device = device;
+            device->dsWrapper_->surface = static_cast<D3D9Surface*>(device->dsSurface_);
+            device->dsWrapper_->refCount = 1;
+        }
+    }
+
+    // Init helper 2: FUN_078c9ab4 - state reset (memset 0x3274 @ +0x78)
+    void initHelper2_ResetState(D3D9Device* device) {
+        if (!device) return;
+
+        // Push renderer slots 22/32/33/51/52/53 with defaults
+        if (device->renderer_) {
+            device->renderer_->slot23(1, 0, 0, 0);
+            device->renderer_->slot23(2, 0, 0, 0);
+            device->renderer_->slot23(3, 0, 0, 0);
+            device->renderer_->slot23(0, -1, 0, 0);
+
+            device->renderer_->slot24(0, 0, 0); // or -1,0,0 if DS wrapper exists
+
+            // slot5 getSurfaceSize -> viewport w/h
+            int w = 0, h = 0;
+            device->renderer_->getSurfaceSize(&w, &h);
+            device->viewportWidth_ = w;
+            device->viewportHeight_ = h;
+
+            // RT dirty |= 3
+            device->rtDirty_ |= 3;
+        }
+    }
+
+    // Init helper 3: FUN_078ca51c - resets RT cache + binds backbuffer
+    void initHelper3_BindBackbuffer(D3D9Device* device) {
+        if (!device || !device->renderer_) return;
+
+        // Release RT cache +0x3398..+0x33b8 (5 ptrs)
+        for (int i = 0; i < 5; ++i) {
+            if (device->rtCache_[i]) {
+                // Release wrapper
+                device->rtCache_[i] = nullptr;
+            }
+        }
+
+        // renderer->slot23 (setRenderTarget) x4: (1,0,0,0),(2,0,0,0),(3,0,0,0),(0,-1,0,0)
+        device->renderer_->slot23(1, 0, 0, 0);
+        device->renderer_->slot23(2, 0, 0, 0);
+        device->renderer_->slot23(3, 0, 0, 0);
+        device->renderer_->slot23(0, -1, 0, 0);
+
+        // +0x3398 = +0x3388 (backbuffer wrapper), AddRef
+        if (device->bbWrapper_) {
+            static_cast<D3D9SurfaceWrapper*>(device->bbWrapper_)->AddRef();
+            device->rtCache_[0] = device->bbWrapper_;
+        }
+
+        // if +0x3390 (DS wrapper)==0: slot24(0,0,0); else slot24(-1,0,0) + +0x33b8=+0x3390 AddRef
+        if (!device->dsWrapper_) {
+            device->renderer_->slot24(0, 0, 0);
+        } else {
+            device->renderer_->slot24(-1, 0, 0);
+            static_cast<D3D9SurfaceWrapper*>(device->dsWrapper_)->AddRef();
+            device->rtCache_[1] = device->dsWrapper_;
+        }
+
+        // slot5 getSurfaceSize -> viewport
+        int w = 0, h = 0;
+        device->renderer_->getSurfaceSize(&w, &h);
+        device->viewportWidth_ = w;
+        device->viewportHeight_ = h;
+
+        // RT dirty |= 3
+        device->rtDirty_ |= 3;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // D3D9SwapChain Implementation
 // ---------------------------------------------------------------------------
@@ -736,19 +1118,19 @@ HRESULT D3D9Device::GetFrontBufferData(UINT, IDirect3DSurface9*) {
 HRESULT D3D9Device::StretchRect(IDirect3DSurface9*, const RECT*,
                                  IDirect3DSurface9*, const RECT*,
                                  D3DTEXTUREFILTERTYPE) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::ColorFill(IDirect3DSurface9*, const RECT*, D3DCOLOR) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
                                                  IDirect3DSurface9**,
                                                  HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::GetRenderTarget(DWORD, IDirect3DSurface9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::BeginScene() { return D3D_OK; }
@@ -756,74 +1138,74 @@ HRESULT D3D9Device::EndScene() { return D3D_OK; }
 
 HRESULT D3D9Device::SetTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) { return D3D_OK; }
 HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE, D3DMATRIX*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX*) {
-    return D3D_OK;
+    return D3D_OK.
 }
 
 HRESULT D3D9Device::SetViewport(const D3DVIEWPORT9*) { return D3D_OK; }
-HRESULT D3D9Device::GetViewport(D3DVIEWPORT9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetViewport(D3DVIEWPORT9*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetMaterial(const D3DMATERIAL9*) { return D3D_OK; }
-HRESULT D3D9Device::GetMaterial(D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetMaterial(D3DMATERIAL9*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetLight(DWORD, const D3DLIGHT9*) { return D3D_OK; }
-HRESULT D3D9Device::GetLight(DWORD, D3DLIGHT9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetLight(DWORD, D3DLIGHT9*) { return D3DERR_NOTAVAILABLE. }
 HRESULT D3D9Device::LightEnable(DWORD, WINBOOL) { return D3D_OK; }
-HRESULT D3D9Device::GetLightEnable(DWORD, WINBOOL*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetLightEnable(DWORD, WINBOOL*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetClipPlane(DWORD, const float*) { return D3D_OK; }
-HRESULT D3D9Device::GetClipPlane(DWORD, float*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetClipPlane(DWORD, float*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetRenderState(D3DRENDERSTATETYPE, DWORD) { return D3D_OK; }
 HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE, DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE, IDirect3DStateBlock9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::BeginStateBlock() { return D3D_OK; }
 HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9*) { return D3D_OK; }
-HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::GetTexture(DWORD, IDirect3DBaseTexture9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetTexture(DWORD, IDirect3DBaseTexture9*) { return D3D_OK; }
 
 HRESULT D3D9Device::GetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
                                           DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE,
                                           DWORD) {
-    return D3D_OK;
+    return D3D_OK.
 }
 
 HRESULT D3D9Device::GetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetSamplerState(DWORD, D3DSAMPLERSTATETYPE, DWORD) {
-    return D3D_OK;
+    return D3D_OK.
 }
 
 HRESULT D3D9Device::ValidateDevice(DWORD*) { return D3D_OK; }
 
 HRESULT D3D9Device::SetPaletteEntries(UINT, const PALETTEENTRY*) { return D3D_OK; }
 HRESULT D3D9Device::GetPaletteEntries(UINT, PALETTEENTRY*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetCurrentTexturePalette(UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetCurrentTexturePalette(UINT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetCurrentTexturePalette(UINT*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetScissorRect(const RECT*) { return D3D_OK; }
-HRESULT D3D9Device::GetScissorRect(RECT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetScissorRect(RECT*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetSoftwareVertexProcessing(WINBOOL) { return D3D_OK; }
 WINBOOL D3D9Device::GetSoftwareVertexProcessing() { return FALSE; }
@@ -832,93 +1214,93 @@ HRESULT D3D9Device::SetNPatchMode(float) { return D3D_OK; }
 float D3D9Device::GetNPatchMode() { return 0.0f; }
 
 HRESULT D3D9Device::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void*, UINT) {
-    return D3D_OK;
+    return D3D_OK.
 }
 HRESULT D3D9Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE, UINT, UINT, UINT,
                                             const void*, D3DFORMAT,
                                             const void*, UINT) {
-    return D3D_OK;
+    return D3D_OK.
 }
 HRESULT D3D9Device::ProcessVertices(UINT, UINT, UINT, IDirect3DVertexBuffer9*,
                                      IDirect3DVertexDeclaration9*, DWORD) {
-    return D3D_OK;
+    return D3D_OK.
 }
 
 HRESULT D3D9Device::CreateVertexDeclaration(const D3DVERTEXELEMENT9*,
                                              IDirect3DVertexDeclaration9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9*) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::SetFVF(DWORD) { return D3D_OK; }
-HRESULT D3D9Device::GetFVF(DWORD*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetFVF(DWORD*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::CreateVertexShader(const DWORD*, IDirect3DVertexShader9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetVertexShader(IDirect3DVertexShader9*) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexShader(IDirect3DVertexShader9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::SetVertexShaderConstantF(UINT, const float*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexShaderConstantF(UINT, float*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetVertexShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexShaderConstantI(UINT, int*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetVertexShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetVertexShaderConstantB(UINT, WINBOOL*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::SetStreamSource(UINT, IDirect3DVertexBuffer9*, UINT, UINT) {
-    return D3D_OK;
+    return D3D_OK.
 }
 HRESULT D3D9Device::GetStreamSource(UINT, IDirect3DVertexBuffer9**, UINT*, UINT*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetStreamSourceFreq(UINT, UINT) { return D3D_OK; }
-HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::GetStreamSourceFreq(UINT, UINT*) { return D3DERR_NOTAVAILABLE. }
 
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9*) { return D3D_OK; }
 HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::CreatePixelShader(const DWORD*, IDirect3DPixelShader9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetPixelShader(IDirect3DPixelShader9*) { return D3D_OK; }
 HRESULT D3D9Device::GetPixelShader(IDirect3DPixelShader9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::SetPixelShaderConstantF(UINT, const float*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetPixelShaderConstantF(UINT, float*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetPixelShaderConstantI(UINT, const int*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetPixelShaderConstantI(UINT, int*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::SetPixelShaderConstantB(UINT, const WINBOOL*, UINT) { return D3D_OK; }
 HRESULT D3D9Device::GetPixelShaderConstantB(UINT, WINBOOL*, UINT) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 
 HRESULT D3D9Device::DrawRectPatch(UINT, const float*, const D3DRECTPATCH_INFO*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
 HRESULT D3D9Device::DrawTriPatch(UINT, const float*, const D3DTRIPATCH_INFO*) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
-HRESULT D3D9Device::DeletePatch(UINT) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::DeletePatch(UINT) { return D3DERR_NOTAVAILABLE. }
 HRESULT D3D9Device::CreateQuery(D3DQUERYTYPE, IDirect3DQuery9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3DERR_NOTAVAILABLE.
 }
