@@ -20,7 +20,7 @@ void SDL_GetWindowSize(void* window, int* w, int* h);
 // disassembly R2 0x77c9230 / 0x77c9644 / 0x77ec9f4.
 // ---------------------------------------------------------------------------
 
-static gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
+inline gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
     int w = 1280, h = 720;
     void* win = platform_window();
     if (win) {
@@ -46,7 +46,7 @@ static gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 }
 
 // D3DFORMAT -> internal byte lookup (FUN_078c93e4, R2 0x77c93e4).
-static bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
+inline bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
     switch (fmt) {
         case 0x15: *out = 1;  return true;
         case 0x16: *out = 2;  return true;
@@ -84,7 +84,7 @@ static bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
 }
 
 // Slot 16 formatIsValid exact disassembly (R2 0x77ec9f4).
-static bool formatIsValid(gfx::Renderer* renderer, unsigned fmt, bool flag, int mode) {
+inline bool formatIsValid(gfx::Renderer* renderer, unsigned fmt, bool flag, int mode) {
     const unsigned byte = fmt & 0xffu;
     if (((fmt - 1u) & 0xffu) >= 0x1cu) return false;
     if (!flag) return true;
@@ -105,7 +105,7 @@ static bool formatIsValid(gfx::Renderer* renderer, unsigned fmt, bool flag, int 
 }
 
 // Fill D3DCAPS9 from driverInfo blob + constants (FUN_078c9644, R2 0x77c9644).
-static void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
+inline void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
     memset(caps, 0, sizeof(D3DCAPS9));
     caps->DeviceType = D3DDEVTYPE_HAL;
 
@@ -210,13 +210,13 @@ struct D3D9SurfaceWrapper {
     ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
 };
 
-static void releaseSurface(D3D9Surface* surf) {
+inline void releaseSurface(D3D9Surface* surf) {
     if (surf) {
         memset(surf, 0, sizeof(D3D9Surface));
     }
 }
 
-static void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
+inline void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
     if (wrapper) {
         if (wrapper->surface) {
             releaseSurface(wrapper->surface);
@@ -225,23 +225,23 @@ static void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
     }
 }
 
-static bool is_dxt(uint32_t f) {
+inline bool is_dxt(uint32_t f) {
     return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 ||
            f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
 }
 
-static uint32_t block_bytes(uint32_t f) {
+inline uint32_t block_bytes(uint32_t f) {
     return f == D3DFMT_DXT1 ? 8 : 16;
 }
 
 // BC emulation check - simplified for now
-static bool bc_emulating(gfx::Renderer* renderer) {
+inline bool bc_emulating(gfx::Renderer* renderer) {
     (void)renderer;
     return false; // Not implemented yet
 }
 
 // Init helper 1: FUN_078c983c - builds backbuffer/DS surfaces + wrappers
-static void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp) {
+inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp) {
     if (!device || !pp) return;
 
     if (device->bbWrapper_) { releaseWrapper(device->bbWrapper_); device->bbWrapper_ = nullptr; }
@@ -289,7 +289,7 @@ static void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
     }
 }
 
-static void initHelper2_ResetState(D3D9Device* device) {
+inline void initHelper2_ResetState(D3D9Device* device) {
     if (!device || !device->renderer_) return;
 
     device->renderer_->slot23(1, 0, 0, 0);
@@ -307,7 +307,7 @@ static void initHelper2_ResetState(D3D9Device* device) {
     device->rtDirty_ |= 3;
 }
 
-static void initHelper3_BindBackbuffer(D3D9Device* device) {
+inline void initHelper3_BindBackbuffer(D3D9Device* device) {
     if (!device || !device->renderer_) return;
 
     for (int i = 0; i < 5; ++i) {
