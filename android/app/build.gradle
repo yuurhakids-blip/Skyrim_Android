@@ -15,9 +15,19 @@ android {
         applicationId "com.bestrim.skyrim"
         resValue "string", "app_name", "Bestrim"
         minSdkVersion 29
-        targetSdkVersion 29  // legacy storage: plain file access with the normal storage prompt
-        versionCode 212
-        versionName "0.12.12"
+        // F74: targetSdk raised 29 -> 34. The reference 0.60.4 targets 29
+        // (legacy storage), but on Android 11+ devices MANAGE_EXTERNAL_STORAGE
+        // "is not engaged or grantable unless the app targets API 30+" (AOSP
+        // PermissionController; confirmed by the Termux maintainers) — a
+        // target-29 app cannot be granted "All files access", so the launcher
+        // could not reach the game folder on modern devices. Targeting 34
+        // makes the standard All-files-access flow work (Settings page +
+        // isExternalStorageManager + the Dart probe). requestLegacyExternalStorage
+        // is kept in the manifest for parity (ignored at target 34). Documented
+        // deviation: storage plumbing only, game/launcher behaviour unchanged.
+        targetSdkVersion 34
+        versionCode 213
+        versionName "0.12.13"
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_shared", "-DANDROID_PLATFORM=android-28", "-DGAME_SKYRIM=ON"

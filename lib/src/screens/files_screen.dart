@@ -47,6 +47,23 @@ class FilesScreen extends StatelessWidget {
                   child: Text('◆ Ready', style: TextStyle(fontSize: 13, color: Tokens.ready)),
                 ),
 
+              // F74: always-visible storage-access row — the banner alone is
+              // easy to miss, and on Android 11+ "All files access" is a
+              // Settings page (no popup), so the entry point must be easy to
+              // find. Shows the live probe result; tapping opens the system
+              // page and re-probes (the resume observer re-checks on return).
+              NordicSubmenuRow(
+                label: 'Storage access',
+                value: state.hasFileAccess ? 'Granted' : 'Not granted — tap to allow',
+                onTap: () async {
+                  if (!state.hasFileAccess) {
+                    await FsService.requestFileAccess();
+                    state.hasFileAccess = await FsService.probeStorage();
+                    state.notifyListeners();
+                  }
+                },
+              ),
+
               // Data files
               NordicSubmenuRow(
                 label: 'Data files',
@@ -249,18 +266,29 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
                   itemCount: state.plugins.length,
                   itemBuilder: (_, i) {
                     final p = state.plugins[i];
+                    // F74: tapping the plugin NAME toggles it too (user
+                    // request: no need to hit the small diamond). The arrows
+                    // keep their own tap targets.
+                    void toggle() {
+                      p.enabled = !p.enabled;
+                      state.notifyListeners();
+                    }
                     return NordicRow(
                       child: Row(
                         children: <Widget>[
-                          DiamondCheck(
-                            value: p.enabled,
-                            onChanged: () {
-                              p.enabled = !p.enabled;
-                              state.notifyListeners();
-                            },
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: toggle,
+                            child: DiamondCheck(value: p.enabled),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(child: Text(p.name, style: jost(size: 15))),
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: toggle,
+                              child: Text(p.name, style: jost(size: 15)),
+                            ),
+                          ),
                           IconButton(
                             icon: const Icon(Icons.arrow_upward, color: Tokens.gold, size: 18),
                             onPressed: p.loadOrder > 0 ? () => _movePlugin(state, i, -1) : null,

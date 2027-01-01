@@ -2559,5 +2559,79 @@ Full build pending CI (sequential rule).
 
 ---
 
+## F74 — user-test round 3: targetSdk 34, storage UX, Data-files defaults (2027-01-02)
+
+User test (build 53168892469 SUCCESS, Android 13): permission request still
+does not appear; after manually enabling something in Settings, Play/Continue
+still do nothing. Plus two UI requests: Data files all-enabled by default;
+tap-the-text (not just the diamond) to toggle. Version bumped 0.12.13/213.
+
+### Root cause of the permission problem: targetSdk 29
+
+The reference 0.60.4 targets SDK 29 (legacy storage). On Android 11+ devices
+`MANAGE_EXTERNAL_STORAGE` "is not engaged or grantable unless the app is
+targeting Android 11+ (API 30+)" (AOSP PermissionController, cited by the
+Termux maintainers; a target-≤29 app with the permission declared shows under
+"Special app access" but granting it does not engage). So the port — matching
+the reference's targetSdk — could never be granted "All files access" on the
+user's Android 13, and the legacy "Files" path is confusing/unreliable there.
+
+**Fix: targetSdkVersion 29 → 34** (android/app/build.gradle). The standard
+All-files-access flow (Settings page + `isExternalStorageManager()` + the
+probe) then works exactly as documented. `requestLegacyExternalStorage` stays
+in the manifest for parity (ignored at target 34). Documented deviation:
+storage plumbing only; game/launcher behaviour unchanged. minSdk stays 29
+(Android 10 devices lose full-file access at target 34 — no All-files page
+exists there; acceptable, documented).
+
+Note for users: on Android 11+ there is NO popup for all-files access — the
+system opens the Settings page by design (the user-supplied reference answer
+confirms: "Permission.manageExternalStorage membuka halaman Settings, bukan
+popup biasa"). The first-launch prompt + banner + Files-tab row all open that
+page.
+
+### Storage UX hardening
+
+- Files tab now has an always-visible **"Storage access"** row (live probe
+  status: "Granted" / "Not granted — tap to allow"); tapping opens the system
+  page and re-probes. The banner alone was easy to miss.
+- Resume observer (F72) re-probes when returning from Settings.
+
+### Play/Continue UX
+
+- `NordicFooter` taps are now always wired: a dimmed (disabled) button shows
+  an explanatory dialog (storage dialog with "Grant access", or "choose the
+  Skyrim folder") instead of being unresponsive. `_footerTap` gates, then
+  delegates to `_launchGame`; the launch-path guards reuse the same dialogs.
+- If Play still fails after access is granted, the next diagnostic is
+  `<game folder>/port/log.txt` (LaunchLog) — game-side failures (missing
+  data, PE load errors) go through rt_fatal which shows an SDL message box;
+  a silent return means SkyrimActivity never started or crashed natively.
+
+### Data files: all enabled by default (user request, twice)
+
+- **Root cause of "plugins appear unchecked"**: older builds' Play path wrote
+  an EMPTY Plugins.txt (saveLoadOrder ran with `plugins` never loaded), and
+  loadPlugins then read the empty file as "enabled set = {}" → everything
+  unticked.
+- Fix 1: an empty/whitespace-only Plugins.txt is treated as "no user choice"
+  → everything enabled (reference first-run behaviour).
+- Fix 2: `saveLoadOrder` loads plugins first when not loaded — the file can
+  never be poisoned by an uninitialized list again.
+- Fix 3 (deviation from reference F71 enforcement, per explicit user
+  request): dependency validation is WARNING-ONLY now — the reference unticks
+  plugins with missing/unticked masters; the port keeps them in their loaded
+  state and shows the reference messages informationally.
+- A non-empty Plugins.txt (real user choices) is still respected — persistence
+  and load order keep working.
+
+### Tap-text toggle (user request)
+
+- Data-files plugin rows: tapping the plugin NAME toggles it (diamond keeps
+  its own hit area; arrows unchanged). NordicCheckRow rows (Mods, SKSE
+  plugins, SKSE screen) were already whole-row tappable.
+
+---
+
 
 

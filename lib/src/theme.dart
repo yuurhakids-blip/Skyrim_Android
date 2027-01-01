@@ -548,8 +548,11 @@ class NordicFooter extends StatelessWidget {
             Expanded(
               flex: 2,
               child: GestureDetector(
+                // F74: the tap is always wired — a dimmed (disabled) button
+                // explains why instead of being unresponsive (the callback
+                // decides between launching and showing an explanation).
                 behavior: HitTestBehavior.opaque,
-                onTap: continueEnabled ? onContinue : null,
+                onTap: onContinue,
                 child: Container(
                   height: kButtonHeight,
                   alignment: Alignment.center,
@@ -578,7 +581,7 @@ class NordicFooter extends StatelessWidget {
               flex: 3,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: playEnabled ? onPlay : null,
+                onTap: onPlay, // F74: always wired (see Continue above)
                 child: Container(
                   height: kButtonHeight,
                   alignment: Alignment.center,

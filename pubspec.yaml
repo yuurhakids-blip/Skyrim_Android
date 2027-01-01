@@ -1,7 +1,7 @@
 name: bestrim_launcher
 description: Bestrim Skyrim 0.60.4 Android launcher frontend (standalone Flutter app)
 publish_to: 'none'
-version: 0.12.12+212
+version: 0.12.13+213
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

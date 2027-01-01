@@ -88,7 +88,7 @@ class _LauncherRootState extends State<LauncherRoot>
             children: <Widget>[
               // Header
               NordicHeader(
-                version: '0.12.12',
+                version: '0.12.13',
                 langCode: state.languages.isNotEmpty
                     ? state.languages[state.config.uilang.clamp(0, state.languages.length - 1)].code.toUpperCase()
                     : 'EN',
@@ -114,14 +114,12 @@ class _LauncherRootState extends State<LauncherRoot>
               Expanded(
                 child: _buildTabContent(context, state),
               ),
-              // Footer
+              // Footer. F74: taps always route through _footerTap — when the
+              // button is dimmed it explains what is missing instead of being
+              // unresponsive (an unresponsive Play was the top user complaint).
               NordicFooter(
-                onContinue: state.config.folder.isNotEmpty && state.isSkyrimFolder
-                    ? () => _launchGame(context, state, continue_: true)
-                    : null,
-                onPlay: state.isSkyrimFolder
-                    ? () => _launchGame(context, state, continue_: false)
-                    : null,
+                onContinue: () => _footerTap(context, state, continue_: true),
+                onPlay: () => _footerTap(context, state, continue_: false),
                 continueEnabled: state.config.folder.isNotEmpty && state.isSkyrimFolder,
                 playEnabled: state.isSkyrimFolder,
               ),
@@ -232,31 +230,79 @@ class _LauncherRootState extends State<LauncherRoot>
     }
   }
 
-  Future<void> _launchGame(BuildContext context, LauncherState state, {required bool continue_}) async {
-    // Safety net: the footer buttons are disabled until a valid folder is
-    // chosen, but guard against races (folder removed while the launcher was
-    // open) so a tap never silently does nothing.
-    if (state.config.folder.isEmpty || !state.isSkyrimFolder) {
-      if (context.mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: Tokens.bg,
-            title: Text('No game folder', style: cinzel(size: 18, color: Tokens.gold)),
-            content: Text(
-              'Choose the Skyrim folder first (the folder that contains '
-              'Data/Skyrim.esm).',
-              style: jost(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('OK', style: jost(color: Tokens.gold)),
-              ),
-            ],
-          ),
-        );
+  // F74: footer tap handler. When the button is dimmed (disabled), explain
+  // what is missing instead of doing nothing; when enabled, launch.
+  Future<void> _footerTap(BuildContext context, LauncherState state, {required bool continue_}) async {
+    final folderOk = state.config.folder.isNotEmpty && state.isSkyrimFolder;
+    final enabled = continue_ ? folderOk : state.isSkyrimFolder;
+    if (!enabled) {
+      if (!state.hasFileAccess) {
+        await _showStorageNeededDialog(context, state);
+      } else {
+        await _showNoFolderDialog(context);
       }
+      return;
+    }
+    await _launchGame(context, state, continue_: continue_);
+  }
+
+  Future<void> _showNoFolderDialog(BuildContext context) async {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tokens.bg,
+        title: Text('No game folder', style: cinzel(size: 18, color: Tokens.gold)),
+        content: Text(
+          'Choose the Skyrim folder first (the folder that contains '
+          'Data/Skyrim.esm).',
+          style: jost(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('OK', style: jost(color: Tokens.gold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showStorageNeededDialog(BuildContext context, LauncherState state) async {
+    if (!context.mounted) return;
+    final grant = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tokens.bg,
+        title: Text('Storage access needed', style: cinzel(size: 18, color: Tokens.gold)),
+        content: Text(
+          'The game folder cannot be read. Allow "All files access" for '
+          'Bestrim in the next screen, then return and try again.',
+          style: jost(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: jost(color: Tokens.note)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Grant access', style: jost(color: Tokens.gold)),
+          ),
+        ],
+      ),
+    );
+    if (grant == true) {
+      await FsService.requestFileAccess();
+    }
+  }
+
+  Future<void> _launchGame(BuildContext context, LauncherState state, {required bool continue_}) async {
+    // Safety net: _footerTap already gates on folder/access, but guard
+    // against races (folder removed while the launcher was open) so a tap
+    // never silently does nothing.
+    if (state.config.folder.isEmpty || !state.isSkyrimFolder) {
+      await _showNoFolderDialog(context);
       return;
     }
     // Signing cert check
@@ -269,32 +315,8 @@ class _LauncherRootState extends State<LauncherRoot>
     // the system "All files access" page instead of failing silently — on
     // Android 11+ this is the only reliable way to reach the game folder.
     state.hasFileAccess = await FsService.probeStorage();
-    if (!state.hasFileAccess && context.mounted) {
-      final grant = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Tokens.bg,
-          title: Text('Storage access needed', style: cinzel(size: 18, color: Tokens.gold)),
-          content: Text(
-            'The game folder cannot be read. Allow "All files access" for '
-            'Bestrim in the next screen, then return and try again.',
-            style: jost(),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text('Cancel', style: jost(color: Tokens.note)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text('Grant access', style: jost(color: Tokens.gold)),
-            ),
-          ],
-        ),
-      );
-      if (grant == true) {
-        await FsService.requestFileAccess();
-      }
+    if (!state.hasFileAccess) {
+      await _showStorageNeededDialog(context, state);
       return;
     }
     state.notifyListeners();

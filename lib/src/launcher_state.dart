@@ -426,11 +426,16 @@ class LauncherState extends ChangeNotifier {
         '${config.folder}/port/save/AppData/Local/Skyrim/Plugins.txt');
     Set<String>? enabledSet;
     if (await pluginsTxt.exists()) {
-      enabledSet = <String>{};
+      final set = <String>{};
       for (final line in await pluginsTxt.readAsLines()) {
         final t = line.trim();
-        if (t.isNotEmpty && !t.startsWith('#')) enabledSet.add(t);
+        if (t.isNotEmpty && !t.startsWith('#')) set.add(t);
       }
+      // F74: an empty/whitespace-only Plugins.txt carries no user choice
+      // (older builds wrote one when Play was pressed before Data files had
+      // ever been opened) — treat it like a missing file so everything is
+      // enabled by default.
+      if (set.isNotEmpty) enabledSet = set;
     }
     final list = <PluginInfo>[];
     for (final f in files) {
@@ -455,36 +460,29 @@ class LauncherState extends ChangeNotifier {
       list[i].loadOrder = i;
     }
     plugins = list;
-    // Dependency validation (reference monolith ~line 3180): a plugin whose
-    // master is missing from Data or unticked is itself unticked and reported.
-    // Iterate to a fixpoint so transitive dependencies resolve. Skyrim.esm is
-    // never auto-unticked.
+    // Dependency validation (reference monolith ~line 3180). The reference
+    // UNTICKS a plugin whose master is missing from Data or unticked; per
+    // explicit user request (F74) the port only WARNS — plugins keep their
+    // loaded state and the messages are informational (reference strings
+    // kept). Skyrim.esm is never reported.
     loadOrderMessages = <String>[];
     final byName = <String, PluginInfo>{};
     for (final p in plugins) {
       byName[p.filename.toLowerCase()] = p;
     }
-    bool changed = true;
-    while (changed) {
-      changed = false;
-      for (final p in plugins) {
-        if (!p.enabled) continue;
-        if (p.filename.toLowerCase() == 'skyrim.esm') continue;
-        for (final m in p.masters) {
-          final mp = byName[m.toLowerCase()];
-          if (mp == null) {
-            p.enabled = false;
-            changed = true;
-            loadOrderMessages
-                .add('${p.filename} needs $m (not in Data): unticked');
-            break;
-          } else if (!mp.enabled) {
-            p.enabled = false;
-            changed = true;
-            loadOrderMessages
-                .add('${p.filename} needs $m, which is unticked');
-            break;
-          }
+    for (final p in plugins) {
+      if (!p.enabled) continue;
+      if (p.filename.toLowerCase() == 'skyrim.esm') continue;
+      for (final m in p.masters) {
+        final mp = byName[m.toLowerCase()];
+        if (mp == null) {
+          loadOrderMessages
+              .add('${p.filename} needs $m (not in Data): unticked');
+          break;
+        } else if (!mp.enabled) {
+          loadOrderMessages
+              .add('${p.filename} needs $m, which is unticked');
+          break;
         }
       }
     }
@@ -494,6 +492,11 @@ class LauncherState extends ChangeNotifier {
 
   Future<void> saveLoadOrder() async {
     if (config.folder.isEmpty) return;
+    // F74: never write Plugins.txt from an uninitialized plugin list — an
+    // empty file would later be read as "everything unticked". (Old builds
+    // poisoned the file this way when Play was pressed before the Data
+    // files screen had ever been opened.)
+    if (!pluginsLoaded) await loadPlugins();
     final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
     await saveDir.create(recursive: true);
 
