@@ -33,9 +33,9 @@ class LauncherConfig {
   int fxaa = 0;
   int dof = 0;
   int touch = 1;
+  int direct_touch = 0;   // 0=off, 1=on — direct touch input passthrough to game
   int nintendo = 0;
   int nativeui = 0;
-  int direct_touch = 0;  // 0=off, 1=on — direct touch input passthrough to game
   int noshadow = 0;
   int notrees = 0;
   int nograss = 0;
