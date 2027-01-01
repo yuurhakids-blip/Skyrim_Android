@@ -787,10 +787,9 @@ class LauncherState extends ChangeNotifier {
   // Files screen. Find plugins belonging to this mod and toggle them.
   void toggleModPlugins(ModInfo mod, bool enabled) {
     for (final p in plugins) {
-      // A plugin belongs to this mod if its filename matches one of the
-      // mod's plugins, or if the plugin's path starts with the mod's path.
-      if (mod.plugins.contains(p.filename) ||
-          p.path.startsWith(mod.path)) {
+      // A plugin belongs to this mod if its filename is in the mod's
+      // plugin list. (PluginInfo only has filename, not full path.)
+      if (mod.plugins.contains(p.filename)) {
         p.enabled = enabled;
       }
     }
