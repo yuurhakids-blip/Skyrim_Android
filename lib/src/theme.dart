@@ -115,7 +115,8 @@ class NordicHeader extends StatelessWidget {
         Column(
           children: <Widget>[
             Text(
-              'SKYRIM',
+              // F78: Bestrim branding (was 'SKYRIM' — the reference title).
+              'BESTRIM',
               style: cinzel(
                 size: 30,
                 letterSpacing: 4,

@@ -38,7 +38,7 @@ public final class LaunchLog {
         }
         arrayList.add(sFallback);
         arrayList.add(new File(activity.getFilesDir(), "log.txt"));
-        String str2 = stamp("boot") + "==== Skyrim Recompiled 0.60.4 (build 191) log: app process started ====\n";
+        String str2 = stamp("boot") + "==== BESTRIM RECOMPILED 0.12.13 log: app process started ====\n";
         sFile = null;
         for (File file : arrayList) {
             new File(file.getParentFile(), "log_prev.txt").delete();

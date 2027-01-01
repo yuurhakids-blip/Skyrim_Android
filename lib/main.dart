@@ -463,14 +463,9 @@ class _LauncherRootState extends State<LauncherRoot>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // F78: the reference's author attribution / "download the official
+            // version" link was removed per user request (Bestrim rebrand).
             Text('This APK was changed or re-signed by someone other than the author.', style: jost()),
-            const SizedBox(height: 8),
-            Text('Download the official version from', style: jost()),
-            const SizedBox(height: 4),
-            GestureDetector(
-              onTap: () => FsService.openUrl('https://github.com/ttom795/Skyrim_Android'),
-              child: Text('https://github.com/ttom795/Skyrim_Android', style: jost(color: Tokens.link)),
-            ),
             const SizedBox(height: 12),
             Text('Your saves and game files are not touched.', style: jost()),
             const SizedBox(height: 4),
@@ -478,10 +473,6 @@ class _LauncherRootState extends State<LauncherRoot>
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => FsService.openUrl('https://github.com/ttom795/Skyrim_Android'),
-            child: Text('Download', style: jost(color: Tokens.gold)),
-          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text('OK', style: jost(color: Tokens.gold)),
