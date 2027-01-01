@@ -36,6 +36,12 @@
 #include <cstdint>
 #include <cstddef>
 
+#ifdef __ANDROID__
+#include <GLES3/gl3.h>
+#else
+#include <GL/gl.h>
+#endif
+
 namespace gfx {
 
 /* ------------------------------------------------------------------------
@@ -348,6 +354,11 @@ public:
         (void)linear;
         return false;
     }
+
+    /* ---- index buffer state (F58) ----
+     * Ref slot55 (0x77f1ab4) draws from the current index buffer; the
+     * renderer needs the bound GL name + type. State lives in GLES3Renderer;
+     * device accesses via static_cast<GLES3Renderer*>(renderer_). */
 
     /* [V] Slot 33 (0x108): ST = 0x77efe6c: this+0xe00 = arg1;
      * *(u8*)(this+0xe04) = arg2. */

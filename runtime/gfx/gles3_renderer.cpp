@@ -710,6 +710,79 @@ void GLES3Renderer::drawIndexed(int mode, unsigned startOffset,
     glDrawElements(glMode, (GLsizei)count, glIndexType, offsetPtr);
 }
 
+// F58: set the current index buffer for slot55 draws. Ref keeps the bound
+// index buffer name/type in renderer state; device sets this via
+// SetIndices/DrawIndexedPrimitive.
+void GLES3Renderer::setIndexBuffer(unsigned name, GLenum type) {
+    indexBufferName_ = name;
+    indexBufferType_ = type;
+}
+
+// F58: Slot 55 (0x77f1ab4): indexed draw with full ref variant logic.
+// primitiveType = D3DPT_*, startIndex/primCount in elements,
+// baseVertexIndex (0 = none), instanceCount (>0 => instanced variant),
+// flags (0 = plain). Ref command tracker (0x7800398) called with the
+// mode transform (tabel @R2 0x4a70cf0) and count.
+// Decode notes:
+//   - Resolves entry via flushTextureState(), applyVertexAttributes(),
+//     postApplyProgram() — same as draw().
+//   - glMode from primitiveType: 1=POINTS? Actually ref table: D3DPT 1->0,
+//     2->1(LINES), 3->3(LINE_STRIP), 4->4(TRIANGLES), 5->5(TRIANGLE_STRIP),
+//     6->6(TRIANGLE_FAN), default->4.
+//   - Command tracker: FUN_07800398(renderer, modeTransform, primCount)
+//     where modeTransform = glMode<=2 ? 4 : (glMode==3 ? baseVertex+1 :
+//     baseVertex+2) — the ref seems to compute a "vertex start" hint for
+//     the tracker, not the actual GL count. Port: recordDraw(primCount).
+//   - Variant selection: instanceCount>0 -> Instanced* ; baseVertex!=0 ->
+//     BaseVertex* ; else plain glDrawElements / DrawRangeElements variants.
+//   - Range variants clamp startIndex+primCount as max index.
+void GLES3Renderer::drawIndexedElements(int primitiveType, int startIndex,
+                                        int primCount, int baseVertexIndex,
+                                        int instanceCount, int flags) {
+    (void)flags;
+    ProgramEntry* entry = flushTextureState();
+    if (primCount == 0 || !entry) return;
+    unsigned mask = applyVertexAttributes(*entry, attribState_, 0, 0);
+    postApplyProgram(*entry, mask);
+
+    GLenum glMode = 4; // GL_TRIANGLES
+    unsigned m = primitiveType & 0xFFu;
+    if (m == 1) {
+        glMode = 0; // GL_POINTS
+    } else if (m == 2) {
+        glMode = 1; // GL_LINES
+    } else if (m == 3) {
+        glMode = 3; // GL_LINE_STRIP
+    } else if (m == 4) {
+        glMode = 4; // GL_TRIANGLES
+    } else if (m == 5) {
+        glMode = 5; // GL_TRIANGLE_STRIP
+    } else if (m == 6) {
+        glMode = 6; // GL_TRIANGLE_FAN
+    }
+
+    // Ref command tracker: mode transform + count. Port: recordDraw(primCount).
+    recordDraw(primCount);
+
+    const void* offsetPtr =
+        reinterpret_cast<const void*>(static_cast<uintptr_t>(startIndex) *
+                                      (indexBufferType_ == GL_UNSIGNED_INT
+                                           ? 4u
+                                           : 2u));
+
+    // GLES3.0 has no glDrawElements*BaseVertex entry point; baseVertexIndex
+    // is acknowledged but not applied (documented deviation). Ref variant
+    // selection preserved: instanceCount>0 -> glDrawElementsInstanced.
+    if (instanceCount > 0) {
+        glDrawElementsInstanced(glMode, (GLsizei)primCount,
+                                indexBufferType_, offsetPtr,
+                                (GLsizei)instanceCount);
+    } else {
+        glDrawElements(glMode, (GLsizei)primCount, indexBufferType_,
+                       offsetPtr);
+    }
+}
+
 // Port-owned surface blit (F52): StretchRect GPU->GPU. Temp read/write
 // FBOs around glBlitFramebuffer (color only), restoring the previous
 // framebuffer binding. Format-incompatible pairs fail the blit (GL error

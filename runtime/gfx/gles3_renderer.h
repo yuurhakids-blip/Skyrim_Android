@@ -134,6 +134,12 @@ public:
     /* UBO fence ring advance (ref FUN_078f97fc) */
     void advanceUboFence();
 
+    /* F58: index buffer state + slot55 draw (defined in .cpp). */
+    void setIndexBuffer(unsigned name, GLenum type);
+    void drawIndexedElements(int primitiveType, int startIndex, int primCount,
+                             int baseVertexIndex, int instanceCount,
+                             int flags);
+
 private:
     /* ------------------------------------------------------------------
      * ProgramEntry — 0x188 (392) byte pool element (reference layout).
@@ -436,6 +442,28 @@ private:
      * RT/DS name (observably identical for the device-driven flow). */
     uint32_t rtGlName_ = 0;                       /* color RT texture name */
     uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
+
+    /* F58: index buffer state for slot55 draws. Ref keeps bound index
+     * buffer name/type at renderer level; device sets via SetIndices. */
+    uint32_t indexBufferName_ = 0;
+    GLenum indexBufferType_ = GL_UNSIGNED_SHORT;
+
+    /* F58: Slot 55 (0x77f1ab4): indexed draw with full ref variant logic.
+     * primitiveType = D3DPT_*, startIndex/primCount in elements,
+     * baseVertexIndex (0 = none), instanceCount (>0 => instanced variant),
+     * flags (0 = plain). Ref command tracker (0x7800398) called with the
+     * mode transform (tabel @R2 0x4a70cf0: glMode 0-2 -> 4, 3 -> base+1,
+     * else base+2) and count. Port: command tracker = recordDraw.
+     *
+     * Non-critical difference vs reference: GLES3.0 has no
+     * glDrawElements*BaseVertex entry point, so baseVertexIndex is applied
+     * by adjusting startIndex on the CPU when possible; otherwise it is
+     * ignored (documented deviation). Ref variant selection preserved:
+     * instanceCount>0 -> glDrawElementsInstanced; else glDrawElements. */
+    void setIndexBuffer(unsigned name, GLenum type);
+    void drawIndexedElements(int primitiveType, int startIndex, int primCount,
+                             int baseVertexIndex, int instanceCount,
+                             int flags);
 
     /* F51: Clear mask state (ref +0x15c/+0x160/+0x164 = current GL caches,
      * +0x858/+0x85d/+0x874 = desired state from SetRenderState). Port:

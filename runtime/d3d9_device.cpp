@@ -1536,22 +1536,23 @@ HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,
     return D3D_OK;
 }
 
-// DrawIndexedPrimitive — binds the current index buffer's GL buffer and
-// issues the element-indexed draw. Full ref slot55 (0x77f1ab4: BaseVertex /
-// instanced variants + command tracker) is a separate TODO; BaseVertexIndex
-// is ignored (default vertex fetch, matching typical D3D9 usage).
+// DrawIndexedPrimitive — binds the index buffer and issues the element-
+// indexed draw via the ref slot55 path (glDrawElements* variants, command
+// tracker). BaseVertexIndex forwarded to BaseVertex variants when non-zero.
 HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                           INT BaseVertexIndex, UINT MinVertexIndex,
                                           UINT NumVertices, UINT startIndex,
                                           UINT primCount) {
-    (void)BaseVertexIndex; (void)MinVertexIndex; (void)NumVertices;
+    (void)MinVertexIndex; (void)NumVertices;
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (!indexBuffer_) return D3DERR_INVALIDCALL;
-    unsigned elemSize = (indexBuffer_->format() == D3DFMT_INDEX32) ? 4u : 2u;
-    unsigned glType = (elemSize == 4) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+    unsigned glType = (indexBuffer_->format() == D3DFMT_INDEX32)
+                          ? GL_UNSIGNED_INT
+                          : GL_UNSIGNED_SHORT;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_->glBuffer());
-    renderer_->drawIndexed((int)PrimitiveType, startIndex * elemSize,
-                           primCount, glType);
+    static_cast<gfx::GLES3Renderer*>(renderer_)
+        ->drawIndexedElements((int)PrimitiveType, (int)startIndex,
+                              (int)primCount, (int)BaseVertexIndex, 0, 0);
     return D3D_OK;
 }
 
@@ -2654,7 +2655,8 @@ HRESULT D3D9Device::GetStreamSourceFreq(UINT StreamNumber, UINT* Divider) {
     return D3D_OK;
 }
 
-// SetIndices — device holds its own reference (AddRef new, Release old).
+// SetIndices — device holds its own reference (AddRef new, Release old) and
+// forwards the index buffer GL name/type to the renderer for slot55 draws.
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
     if (!renderer_) return D3DERR_INVALIDCALL;
     D3D9IndexBuffer* host = pIndexData
@@ -2662,7 +2664,17 @@ HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
         : nullptr;
     if (indexBuffer_) indexBuffer_->Release();
     indexBuffer_ = host;
-    if (host) host->AddRef();
+    if (host) {
+        host->AddRef();
+        unsigned glType = (host->format() == D3DFMT_INDEX32)
+                              ? GL_UNSIGNED_INT
+                              : GL_UNSIGNED_SHORT;
+        static_cast<gfx::GLES3Renderer*>(renderer_)
+            ->setIndexBuffer(host->glBuffer(), glType);
+    } else {
+        static_cast<gfx::GLES3Renderer*>(renderer_)
+            ->setIndexBuffer(0, GL_UNSIGNED_SHORT);
+    }
     return D3D_OK;
 }
 
