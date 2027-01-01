@@ -30,11 +30,16 @@ class FsService {
     }
   }
 
-  // Request full file access permission
-  static Future<void> requestFileAccess() async {
+  // Request file access. F79: the host shows the classic
+  // READ/WRITE_EXTERNAL_STORAGE runtime dialog (legacy-storage model,
+  // targetSdk 29 — matches reference 0.60.4) and resolves with whether the
+  // user granted it. Callers then re-probe (probeStorage) for ground truth.
+  static Future<bool> requestFileAccess() async {
     try {
-      await _channel.invokeMethod<void>('requestFileAccess');
-    } on PlatformException catch (_) {}
+      return await _channel.invokeMethod<bool>('requestFileAccess') ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
   }
 
   // Launch SkyrimActivity with game folder and extras

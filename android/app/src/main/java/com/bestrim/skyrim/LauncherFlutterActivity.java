@@ -1,5 +1,6 @@
 package com.bestrim.skyrim;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -8,7 +9,6 @@ import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
-import android.provider.Settings;
 import android.view.KeyEvent;
 import androidx.annotation.NonNull;
 import io.flutter.embedding.android.FlutterActivity;
@@ -37,8 +37,9 @@ import java.util.Map;
  * pubspec.yaml + lib/main.dart (NOT add-to-app). Reproduces reference 0.60.4
  * native launcher behavior through the Dart UI via the "skyrim/launcher"
  * MethodChannel:
- *   hasFileAccess()        -> bool (Environment.isExternalStorageManager)
- *   requestFileAccess()    -> all-files-access settings page (API 30+)
+ *   hasFileAccess()        -> bool (READ_EXTERNAL_STORAGE granted; F79 legacy model)
+ *   requestFileAccess()    -> classic READ/WRITE_EXTERNAL_STORAGE dialog (F79)
+ *   probeStorage()         -> bool (ground-truth: can we list the storage root)
  *   launchGame(path, extras) -> starts SkyrimActivity with all extras
  *   listDir(path)          -> List<String> of subdirectories
  *   isDirectory(path)      -> bool
@@ -75,6 +76,12 @@ public class LauncherFlutterActivity extends FlutterActivity {
     // decides whether one completes a pending capture.
     private MethodChannel padChannel;
 
+    // F79: classic storage-permission request (legacy-storage model, targetSdk
+    // 29). The MethodChannel.Result is resolved from onRequestPermissionsResult
+    // once the user answers the runtime dialog.
+    private static final int REQ_STORAGE_PERMISSIONS = 0x51;
+    private MethodChannel.Result pendingStoragePermResult;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN && padChannel != null) {
@@ -102,8 +109,9 @@ public class LauncherFlutterActivity extends FlutterActivity {
                             result.success(probeStorage());
                             break;
                         case "requestFileAccess":
-                            requestFileAccess();
-                            result.success(null);
+                            // F79: resolved async from onRequestPermissionsResult
+                            // (or immediately when already granted).
+                            requestFileAccess(result);
                             break;
                         case "launchGame":
                             launchGame(call.argument("path"), (Map<String, Object>) call.arguments);
@@ -182,10 +190,15 @@ public class LauncherFlutterActivity extends FlutterActivity {
     }
 
     private boolean hasFileAccess() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            return Environment.isExternalStorageManager();
+        // F79: legacy-storage model (targetSdk 29, matches reference 0.60.4).
+        // Access = the classic READ_EXTERNAL_STORAGE permission granted (it
+        // yields the LEGACY_STORAGE view). probeStorage() below is the ground
+        // truth Dart actually uses; this is kept for channel parity.
+        if (Build.VERSION.SDK_INT >= 23) {
+            return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
         }
-        return true; /* legacy storage: system-granted */
+        return true;
     }
 
     // Storage capability probe: actually try to list the primary external
@@ -209,17 +222,48 @@ public class LauncherFlutterActivity extends FlutterActivity {
         }
     }
 
-    private void requestFileAccess() {
-        if (Build.VERSION.SDK_INT < 30) return;
-        try {
-            Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-            i.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        } catch (Exception first) {
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-            } catch (Exception ignored) {
+    // F79: request file access the way reference 0.60.4 effectively does on
+    // this device — the classic READ/WRITE_EXTERNAL_STORAGE runtime dialog
+    // (STORAGE group, one popup). For a targetSdk-29 app that grant yields the
+    // LEGACY_STORAGE view = full file access. The old MANAGE_EXTERNAL_STORAGE
+    // settings page is NOT used: MIUI (Android 13) offers no toggle for this
+    // app there, and the reference itself runs on LEGACY_STORAGE with
+    // MANAGE_EXTERNAL_STORAGE never granted. Resolves `result` with true/false
+    // once the user answers (see onRequestPermissionsResult).
+    private void requestFileAccess(MethodChannel.Result result) {
+        String[] perms = {
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        };
+        boolean allGranted = true;
+        for (String p : perms) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+                allGranted = false;
+                break;
             }
+        }
+        if (allGranted) {
+            result.success(true);
+            return;
+        }
+        pendingStoragePermResult = result;
+        requestPermissions(perms, REQ_STORAGE_PERMISSIONS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                            @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE_PERMISSIONS && pendingStoragePermResult != null) {
+            boolean allGranted = grantResults.length > 0;
+            for (int g : grantResults) {
+                if (g != PackageManager.PERMISSION_GRANTED) {
+                    allGranted = false;
+                    break;
+                }
+            }
+            pendingStoragePermResult.success(allGranted);
+            pendingStoragePermResult = null;
         }
     }
 

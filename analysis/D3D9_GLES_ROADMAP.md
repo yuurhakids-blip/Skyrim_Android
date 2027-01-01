@@ -2827,5 +2827,66 @@ handler decoded from the monolith (~line 2990):
 
 ---
 
+## F79 — storage access ROOT CAUSE found via adb: legacy model, not MANAGE (2027-01-02)
+
+User (build 53181681733 = F74–F78, targetSdk 34): permission request never
+appears, Settings offers no way to grant Bestrim file access, Play/Continue
+still dead. Diagnosed live via adb (wireless debugging) instead of guessing.
+
+### adb evidence (the decisive data)
+
+Installed package was correct (versionCode 213, targetSdk 34,
+MANAGE_EXTERNAL_STORAGE declared) BUT:
+
+```
+Bestrim (target 34):  appops  MANAGE_EXTERNAL_STORAGE: default/reject
+                      LEGACY_STORAGE: ignore
+                      READ/WRITE_EXTERNAL_STORAGE: granted=false
+Reference com.tj.skyrim (target 29, WORKS on this device):
+                      LEGACY_STORAGE: allow            <-- the key
+                      READ_EXTERNAL_STORAGE: allow  (granted ~6.5h ago)
+                      WRITE_EXTERNAL_STORAGE: allow (granted ~6.5h ago)
+                      MANAGE_EXTERNAL_STORAGE: default (NEVER granted)
+```
+
+The reference does NOT use MANAGE_EXTERNAL_STORAGE on this device. It runs on
+**LEGACY_STORAGE** (automatic for a targetSdk-29 app with
+requestLegacyExternalStorage=true) + the **classic READ/WRITE_EXTERNAL_STORAGE
+runtime dialog** (which MIUI/Android 13 DOES show and the user CAN grant —
+proven by the reference's grants). F74's bump to targetSdk 34 was therefore
+counterproductive: target 34 loses LEGACY_STORAGE (appops "ignore") and MIUI
+offers no "All files access" toggle for the app, so access could never be
+granted through the UI.
+
+### Fix (F79) — reproduce the reference's working model
+
+1. **targetSdk 34 -> 29** (build.gradle), matching the reference. Manifest
+   keeps requestLegacyExternalStorage=true + MANAGE/READ/WRITE declarations
+   (already 1:1 with the reference manifest).
+2. **`requestFileAccess` rewritten** (LauncherFlutterActivity): instead of the
+   MANAGE_EXTERNAL_STORAGE settings page, request **READ_EXTERNAL_STORAGE +
+   WRITE_EXTERNAL_STORAGE** via the classic runtime dialog
+   (`requestPermissions`, STORAGE group = one popup). Result resolved
+   asynchronously from a new `onRequestPermissionsResult` override; Dart gets
+   true/false and re-probes (probeStorage remains the ground truth).
+3. Dart `FsService.requestFileAccess` now returns bool; banner / Files-tab
+   storage row / launch-guard dialog all re-probe + notify after it.
+4. `hasFileAccess()` (channel parity) now reflects READ_EXTERNAL_STORAGE.
+   Removed the now-unused Settings import; updated header comment.
+
+Flow after the fix: first launch (or banner/row tap) -> classic storage
+dialog -> user grants -> LEGACY_STORAGE view -> probeStorage succeeds ->
+folder browser reads /storage/emulated/0 -> choose folder -> Play launches.
+
+### Diagnostic note
+
+During diagnosis `appops set com.bestrim.skyrim MANAGE_EXTERNAL_STORAGE allow`
+was run on the device (exit 0) — that temporarily grants the OLD target-34 install
+full access via adb, so the user can test the CURRENT install's folder browser
+/ Play immediately. It is NOT the fix (MIUI UI can't grant it); F79's new
+build is the real, adb-free solution.
+
+---
+
 
 

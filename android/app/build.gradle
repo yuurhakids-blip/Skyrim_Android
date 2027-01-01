@@ -15,17 +15,18 @@ android {
         applicationId "com.bestrim.skyrim"
         resValue "string", "app_name", "Bestrim"
         minSdkVersion 29
-        // F74: targetSdk raised 29 -> 34. The reference 0.60.4 targets 29
-        // (legacy storage), but on Android 11+ devices MANAGE_EXTERNAL_STORAGE
-        // "is not engaged or grantable unless the app targets API 30+" (AOSP
-        // PermissionController; confirmed by the Termux maintainers) — a
-        // target-29 app cannot be granted "All files access", so the launcher
-        // could not reach the game folder on modern devices. Targeting 34
-        // makes the standard All-files-access flow work (Settings page +
-        // isExternalStorageManager + the Dart probe). requestLegacyExternalStorage
-        // is kept in the manifest for parity (ignored at target 34). Documented
-        // deviation: storage plumbing only, game/launcher behaviour unchanged.
-        targetSdkVersion 34
+        // F79: targetSdk back to 29 — MATCH THE REFERENCE. On the user's
+        // device (Xiaomi/MIUI, Android 13) the reference 0.60.4 (targetSdk 29)
+        // works via appops LEGACY_STORAGE=allow + READ/WRITE_EXTERNAL_STORAGE
+        // granted through the classic runtime dialog — NOT via
+        // MANAGE_EXTERNAL_STORAGE (the reference shows MANAGE_EXTERNAL_STORAGE:
+        // default, i.e. never granted). F74's bump to 34 was wrong here: target
+        // 34 loses LEGACY_STORAGE (appops shows "ignore") and MIUI offers no
+        // "All files access" toggle for the app, so access could never be
+        // granted. Target 29 + requestLegacyExternalStorage=true (manifest)
+        // reproduces the reference's working legacy-storage model; the classic
+        // READ/WRITE_EXTERNAL_STORAGE dialog is what the user grants.
+        targetSdkVersion 29
         versionCode 213
         versionName "0.12.13"
         externalNativeBuild {

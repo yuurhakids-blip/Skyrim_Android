@@ -165,8 +165,9 @@ class _LauncherRootState extends State<LauncherRoot>
     );
   }
 
-  // Tappable banner shown while all-files access is missing. Opens the system
-  // "All files access" page; the StorageAccessGate re-checks on resume.
+  // Tappable banner shown while storage access is missing. Shows the classic
+  // READ/WRITE_EXTERNAL_STORAGE permission dialog (F79 legacy-storage model);
+  // the resume observer re-checks on return.
   Widget _buildStorageBanner(BuildContext context, LauncherState state) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
@@ -334,6 +335,8 @@ class _LauncherRootState extends State<LauncherRoot>
     );
     if (grant == true) {
       await FsService.requestFileAccess();
+      state.hasFileAccess = await FsService.probeStorage();
+      state.notifyListeners();
     }
   }
 

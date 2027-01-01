@@ -49,9 +49,9 @@ class FilesScreen extends StatelessWidget {
 
               // F74: always-visible storage-access row — the banner alone is
               // easy to miss, and on Android 11+ "All files access" is a
-              // Settings page (no popup), so the entry point must be easy to
-              // find. Shows the live probe result; tapping opens the system
-              // page and re-probes (the resume observer re-checks on return).
+              // permission dialog, so the entry point must be easy to find.
+              // Shows the live probe result; tapping shows the classic storage
+              // permission dialog and re-probes (resume observer re-checks).
               NordicSubmenuRow(
                 label: 'Storage access',
                 value: state.hasFileAccess ? 'Granted' : 'Not granted — tap to allow',
