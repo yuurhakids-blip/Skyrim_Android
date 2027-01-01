@@ -200,44 +200,123 @@ inline void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
 // Reference: FUN_078c983c (init helper 1), FUN_078d3e84 (surface release)
 // ============================================================
 
-struct D3D9Surface {
-    uint32_t field00 = 0;
-    uint32_t field04 = 0xffffffff;
-    void* renderer = nullptr;
-    uint32_t field24 = 0x100;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t format = 0;
-    uint32_t field34 = 0;
-    uint32_t field38 = 0;
-    uint32_t field3c = 0;
-    uint32_t field40 = 1;
-    uint8_t pad44[0xa80 - 0x44] = {};
-};
-
-struct D3D9SurfaceWrapper {
-    void* vtable = nullptr;
-    uint32_t refCount = 1;
-    class D3D9Device* device = nullptr;
-    D3D9Surface* surface = nullptr;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
+// F50: D3D9Surface (struct) and D3D9SurfaceWrapper (class, real
+// IDirect3DSurface9 vtable) are defined in d3d9_device.h.
 
 inline void releaseSurface(D3D9Surface* surf) {
     if (surf) {
+        if (surf->glTexture) {
+            GLuint name = surf->glTexture;
+            glDeleteTextures(1, &name);
+        }
+        free(surf->mirror);
         memset(surf, 0, sizeof(D3D9Surface));
     }
 }
 
 inline void releaseWrapper(D3D9SurfaceWrapper* wrapper) {
-    if (wrapper) {
-        if (wrapper->surface) {
-            releaseSurface(wrapper->surface);
+    if (wrapper) wrapper->Release();
+}
+
+// F50: surface wrapper lifecycle (class defined in d3d9_device.h).
+D3D9SurfaceWrapper::~D3D9SurfaceWrapper() {
+    if (surface_ && !surface_->deviceOwned) {
+        if (--surface_->refCount == 0) {
+            releaseSurface(surface_);
+            delete surface_;
         }
-        memset(wrapper, 0, sizeof(D3D9SurfaceWrapper));
     }
+}
+
+// Mirror sizing: 2 bytes/px for 16-bit formats, 4 otherwise.
+static uint32_t surfaceBytesPerPixel(uint32_t format) {
+    switch (format) {
+    case D3DFMT_R5G6B5:
+    case D3DFMT_X1R5G5B5:
+    case D3DFMT_A1R5G5B5:
+    case D3DFMT_X4R4G4B4:
+    case D3DFMT_A4R4G4B4:
+        return 2;
+    default:
+        return 4;
+    }
+}
+
+// LockRect: CPU mirror with GPU readback (temp FBO for texture surfaces,
+// default framebuffer for the backbuffer). Sub-rect locks clamp and expose
+// a pBits into the full-size mirror with the full pitch.
+HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
+                                     const RECT* rect, DWORD Flags) {
+    (void)Flags;
+    if (!locked_rect || !surface_) return D3DERR_INVALIDCALL;
+    if (surface_->locked) return D3DERR_INVALIDCALL;
+    if (surface_->type == 2) return D3DERR_NOTAVAILABLE; // depth-stencil
+
+    uint32_t bpp = surfaceBytesPerPixel(surface_->format);
+    uint32_t pitch = surface_->width * bpp;
+    if (!surface_->mirror || surface_->mirrorPitch != pitch) {
+        free(surface_->mirror);
+        surface_->mirror = (uint8_t*)malloc((size_t)pitch * surface_->height);
+        if (!surface_->mirror) return D3DERR_OUTOFVIDEOMEMORY;
+        surface_->mirrorPitch = pitch;
+        surface_->mirrorValid = false;
+    }
+    if (!surface_->mirrorValid) {
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        if (surface_->isBackbuffer || surface_->glTexture == 0) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glReadPixels(0, 0, (GLsizei)surface_->width,
+                         (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                         surface_->mirror);
+        } else {
+            GLuint fbo = 0;
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   GL_TEXTURE_2D, surface_->glTexture, 0);
+            glReadPixels(0, 0, (GLsizei)surface_->width,
+                         (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                         surface_->mirror);
+            glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+            glDeleteFramebuffers(1, &fbo);
+        }
+        if (surface_->isBackbuffer || surface_->glTexture == 0) {
+            glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        }
+        surface_->mirrorValid = true;
+    }
+
+    uint32_t left = 0, top = 0;
+    if (rect) {
+        left = (uint32_t)rect->left;
+        top = (uint32_t)rect->top;
+        if (left >= surface_->width) left = surface_->width ? surface_->width - 1 : 0;
+        if (top >= surface_->height) top = surface_->height ? surface_->height - 1 : 0;
+    }
+    locked_rect->Pitch = (int)pitch;
+    locked_rect->pBits = surface_->mirror + (size_t)top * pitch + (size_t)left * bpp;
+    surface_->locked = true;
+    return D3D_OK;
+}
+
+// UnlockRect: upload the mirror back to the texture (skipped for the
+// backbuffer — writes there go through StretchRect/Present, not LockRect).
+HRESULT D3D9SurfaceWrapper::UnlockRect() {
+    if (!surface_ || !surface_->locked) return D3DERR_INVALIDCALL;
+    if (!surface_->isBackbuffer && surface_->glTexture &&
+        surface_->mirror && surface_->mirrorValid) {
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        glBindTexture(GL_TEXTURE_2D, surface_->glTexture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)surface_->width,
+                        (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                        surface_->mirror);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    }
+    surface_->locked = false;
+    return D3D_OK;
 }
 
 // ============================================================
@@ -320,46 +399,39 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
     if (h == 0) h = pp->BackBufferHeight;
 
     device->bbSurface_ = new D3D9Surface();
-    device->bbSurface_->field00 = 1;
-    device->bbSurface_->field04 = 0xffffffff;
+    device->bbSurface_->refCount = 0; // wrapper ctor bumps to 1
+    device->bbSurface_->glTexture = 0; // backbuffer = default framebuffer
     device->bbSurface_->renderer = device->renderer_;
-    device->bbSurface_->field24 = 0x100;
-    device->bbSurface_->width = w;
-    device->bbSurface_->height = h;
+    device->bbSurface_->width = (uint32_t)w;
+    device->bbSurface_->height = (uint32_t)h;
     device->bbSurface_->format = pp->BackBufferFormat ? pp->BackBufferFormat : D3DFMT_X8R8G8B8;
-    device->bbSurface_->field40 = 1;
+    device->bbSurface_->type = 1; // ref field40: 1 = color
+    device->bbSurface_->isBackbuffer = true;
+    device->bbSurface_->deviceOwned = true;
 
-    device->bbWrapper_ = new D3D9SurfaceWrapper();
-    device->bbWrapper_->device = device;
-    device->bbWrapper_->surface = device->bbSurface_;
-    device->bbWrapper_->refCount = 1;
+    device->bbWrapper_ = new D3D9SurfaceWrapper(device, device->bbSurface_);
 
     if (pp->EnableAutoDepthStencil) {
         device->dsSurface_ = new D3D9Surface();
-        device->dsSurface_->field00 = 1;
-        device->dsSurface_->field04 = 0xffffffff;
+        device->dsSurface_->refCount = 0; // wrapper ctor bumps to 1
+        device->dsSurface_->glTexture = 0; // auto DS = window depth (default FBO)
         device->dsSurface_->renderer = device->renderer_;
-        device->dsSurface_->field24 = 0x1a00;
-        device->dsSurface_->width = w;
-        device->dsSurface_->height = h;
+        device->dsSurface_->width = (uint32_t)w;
+        device->dsSurface_->height = (uint32_t)h;
         device->dsSurface_->format = pp->AutoDepthStencilFormat;
-        device->dsSurface_->field40 = 2;
+        device->dsSurface_->type = 2; // ref field40: 2 = depth-stencil
+        device->dsSurface_->deviceOwned = true;
 
-        device->dsWrapper_ = new D3D9SurfaceWrapper();
-        device->dsWrapper_->device = device;
-        device->dsWrapper_->surface = device->dsSurface_;
-        device->dsWrapper_->refCount = 1;
+        device->dsWrapper_ = new D3D9SurfaceWrapper(device, device->dsSurface_);
     }
 }
 
 inline void initHelper2_ResetState(D3D9Device* device) {
     if (!device || !device->renderer_) return;
 
-    device->renderer_->slot23(1, 0, 0, 0);
-    device->renderer_->slot23(2, 0, 0, 0);
-    device->renderer_->slot23(3, 0, 0, 0);
-    device->renderer_->slot23(0, -1, 0, 0);
-
+    // F50: reset RT/DS state to the backbuffer (slot23/slot24 store GL
+    // texture names; 0 = default framebuffer).
+    device->renderer_->slot23(0, 0, 0, 0);
     device->renderer_->slot24(0, 0, 0);
 
     int w = 0, h = 0;
@@ -373,29 +445,24 @@ inline void initHelper2_ResetState(D3D9Device* device) {
 inline void initHelper3_BindBackbuffer(D3D9Device* device) {
     if (!device || !device->renderer_) return;
 
-    for (int i = 0; i < 5; ++i) {
+    // F50: release any previous RT bindings (ref keeps DS separate at
+    // device+0x33b8; rtCache_ holds color RTs only, idx 0..3).
+    for (int i = 0; i < 4; ++i) {
         if (device->rtCache_[i]) {
+            device->rtCache_[i]->Release();
             device->rtCache_[i] = nullptr;
         }
     }
 
-    device->renderer_->slot23(1, 0, 0, 0);
-    device->renderer_->slot23(2, 0, 0, 0);
-    device->renderer_->slot23(3, 0, 0, 0);
-    device->renderer_->slot23(0, -1, 0, 0);
+    device->renderer_->slot23(0, 0, 0, 0); // backbuffer
 
     if (device->bbWrapper_) {
         device->bbWrapper_->AddRef();
         device->rtCache_[0] = device->bbWrapper_;
     }
 
-    if (!device->dsWrapper_) {
-        device->renderer_->slot24(0, 0, 0);
-    } else {
-        device->renderer_->slot24(-1, 0, 0);
-        device->dsWrapper_->AddRef();
-        device->rtCache_[1] = device->dsWrapper_;
-    }
+    // Auto DS surface has no GL texture (window depth via default FBO).
+    device->renderer_->slot24(0, 0, 0);
 
     int w = 0, h = 0;
     device->renderer_->getSurfaceSize(&w, &h);
@@ -782,6 +849,11 @@ D3D9Device::D3D9Device(IDirect3D9* d3d, gfx::Renderer* renderer,
 D3D9Device::~D3D9Device() {
     if (swapChain_) { swapChain_->Release(); swapChain_ = nullptr; }
     if (d3d_) d3d_->Release();
+    // F50: release RT/DS wrappers (user RT surfaces are freed by their
+    // last wrapper Release; bb/ds surfaces are device-owned).
+    for (int i = 0; i < 4; ++i) {
+        if (rtCache_[i]) { rtCache_[i]->Release(); rtCache_[i] = nullptr; }
+    }
     if (bbWrapper_) { releaseWrapper(bbWrapper_); bbWrapper_ = nullptr; }
     if (dsWrapper_) { releaseWrapper(dsWrapper_); dsWrapper_ = nullptr; }
     if (bbSurface_) { releaseSurface(bbSurface_); bbSurface_ = nullptr; }
@@ -950,7 +1022,7 @@ HRESULT D3D9Device::GetBackBuffer(UINT iSwapChain, UINT iBackBuffer,
     if (!bbWrapper_) return D3DERR_INVALIDCALL;
 
     bbWrapper_->AddRef();
-    *ppBackBuffer = reinterpret_cast<IDirect3DSurface9*>(bbWrapper_);
+    *ppBackBuffer = bbWrapper_;
     return D3D_OK;
 }
 
@@ -1066,28 +1138,70 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
     return D3D_OK;
 }
 
+// SetRenderTarget — ref FUN_077cccb0 (device slot 37):
+//   idx > 3                      -> INVALIDCALL
+//   surface != null: validate surface (ref field04 != 0, byte +0x2c == 0),
+//     renderer->slot23(surface->field04, 0, 0)  [vtable 0xb8 = slot 23],
+//     wrapper AddRef, old rtCache_[idx] Release, store, rtDirty path
+//   surface == null, idx == 0:   slot23(0,0,0), clear rtCache_[0]
+//   surface == null, idx != 0:   INVALIDCALL
+// Port: glTexture==0 allowed only for device-owned surfaces (backbuffer/
+// auto-DS map to the default framebuffer); user surfaces always carry a GL
+// texture from CreateRenderTarget/DepthStencilSurface.
 HRESULT D3D9Device::SetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9* pRenderTarget) {
     if (!renderer_) return D3DERR_INVALIDCALL;
+    if (RenderTargetIndex > 3) return D3DERR_INVALIDCALL;
 
-    if (RenderTargetIndex == 0) {
-        if (pRenderTarget) {
-            renderer_->slot23(1, 0, 0, 0);
-        } else {
-            renderer_->slot23(0, -1, 0, 0);
-        }
+    D3D9SurfaceWrapper* host = pRenderTarget
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pRenderTarget)
+        : nullptr;
+    D3D9Surface* surf = host ? host->surface() : nullptr;
+
+    if (!surf) {
+        if (RenderTargetIndex != 0) return D3DERR_INVALIDCALL;
+        renderer_->slot23(0, 0, 0, 0); // backbuffer
+        if (rtCache_[0]) { rtCache_[0]->Release(); rtCache_[0] = nullptr; }
+        rtDirty_ |= 1;
+        return D3D_OK;
     }
+
+    if (surf->glTexture == 0 && !surf->deviceOwned) return D3DERR_INVALIDCALL;
+
+    host->AddRef();
+    if (rtCache_[RenderTargetIndex]) rtCache_[RenderTargetIndex]->Release();
+    rtCache_[RenderTargetIndex] = host;
+
+    uint32_t rtName = (surf->glTexture && !surf->isBackbuffer) ? surf->glTexture : 0;
+    renderer_->slot23((int)rtName, 0, 0, 0);
     rtDirty_ |= 1;
     return D3D_OK;
 }
 
+// SetDepthStencilSurface — ref FUN_077ccefc (device slot 39):
+//   surface != null: validate, renderer->slot24(surface->field04, 0, 0)
+//     [vtable 0xc0 = slot 24], wrapper AddRef, old dsWrapper_ (+0x33b8)
+//     Release, store; surface == null: slot24(0,0,0), clear.
+//   Always: device+0x33c0 |= 1 (rtDirty_).
 HRESULT D3D9Device::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil) {
     if (!renderer_) return D3DERR_INVALIDCALL;
 
-    if (pNewZStencil) {
-        renderer_->slot24(-1, 0, 0);
+    D3D9SurfaceWrapper* host = pNewZStencil
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pNewZStencil)
+        : nullptr;
+    D3D9Surface* surf = host ? host->surface() : nullptr;
+
+    if (surf) {
+        if (surf->glTexture == 0 && !surf->deviceOwned) return D3DERR_INVALIDCALL;
+        uint32_t dsName = (surf->glTexture && !surf->isBackbuffer) ? surf->glTexture : 0;
+        renderer_->slot24((int)dsName, 0, 0);
+        host->AddRef();
+        if (dsWrapper_) dsWrapper_->Release();
+        dsWrapper_ = host;
     } else {
         renderer_->slot24(0, 0, 0);
+        if (dsWrapper_) { dsWrapper_->Release(); dsWrapper_ = nullptr; }
     }
+    rtDirty_ |= 1;
     return D3D_OK;
 }
 
@@ -1097,7 +1211,7 @@ HRESULT D3D9Device::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface
 
     if (dsWrapper_) {
         dsWrapper_->AddRef();
-        *ppZStencilSurface = reinterpret_cast<IDirect3DSurface9*>(dsWrapper_);
+        *ppZStencilSurface = dsWrapper_;
         return D3D_OK;
     }
     return D3DERR_INVALIDCALL;
@@ -1235,16 +1349,132 @@ HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format
     *ppIndexBuffer = ib;
     return D3D_OK;
 }
-HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
-                                        D3DMULTISAMPLE_TYPE, DWORD, WINBOOL,
-                                        IDirect3DSurface9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+// F50: color render-target format -> GL internal format/format/type.
+static bool rtFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
+                         GLenum* type) {
+    switch (format) {
+    case D3DFMT_X8R8G8B8:
+    case D3DFMT_A8R8G8B8:
+    case D3DFMT_A8B8G8R8:
+    case D3DFMT_X8B8G8R8:
+        *internal = GL_RGBA8; *fmt = GL_RGBA; *type = GL_UNSIGNED_BYTE; return true;
+    case D3DFMT_R5G6B5:
+        *internal = GL_RGB565; *fmt = GL_RGB; *type = GL_UNSIGNED_SHORT_5_6_5; return true;
+    case D3DFMT_X1R5G5B5:
+    case D3DFMT_A1R5G5B5:
+        *internal = GL_RGB5_A1; *fmt = GL_RGBA; *type = GL_UNSIGNED_SHORT_5_5_5_1; return true;
+    case D3DFMT_A2R10G10B10:
+    case D3DFMT_A2B10G10R10:
+        *internal = GL_RGB10_A2; *fmt = GL_RGBA;
+        *type = GL_UNSIGNED_INT_2_10_10_10_REV; return true;
+    default:
+        return false;
+    }
 }
-HRESULT D3D9Device::CreateDepthStencilSurface(UINT, UINT, D3DFORMAT,
-                                                D3DMULTISAMPLE_TYPE, DWORD,
-                                                WINBOOL, IDirect3DSurface9**,
-                                                HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+
+// F50: depth-stencil format -> GL. D15S1 approximated as D16 (no
+// 15S1 texture in GLES3; documented non-critical difference).
+static bool dsFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
+                         GLenum* type) {
+    switch (format) {
+    case D3DFMT_D16:
+    case D3DFMT_D16_LOCKABLE:
+    case D3DFMT_D15S1:
+        *internal = GL_DEPTH_COMPONENT16; *fmt = GL_DEPTH_COMPONENT;
+        *type = GL_UNSIGNED_SHORT; return true;
+    case D3DFMT_D24X8:
+        *internal = GL_DEPTH_COMPONENT24; *fmt = GL_DEPTH_COMPONENT;
+        *type = GL_UNSIGNED_INT; return true;
+    case D3DFMT_D24S8:
+        *internal = GL_DEPTH24_STENCIL8; *fmt = GL_DEPTH_STENCIL;
+        *type = GL_UNSIGNED_INT_24_8; return true;
+    case D3DFMT_D32:
+        *internal = GL_DEPTH_COMPONENT32F; *fmt = GL_DEPTH_COMPONENT;
+        *type = GL_FLOAT; return true;
+    default:
+        return false;
+    }
+}
+
+// CreateRenderTarget — ref FUN_078cbd00 (device slot 28): validates
+// ppSurface, creates the internal surface via FUN_078d38e0(type=1), builds
+// the 0x30 wrapper (vtable 0x79f4610), bumps the surface refcount, runs
+// FUN_078d3e84. Multisample/quality/discard are ignored by the reference
+// (constants passed through). Port: GL texture + D3D9Surface + wrapper.
+HRESULT D3D9Device::CreateRenderTarget(UINT Width, UINT Height, D3DFORMAT Format,
+                                        D3DMULTISAMPLE_TYPE MultiSample, DWORD MultisampleQuality,
+                                        WINBOOL Discard, IDirect3DSurface9** ppSurface,
+                                        HANDLE* pSharedHandle) {
+    (void)MultiSample; (void)MultisampleQuality; (void)Discard; (void)pSharedHandle;
+    if (!ppSurface) return D3DERR_INVALIDCALL;
+    *ppSurface = nullptr;
+    if (!renderer_ || Width == 0 || Height == 0) return D3DERR_INVALIDCALL;
+
+    GLenum internal = 0, fmt = 0, type = 0;
+    if (!rtFormatToGL((uint32_t)Format, &internal, &fmt, &type)) {
+        return D3DERR_INVALIDCALL;
+    }
+
+    GLuint glTexture = 0;
+    glGenTextures(1, &glTexture);
+    if (!glTexture) return D3DERR_OUTOFVIDEOMEMORY;
+    glBindTexture(GL_TEXTURE_2D, glTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, (GLint)internal, (GLsizei)Width,
+                 (GLsizei)Height, 0, fmt, type, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    D3D9Surface* surf = new D3D9Surface();
+    surf->refCount = 0; // wrapper ctor bumps to 1 (wrapper owns)
+    surf->glTexture = glTexture;
+    surf->renderer = renderer_;
+    surf->width = Width;
+    surf->height = Height;
+    surf->format = (uint32_t)Format;
+    surf->type = 1; // ref field40: 1 = color/RT
+
+    *ppSurface = new D3D9SurfaceWrapper(this, surf);
+    return D3D_OK;
+}
+
+// CreateDepthStencilSurface — ref FUN_078cbdc4 (device slot 29): identical
+// to CreateRenderTarget but FUN_078d38e0 type=2.
+HRESULT D3D9Device::CreateDepthStencilSurface(UINT Width, UINT Height, D3DFORMAT Format,
+                                                D3DMULTISAMPLE_TYPE MultiSample, DWORD MultisampleQuality,
+                                                WINBOOL Discard, IDirect3DSurface9** ppSurface,
+                                                HANDLE* pSharedHandle) {
+    (void)MultiSample; (void)MultisampleQuality; (void)Discard; (void)pSharedHandle;
+    if (!ppSurface) return D3DERR_INVALIDCALL;
+    *ppSurface = nullptr;
+    if (!renderer_ || Width == 0 || Height == 0) return D3DERR_INVALIDCALL;
+
+    GLenum internal = 0, fmt = 0, type = 0;
+    if (!dsFormatToGL((uint32_t)Format, &internal, &fmt, &type)) {
+        return D3DERR_INVALIDCALL;
+    }
+
+    GLuint glTexture = 0;
+    glGenTextures(1, &glTexture);
+    if (!glTexture) return D3DERR_OUTOFVIDEOMEMORY;
+    glBindTexture(GL_TEXTURE_2D, glTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, (GLint)internal, (GLsizei)Width,
+                 (GLsizei)Height, 0, fmt, type, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    D3D9Surface* surf = new D3D9Surface();
+    surf->refCount = 0;
+    surf->glTexture = glTexture;
+    surf->renderer = renderer_;
+    surf->width = Width;
+    surf->height = Height;
+    surf->format = (uint32_t)Format;
+    surf->type = 2; // ref field40: 2 = depth-stencil
+
+    *ppSurface = new D3D9SurfaceWrapper(this, surf);
+    return D3D_OK;
 }
 HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
                                    IDirect3DSurface9*, const POINT*) {
@@ -1275,8 +1505,14 @@ HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
     return D3DERR_NOTAVAILABLE;
 }
 
-HRESULT D3D9Device::GetRenderTarget(DWORD, IDirect3DSurface9**) {
-    return D3DERR_NOTAVAILABLE;
+// GetRenderTarget — ref FUN_077ccea0 (device slot 38): returns the cached
+// wrapper for the index with AddRef (standard D3D9 getter semantics).
+HRESULT D3D9Device::GetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9** ppRenderTarget) {
+    if (!ppRenderTarget) return D3DERR_INVALIDCALL;
+    if (RenderTargetIndex > 3) return D3DERR_INVALIDCALL;
+    *ppRenderTarget = rtCache_[RenderTargetIndex];
+    if (rtCache_[RenderTargetIndex]) rtCache_[RenderTargetIndex]->AddRef();
+    return D3D_OK;
 }
 
 // BeginScene — evidence from scene pattern

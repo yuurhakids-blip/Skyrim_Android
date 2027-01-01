@@ -29,8 +29,28 @@ class Renderer;
 
 class D3D9Device;  // forward declaration for shader/buffer structs
 
-struct D3D9Surface;
-struct D3D9SurfaceWrapper;
+// F50: internal surface object (ref: created by FUN_078d38e0, type 1=RT /
+// 2=DS; refCount@+0x00 bumped by the wrapper — FUN_078cbd00/078cbdc4).
+// Port layout is independent; glTexture==0 means the default framebuffer
+// (backbuffer). `type` mirrors ref field40 (1 color, 2 depth-stencil).
+struct D3D9Surface {
+    uint32_t refCount = 0;
+    uint32_t glTexture = 0;       // GL texture name; 0 = backbuffer/default FBO
+    void* renderer = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t format = 0;          // D3DFORMAT
+    uint32_t type = 0;            // 1 = color/RT, 2 = depth-stencil (ref field40)
+    bool isBackbuffer = false;    // device-owned (bb/ds); wrapper never deletes
+    bool deviceOwned = false;     // true: device dtor frees via releaseSurface
+    // LockRect CPU mirror
+    uint8_t* mirror = nullptr;
+    uint32_t mirrorPitch = 0;
+    bool mirrorValid = false;
+    bool locked = false;
+};
+
+class D3D9SurfaceWrapper;  // full definition after D3D9Device (needs AddRef)
 struct D3D9VertexShader;
 struct D3D9PixelShader;
 class D3D9VertexBuffer;
@@ -369,9 +389,9 @@ private:
     // Phase 2: Surface management (ref offsets from 0.60.4)
     struct D3D9Surface* bbSurface_ = nullptr;         // +0x3378 backbuffer surface (0xb20)
     struct D3D9Surface* dsSurface_ = nullptr;         // +0x3380 depth-stencil surface (0xb20)
-    struct D3D9SurfaceWrapper* bbWrapper_ = nullptr;  // +0x3388 backbuffer wrapper (0x30, vtable 0x7af4610)
-    struct D3D9SurfaceWrapper* dsWrapper_ = nullptr;  // +0x3390 depth-stencil wrapper (0x30)
-    struct D3D9SurfaceWrapper* rtCache_[5] = {nullptr}; // +0x3398..+0x33b8 RT cache (5 ptrs)
+    D3D9SurfaceWrapper* bbWrapper_ = nullptr;  // ref +0x3388 backbuffer wrapper (0x30, vtable 0x79f4610)
+    D3D9SurfaceWrapper* dsWrapper_ = nullptr;  // ref +0x33b8 depth-stencil wrapper (SetDepthStencilSurface FUN_077ccefc)
+    D3D9SurfaceWrapper* rtCache_[4] = {nullptr}; // ref +0x3398..+0x33b0, 4 RT slots (idx<=3 validated)
 
     // Viewport / render state
     int viewportWidth_ = 0;             // +0x2fc8/+0x2fcc
@@ -429,7 +449,7 @@ private:
     friend bool is_dxt(uint32_t f);
     friend uint32_t block_bytes(uint32_t f);
     friend void releaseSurface(struct D3D9Surface* surf);
-    friend void releaseWrapper(struct D3D9SurfaceWrapper* wrapper);
+    friend void releaseWrapper(class D3D9SurfaceWrapper* wrapper);
 };
 
 // ===========================================================================
@@ -703,6 +723,117 @@ private:
     std::vector<D3DVERTEXELEMENT9> elements_;
     unsigned elementCount_ = 0; // terminator excluded
     ULONG refCount_ = 1;
+};
+
+// ===========================================================================
+// F50: surface wrapper — real IDirect3DSurface9 vtable (ref wrapper 0x30
+// bytes, vtable 0x79f4610; FUN_078cbd00/078cbdc4 build it, FUN_077cccb0/
+// FUN_077ccefc bind it). Bridge shims call host virtuals (s->GetDesc,
+// s->LockRect, s->UnlockRect, s->GetContainer), so the plain-struct version
+// was not ABI-safe.
+//
+// Ownership: the wrapper deletes its surface on final Release unless the
+// surface is device-owned (backbuffer/auto-DS, freed by the device dtor).
+// Ref couples surfaces via refCount (+1 per wrapper); the port uses the
+// deviceOwned flag instead — observably identical lifetimes.
+//
+// LockRect: CPU mirror, read back via a temp FBO (texture surfaces) or
+// glReadPixels on the default framebuffer (backbuffer). UnlockRect uploads
+// the mirror back (skipped for the backbuffer — the game never writes it
+// through LockRect; StretchRect/Present cover that path). Non-critical
+// differences documented in the roadmap.
+// ===========================================================================
+class D3D9SurfaceWrapper : public IDirect3DSurface9 {
+public:
+    D3D9SurfaceWrapper(D3D9Device* device, D3D9Surface* surface)
+        : device_(device), surface_(surface) {
+        if (surface_) ++surface_->refCount;
+    }
+    ~D3D9SurfaceWrapper();
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(SetPrivateData)(THIS_ REFGUID guid, const void* data,
+                              DWORD data_size, DWORD flags) override {
+        (void)guid; (void)data; (void)data_size; (void)flags;
+        return D3D_OK;
+    }
+    STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData,
+                              DWORD* pSizeOfData) override {
+        (void)refguid; (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTFOUND;
+    }
+    STDMETHOD(FreePrivateData)(THIS_ REFGUID refguid) override {
+        (void)refguid;
+        return D3D_OK;
+    }
+    STDMETHOD_(DWORD, SetPriority)(THIS_ DWORD PriorityNew) override {
+        DWORD old = priority_;
+        priority_ = PriorityNew;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetPriority)(THIS) override { return priority_; }
+    STDMETHOD_(void, PreLoad)(THIS) override {}
+    STDMETHOD_(D3DRESOURCETYPE, GetType)(THIS) override {
+        return D3DRTYPE_SURFACE;
+    }
+    // Ref has a real container (owning texture); the port surfaces are not
+    // texture-backed objects, so there is no container to hand out.
+    STDMETHOD(GetContainer)(THIS_ REFIID riid, void** ppContainer) override {
+        (void)riid;
+        if (ppContainer) *ppContainer = nullptr;
+        return D3DERR_NOTAVAILABLE;
+    }
+    STDMETHOD(GetDesc)(THIS_ D3DSURFACE_DESC* pDesc) override {
+        if (!pDesc || !surface_) return D3DERR_INVALIDCALL;
+        pDesc->Width = surface_->width;
+        pDesc->Height = surface_->height;
+        pDesc->Format = (D3DFORMAT)surface_->format;
+        pDesc->Type = D3DRTYPE_SURFACE;
+        pDesc->Usage = 0;
+        pDesc->Pool = D3DPOOL_DEFAULT;
+        pDesc->MultiSampleType = D3DMULTISAMPLE_NONE;
+        pDesc->MultiSampleQuality = 0;
+        return D3D_OK;
+    }
+    STDMETHOD(LockRect)(THIS_ D3DLOCKED_RECT* locked_rect, const RECT* rect,
+                        DWORD Flags) override;
+    STDMETHOD(UnlockRect)(THIS) override;
+    STDMETHOD(GetDC)(THIS_ HDC* phdc) override {
+        if (phdc) *phdc = nullptr;
+        return D3DERR_INVALIDCALL;
+    }
+    STDMETHOD(ReleaseDC)(THIS_ HDC hdc) override {
+        (void)hdc;
+        return D3DERR_INVALIDCALL;
+    }
+
+    D3D9Surface* surface() const { return surface_; }
+
+private:
+    D3D9Device* device_;
+    D3D9Surface* surface_;
+    ULONG refCount_ = 1;
+    DWORD priority_ = 0;
 };
 
 IDirect3D9* D3D9Create9();

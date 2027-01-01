@@ -417,6 +417,12 @@ private:
     };
     std::vector<FboEntry> fboCache_;              /* FBO cache */
     uint32_t currentFbo_ = 0;                     /* currently bound FBO */
+    /* F50: explicit render-target state driven by the device via slot23/24
+     * (ref: device SetRenderTarget FUN_077cccb0 -> renderer vtable 0xb8;
+     * SetDepthStencilSurface FUN_077ccefc -> vtable 0xc0). GL texture names
+     * owned by device surfaces; 0 = default framebuffer / no attachment. */
+    uint32_t rtGlName_ = 0;                       /* color RT texture name */
+    uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
 
     /* Port-side lifecycle state. These members are not a binary overlay of
      * the 0.60.4 renderer object; reference offsets are intentionally omitted

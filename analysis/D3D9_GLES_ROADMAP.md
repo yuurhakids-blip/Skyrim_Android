@@ -1289,3 +1289,95 @@ fix in the texture/shader batches.**
 - [ ] Texture/surface/shader wrapper vtable fixes (same ABI class as F49)
 - [ ] driverInfo_ capability bytes +0x140..+0x148 population (Phase 2 TODO)
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+
+---
+
+## F50 — Batch 1 surfaces: CreateRenderTarget/DepthStencil + real surface vtable + RT binding (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses)
+
+| Slot | Function | Ref addr | Notes |
+|------|----------|----------|-------|
+| 28 | CreateRenderTarget | 0x77cbd00 | functions-52986213707.txt:334 |
+| 29 | CreateDepthStencilSurface | 0x77cbdc4 | functions-52986213707.txt:384 |
+| 30 | UpdateSurface | 0x77cbe88 | CPU row blit / GPU path FUN_078d53a8 (texture batch) |
+| 31 | UpdateTexture | 0x77cc1c4 | hash cache lookup + GPU upload (texture batch) |
+| 37 | SetRenderTarget | 0x77cccb0 | r2 pdf this session |
+| 38 | GetRenderTarget | 0x77ccea0 | |
+| 39 | SetDepthStencilSurface | 0x77ccefc | r2 pdf this session |
+
+**CreateRenderTarget (FUN_078cbd00)**: null ppSurface → 0x8876086c;
+`FUN_078d38e0(dev, 0, W, H, 1, 1, type=1, Format, 0, &hr)` creates the
+internal surface; 0x30 wrapper (vtable 0x79f4610, refCount@8, device@0x10,
+surface@0x18, +0x20/+0x28 = 0); `surface->refCount++`; FUN_078d3e84 post.
+MultiSample/Quality/Discard ignored (constants passed). CreateDepthStencil
+identical with type=2.
+
+**SetRenderTarget (FUN_077cccb0)**: idx>3 → INVALIDCALL; surface!=null →
+validate `surface->field04 != 0` + `byte(surface,+0x2c) == 0`, then
+`renderer_vtable[0xb8/8=23](renderer, field04, 0, 0)`, wrapper AddRef,
+old `rtCache_[idx]` (device+0x3398, 4 slots) Release, store; idx==0 path
+touches frame counters (+0x35f8). surface==null: idx==0 → slot23(0,0,0) +
+clear cache[0]; idx!=0 → INVALIDCALL.
+
+**SetDepthStencilSurface (FUN_077ccefc)**: surface!=null → validate same
+fields, `renderer_vtable[0xc0/8=24](renderer, field04, 0, 0)`, AddRef, old
+`dsWrapper_` (device+0x33b8) Release, store; null → slot24(0,0,0) + clear.
+Always `device+0x33c0 |= 1` (rtDirty_).
+
+Port fixes from this: old SetDepthStencilSurface passed slot24(-1,...) for
+non-null (wrong — ref passes the DS GL name); old SetRenderTarget passed
+slot23(1/-1,...) placeholders; initHelper2/3 used the same wrong convention.
+
+### Implementation
+
+- `D3D9Surface` restructured (d3d9_device.h): refCount, glTexture (0 =
+  default framebuffer), width/height/format, type (ref field40: 1 color /
+  2 DS), isBackbuffer/deviceOwned flags, LockRect CPU mirror state.
+- `D3D9SurfaceWrapper` → class implementing real `IDirect3DSurface9`
+  (17 methods). Same ABI bug class as F49: bridge shims call host virtuals
+  (s->GetDesc/LockRect/UnlockRect/GetContainer). Ownership: wrapper deletes
+  surface on final Release unless deviceOwned (bb/auto-DS freed by device
+  dtor) — ref couples via refCount, observably identical.
+- CreateRenderTarget/CreateDepthStencilSurface: GL texture (rtFormatToGL/
+  dsFormatToGL) + surface + wrapper. D15S1 approximated as D16 (no GLES3
+  15S1 texture; non-critical).
+- LockRect: CPU mirror + readback (temp FBO for textures, glReadPixels for
+  backbuffer), FBO binding saved/restored around readback. UnlockRect:
+  mirror upload (skipped for backbuffer). Sub-rect locks clamp into the
+  full-size mirror. Depth-stencil surfaces: NOTAVAILABLE on LockRect.
+- SetRenderTarget/GetRenderTarget/SetDepthStencilSurface/GetDepthStencil
+  Surface/GetBackBuffer rewritten to the reference flow (idx≤3 validation,
+  AddRef/Release bookkeeping, rtCache_[4] + separate dsWrapper_).
+- Renderer: slot23/slot24 now store `rtGlName_`/`dsGlName_`;
+  `syncFramebufferState` rewritten from the texture-unit heuristic to
+  explicit RT/DS state with fboCache_ lookup/create. Depth attachment
+  two-pass (GL_DEPTH_ATTACHMENT → retry GL_DEPTH_STENCIL_ATTACHMENT for
+  DEPTH24_STENCIL8/DEPTH32F_STENCIL8). Incomplete FBO → keep previous
+  binding + log.
+- initHelper2/3 updated to the new convention (slot23(0,0,0,0) backbuffer;
+  DS no longer stored in rtCache_[1] — ref keeps it at +0x33b8).
+
+### Non-critical differences vs reference
+
+1. Backbuffer/auto-DS have no GL texture (default framebuffer); ref uses
+   internal handles (field04=0xffffffff sentinel). Rendering to FBO RT with
+   auto-DS gets no depth attachment (post-process RTs don't need depth).
+2. LockRect readback converts through GL_RGBA/UBYTE (format-exact for
+   RGBA8/X8R8G8B8; approximate for other RT formats).
+3. Multisample RTs unsupported (ref ignores them too per FUN_078cbd00).
+4. GetContainer → NOTAVAILABLE (port surfaces aren't texture-backed).
+
+### Verification
+
+NDK clang++ syntax-check clean: d3d9_device.cpp, gles3_renderer.cpp,
+d3d9_bridge.cpp, d3d9_bcemu.cpp. Runtime pending game data.
+
+### Remaining Batch 1 items
+
+- [ ] StretchRect / ColorFill (ref device slots 34/35; ColorFill ≈ FUN_078cc83c)
+- [ ] UpdateSurface / UpdateTexture (evidence captured above; texture batch)
+- [ ] GetRenderTargetData / GetFrontBufferData
+- [ ] Texture/shader wrapper vtable fixes (D3D9TextureWrapper/D3D9VertexShader/
+      D3D9PixelShader — same ABI bug class, texture/shader batches)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)

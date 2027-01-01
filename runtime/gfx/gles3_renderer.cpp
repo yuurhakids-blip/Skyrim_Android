@@ -719,16 +719,21 @@ void GLES3Renderer::slot22(unsigned unit, unsigned handle) {
 
 // Slot 23 (0x77ed73c): setRenderTarget(int target, int a, int b, int c).
 // Reference calls: (1,0,0,0), (2,0,0,0), (3,0,0,0), (0,-1,0,0).
+// Slot 23: set render target. Reference device caller FUN_077cccb0 passes
+// the RT surface's field04 (GL texture name; 0 = backbuffer) plus two zero
+// args. The port stores the name; FBO binding happens in
+// syncFramebufferState at draw time (ref +0x830 FBO cache).
 void GLES3Renderer::slot23(int target, int a, int b, int c) {
-    (void)target; (void)a; (void)b; (void)c;
-    // TODO-PORT: bind render target
+    (void)a; (void)b; (void)c;
+    rtGlName_ = (uint32_t)target;
 }
 
-// Slot 24 (0x77edae8): setDepthStencil(int a, int b, int c).
-// Reference calls: (0,0,0) or (-1,0,0).
+// Slot 24 (0x77edae8): setDepthStencil. Reference device caller
+// FUN_077ccefc passes the DS surface's field04 (GL texture name; 0 =
+// none/backbuffer depth).
 void GLES3Renderer::slot24(int a, int b, int c) {
-    (void)a; (void)b; (void)c;
-    // TODO-PORT: bind depth-stencil
+    (void)b; (void)c;
+    dsGlName_ = (uint32_t)a;
 }
 
 // ---------------------------------------------------------------------------
@@ -1588,91 +1593,68 @@ void GLES3Renderer::postApplyProgram(ProgramEntry& e, unsigned mask) {
 // Binds the appropriate FBO for current render target / depth-stencil state.
 // Uses FBO cache (vector-based replacement for reference's custom hash table).
 // ---------------------------------------------------------------------------
+// F50: explicit render-target state (replaces the texture-unit heuristic).
+// The device drives rtGlName_/dsGlName_ via slot23/slot24 (ref: device
+// SetRenderTarget/SetDepthStencilSurface -> renderer FBO cache at +0x830).
+// rtGlName_ == 0 renders to the default framebuffer (backbuffer). Depth is
+// attached two-pass: GL_DEPTH_ATTACHMENT first, retried as
+// GL_DEPTH_STENCIL_ATTACHMENT for DEPTH24_STENCIL8/DEPTH32F_STENCIL8
+// textures (GLES requires the stencil-capable target for those).
 void GLES3Renderer::syncFramebufferState() {
-    // RT cache indices (from device rtCache_):
-    //   rtCache_[0] = backbuffer wrapper (color RT)
-    //   rtCache_[1] = depth-stencil wrapper
-    //   rtCache_[2..4] = additional render targets
+    uint32_t wantFbo = 0;
 
-    // Find bound render target and depth-stencil from texture units
-    // Texture unit 0 typically holds the color render target
-    // Texture unit 1 typically holds the depth-stencil
-
-    uint32_t rtHandle = 0;
-    uint32_t dsHandle = 0;
-
-    // Check texture units for bound render targets
-    for (unsigned unit = 0; unit < 20; ++unit) {
-        const TexUnitDesc& desc = texUnits_[unit];
-        if (!desc.enabled) continue;
-
-        TextureEntry* tex = resolveTexture(desc.textureHandle);
-        if (!tex || !tex->active) continue;
-
-        // Heuristic: render targets are often bound to specific units
-        // In 0.60.4, the device tracks RT via rtCache_
-        if (unit == 0 && tex->target == GL_TEXTURE_2D) {
-            rtHandle = desc.textureHandle;
-        } else if (unit == 1 && (tex->target == GL_TEXTURE_2D || formatIsDepth(tex->format))) {
-            dsHandle = desc.textureHandle;
+    if (rtGlName_ != 0) {
+        uint32_t fbo = 0;
+        for (auto& entry : fboCache_) {
+            if (entry.valid && entry.rtHandle == rtGlName_ &&
+                entry.dsHandle == dsGlName_) {
+                fbo = entry.fbo;
+                break;
+            }
         }
-    }
 
-    // If no explicit RT bound, use default framebuffer
-    if (rtHandle == 0) {
-        if (currentFbo_ != 0) {
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            currentFbo_ = 0;
-        }
-        return;
-    }
-
-    // Look up or create FBO in cache
-    uint32_t fbo = 0;
-    for (auto& entry : fboCache_) {
-        if (entry.valid && entry.rtHandle == rtHandle && entry.dsHandle == dsHandle) {
-            fbo = entry.fbo;
-            break;
-        }
-    }
-
-    if (fbo == 0) {
-        // Create new FBO
-        glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-
-        TextureEntry* rtTex = resolveTexture(rtHandle);
-        TextureEntry* dsTex = dsHandle ? resolveTexture(dsHandle) : nullptr;
-
-        if (rtTex && rtTex->active) {
+        if (fbo == 0) {
+            glGenFramebuffers(1, &fbo);
+            if (!fbo) return;
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                                   rtTex->target, rtTex->name, 0);
+                                   GL_TEXTURE_2D, rtGlName_, 0);
+            if (dsGlName_) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                       GL_TEXTURE_2D, dsGlName_, 0);
+                if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                           GL_TEXTURE_2D, 0, 0);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                                           GL_TEXTURE_2D, dsGlName_, 0);
+                }
+            }
+            GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE) {
+                gfxLog("syncFramebufferState: FBO incomplete 0x%x (RT %u DS %u)",
+                       status, rtGlName_, dsGlName_);
+                glDeleteFramebuffers(1, &fbo);
+                glBindFramebuffer(GL_FRAMEBUFFER, currentFbo_);
+                return; // keep the previous binding
+            }
+            FboEntry entry;
+            entry.rtHandle = rtGlName_;
+            entry.dsHandle = dsGlName_;
+            entry.fbo = fbo;
+            entry.width = 0;
+            entry.height = 0;
+            entry.valid = true;
+            fboCache_.push_back(entry);
+        } else {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         }
-
-        if (dsTex && dsTex->active) {
-            GLenum attachment = formatIsDepth(dsTex->format) ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT;
-            glFramebufferTexture2D(GL_FRAMEBUFFER, attachment,
-                                   dsTex->target, dsTex->name, 0);
-        }
-
-        GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE) {
-            gfxLog("FBO incomplete: 0x%x", status);
-        }
-
-        // Cache it
-        FboEntry entry;
-        entry.rtHandle = rtHandle;
-        entry.dsHandle = dsHandle;
-        entry.fbo = fbo;
-        if (rtTex) { entry.width = rtTex->width; entry.height = rtTex->height; }
-        entry.valid = true;
-        fboCache_.push_back(entry);
-    } else {
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        wantFbo = fbo;
     }
 
-    currentFbo_ = fbo;
+    if (currentFbo_ != wantFbo) {
+        glBindFramebuffer(GL_FRAMEBUFFER, wantFbo);
+        currentFbo_ = wantFbo;
+    }
 }
 
 // ---------------------------------------------------------------------------
