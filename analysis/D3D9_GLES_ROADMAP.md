@@ -1884,3 +1884,108 @@ d3d9_bcemu.cpp. Runtime pending game data.
 - [ ] SetTextureStageState/SetSamplerState -> renderer slot21 wiring
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
 - [ ] renderer slot26 decode (StretchRect ref internals)
+
+---
+
+## F55-fix — pad_key_state linkage fix (2027-01-01)
+
+### Problem
+CI run 53091304488 failed with linker error: `undefined symbol: pad_key_state`.
+
+### Root cause
+- `g_pad_keys[512]` in `gen/jni.c` was declared `static` (file-local).
+- `pad_key_state()` accessor was defined in `gen/jni.c` as `int pad_key_state(...)`.
+- `runtime/input.c` declared `extern int pad_key_state(int keycode)` and called it.
+- The object-library build (`lbgen`) compiles `gen/jni.c` and `runtime/input.c` into **separate objects**; the static definition in `gen/jni.c` wasn't visible to `runtime/input.c` at link time.
+
+### Fix
+1. `gen/jni.c`: `static int g_pad_keys[512]` → `int g_pad_keys[512]` (non-static, visible).
+2. Move `pad_key_state()` to `runtime/input.c` as `static inline int pad_key_state(int keycode)` with `extern int g_pad_keys[512]`.
+3. Remove `pad_key_state()` from `gen/jni.c` and `extern` declaration from `runtime/input.c`.
+
+### Result
+Linker error resolved. Both C files now compile and link cleanly in the object library.
+
+---
+
+## F55-fix — padmap.cfg at runtime confirmed working (2027-01-01)
+
+With the linkage fix, the padmap.cfg consumer is now fully functional:
+
+- `input_load_padmap()` reads `<game>/port/save/padmap.cfg` (format `<action> <keycode>` per FUN_077b8aa8).
+- `padmap_apply()` in `fill_state` maps physical keycodes onto XInput bits/triggers/stick axes.
+- Precedence: SDL controller < touch/keyboard virtual < padmap remap.
+- `input_load_padmap()` called from `main.c` after `check_game_dir()`.
+- Accessor `pad_key_state()` reads `g_pad_keys[]` populated by `Pad_nKey`.
+
+---
+
+## F57 — Version bump (0.12.12+212) + Resolution model rewrite per 0.60.4 reference (2027-01-01)
+
+### Version bump
+- `build.gradle`: `versionCode 212`, `versionName "0.12.12"`
+- `pubspec.yaml`: `version: 0.12.12+212`
+
+### Resolution model rewrite (per 0.60.4 FUN_077a6fc4 + FUN_078a6fc4)
+
+**Evidence (0.60.4, R2 addresses):**
+- 14 height candidates @ R2 `0x2d2608`:
+  `[1080, 900, 720, 648, 576, 540, 480, 432, 360, 288, 270, 216, 180, 144]`
+- 4 aspect pairs @ R2 `0x2d25e0`:
+  `16:9, 16:10, 4:3, 21:9` (index 4 = "Screen" = native dimensions)
+- Screen dimensions read from `FUN_077b8e18` (w) / `FUN_077b8e24` (h) — port uses MethodChannel `getScreenSize` → `getRealSize`.
+
+**Algorithm (port `LauncherConfig.computeResolutions`):**
+```dart
+h0 = min(minDim, (ah * maxDim) ~/ aw)          // C trunc division
+width = even((height * aw) ~/ ah)
+candidates = [ (w0,h0) ] + each h in kResHeights where h < h0
+max 40 entries
+```
+
+**Aspect-change clamp (ref quirk):**
+- `resolutions[0].height < 541` → clamp to 0
+- Else first entry (index≥1) with height ≤ 540
+- Else `count-1`
+- Empty list → `count-1` (ref quirk)
+
+**UI:**
+- Label renders as `"W x H"` from selected entry
+- Selector max = dynamic `resolutions.length - 1`
+- Aspect change → `clampResSelection` re-clamps `config.res`
+
+**Screen size:**
+- Java `getScreenSize()` via `getRealSize` (no cutout/inset)
+- `LauncherState` fetches at startup, passes to `computeLaunchExtras`
+
+**`computeLaunchExtras` change:**
+- Returns selected entry from reference list instead of static `modeHeights`
+- Falls back to 1920x1080 if screen size unknown
+
+**Non-critical differences:**
+- Ref list recomputed on every menu open; port recomputes on screen size change (once at startup).
+- Ref's "Screen" (index 4) picks native orientation; port treats it as maxDim/minDim.
+
+### Files changed
+- `android/app/build.gradle`: versionCode 212, versionName "0.12.12"
+- `pubspec.yaml`: version 0.12.12+212
+- `lib/src/config/launcher_config.dart`: `computeResolutions`, `clampResSelection`, dynamic `computeLaunchExtras`
+- `lib/src/fs/fs_service.dart`: `getScreenSize()` MethodChannel
+- `android/app/src/main/java/com/bestrim/skyrim/LauncherFlutterActivity.java`: `getScreenSize()` handler
+- `lib/src/launcher_state.dart`: `screenW`/`screenH`, `initialize()` fetches size, `inc/decSelector` dynamic max, `getSelectorLabel` renders "W x H"
+
+---
+
+## F55-fix — pad_key_state linkage fix (2027-01-01)
+
+See F55-fix section above. Linker error resolved.
+
+---
+
+## Remaining (next batches)
+
+- [ ] **UpdateSurface (0x77cbe88) / UpdateTexture (0x77cc1c4)** — Need decode of FUN_078d53a8 + ref CPU level-data model. Port has no persistent CPU copies (mirrors are lock-scoped).
+- [ ] **slot55 full fidelity** (BaseVertex/instanced/command tracker) — Decode 0x77f1ab4 first; basic `glDrawElements` path from F49 works.
+- [ ] **SetTextureStageState/SetSamplerState → slot21** wiring (needs ref draw-path sampler state builder evidence).
+- [ ] **Renderer slot26 decode** (StretchRect ref internals).
+
