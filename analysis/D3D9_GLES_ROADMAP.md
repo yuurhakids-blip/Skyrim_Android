@@ -2234,6 +2234,18 @@ against its import:
   the Files-tab Language selector, so no functional loss; the SKSE download
   screen currently has no entry point (candidate for a follow-up).
 
+### 9. SKSE entry point added
+
+The SKSE screen (status + Download SKSE + install check) had no navigation
+entry. Added an **SKSE** row at the top of the Mods submenu
+(`files_screen.dart` ModsScreen) showing the current status
+(`SKSE on/off`, `skse_1_9_32.dll missing`, `SKSE scripts missing`,
+`SKSE not installed`) that pushes the `skse` submenu. The Download button is
+now disabled with a "Choose the Skyrim folder first." note when no folder is
+selected (previously it would build a bad `/skse_1_9_32.zip` path), and calls
+`notifyListeners()` after the download/extract + re-check so the status
+refreshes in place.
+
 ---
 
 

@@ -326,6 +326,17 @@ class ModsScreen extends StatelessWidget {
           title: 'Mods in Data',
           child: Column(
             children: <Widget>[
+              // SKSE entry point: status + download/install screen. The
+              // reference shows SKSE status alongside the mod list; this row
+              // opens the SKSE screen (status, Download SKSE, install check).
+              NordicSubmenuRow(
+                label: 'SKSE',
+                value: _skseLabel(state),
+                onTap: () {
+                  state.pushSubmenu('skse');
+                  state.notifyListeners();
+                },
+              ),
               if (state.skseStatus != 'installed' && state.config.skseoff == 1)
                 const NordicNote('SKSE is off: every mod is switched off (Advanced tab).'),
               if (state.skseStatus != 'installed' && state.config.modoff == 1)
@@ -383,6 +394,15 @@ class ModsScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  String _skseLabel(LauncherState state) {
+    switch (state.skseStatus) {
+      case 'installed': return state.config.skse == 1 ? 'SKSE on' : 'SKSE off';
+      case 'missing_dll': return 'skse_1_9_32.dll missing';
+      case 'missing_scripts': return 'SKSE scripts missing';
+      default: return 'SKSE not installed';
+    }
   }
 }
 
@@ -721,30 +741,39 @@ class SKSEScreen extends StatelessWidget {
                   ],
                 ),
               },
-              if (state.skseStatus != 'installed')
+              if (state.skseStatus != 'installed') ...[
+                if (state.config.folder.isEmpty)
+                  const NordicNote('Choose the Skyrim folder first.'),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      // F54: download -> extract into the game folder ->
-                      // remove the archive -> re-check status. The Java unzip
-                      // is path-traversal safe (canonical-path per entry).
-                      final zipPath = '${state.config.folder}/skse_1_9_32.zip';
-                      final ok = await FsService.download(
-                        'https://skse.silverlock.org/skse_1_9_32.zip',
-                        zipPath,
-                      );
-                      if (ok) {
-                        await FsService.unzip(zipPath, state.config.folder);
-                        final zip = File(zipPath);
-                        if (await zip.exists()) await zip.delete();
-                      }
-                      state.detectSKSE();
-                    },
+                    onPressed: state.config.folder.isEmpty
+                        ? null
+                        : () async {
+                            // F54: download -> extract into the game folder ->
+                            // remove the archive -> re-check status. The Java
+                            // unzip is path-traversal safe (canonical-path per
+                            // entry).
+                            final zipPath =
+                                '${state.config.folder}/skse_1_9_32.zip';
+                            final ok = await FsService.download(
+                              'https://skse.silverlock.org/skse_1_9_32.zip',
+                              zipPath,
+                            );
+                            if (ok) {
+                              await FsService.unzip(
+                                  zipPath, state.config.folder);
+                              final zip = File(zipPath);
+                              if (await zip.exists()) await zip.delete();
+                            }
+                            state.detectSKSE();
+                            state.notifyListeners();
+                          },
                     style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
                     child: Text('Download SKSE', style: cinzel(color: Tokens.playText)),
                   ),
                 ),
+              ],
             ],
           ),
         );
