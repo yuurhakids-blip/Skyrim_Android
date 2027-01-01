@@ -36,13 +36,14 @@ class LauncherIni {
   int allcores = 0;      // port\tallcores\t%d
   int singlecore = 0;    // port\tsinglecore\t%d
   String gpuVendor = ''; // port\tgpu_vendor\t%s
+  String folder = '';    // game folder path stored in launcher_ini.txt
 
   static const List<String> _portKeys = [
     'display', 'touch', 'potato', 'flat', 'simplify', 'cull_px',
     'water_depth', 'cube_every', 'lod', 'light_lod', 'trilinear',
     'fp16', 'nativeui', 'teofis', 'fps_cap', 'framegen', 'cpu_mode',
     'async', 'checkerboard', 'skse', 'skse_off', 'stockaudio', 'continue',
-    'prof', 'fastcores', 'allcores', 'singlecore', 'gpu_vendor',
+    'prof', 'fastcores', 'allcores', 'singlecore', 'gpu_vendor', 'folder',
   ];
 
   // Load from launcher_ini.txt
@@ -93,6 +94,7 @@ class LauncherIni {
       case 'allcores': allcores = int.tryParse(value) ?? 0; break;
       case 'singlecore': singlecore = int.tryParse(value) ?? 0; break;
       case 'gpu_vendor': gpuVendor = value; break;
+      case 'folder': folder = value; break;
       default: break;
     }
   }
@@ -137,6 +139,7 @@ class LauncherIni {
       case 'allcores': return allcores.toString();
       case 'singlecore': return singlecore.toString();
       case 'gpu_vendor': return gpuVendor;
+      case 'folder': return folder;
       default: return '';
     }
   }

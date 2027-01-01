@@ -246,6 +246,7 @@ class LauncherState extends ChangeNotifier {
     // toggle sync has a real status to act on.
     await detectSKSE();
     await syncSkseToggle();
+    await loadLanguages(); // needed before the launch-time language check
     await checkSaves(); // F76: Continue-button state (ref FUN_078b3d90)
     await loadPadMap();
     await loadBrowser(currentPath);
@@ -326,20 +327,20 @@ class LauncherState extends ChangeNotifier {
     final saveDir = Directory('${config.folder}/port/save');
     final gameDir = Directory(config.folder);
 
-    // launcher.cfg
-    final launcherCfgFile = File('${gameDir.path}/launcher.cfg');
-    config = await LauncherConfig.load(launcherCfgFile);
+    // launcher_ini.txt (contains folder and all port settings, matching 0.60.4)
+    final launcherIniFile = File('${saveDir.path}/launcher_ini.txt');
+    launcherIni = await LauncherIni.load(launcherIniFile);
+    // Sync config folder from launcherIni if present
+    if (launcherIni.folder.isNotEmpty) {
+      config.folder = launcherIni.folder;
+    }
 
     // adv.txt
     final advFile = File('${saveDir.path}/adv.txt');
     advConfig = await AdvConfig.load(advFile);
     showAdvancedTab = advConfig.hasContent;
 
-    // launcher_ini.txt
-    final launcherIniFile = File('${saveDir.path}/launcher_ini.txt');
-    launcherIni = await LauncherIni.load(launcherIniFile);
-
-    // Sync launcherIni from config (for new keys)
+    // Sync launcherIni from config
     launcherIni.syncFromConfig(config);
 
     notifyListeners();
@@ -349,13 +350,11 @@ class LauncherState extends ChangeNotifier {
   Future<void> saveConfigs() async {
     if (config.folder.isEmpty) return;
     final saveDir = Directory('${config.folder}/port/save');
-    final gameDir = Directory(config.folder);
 
     await saveDir.create(recursive: true);
-    await File('${gameDir.path}/launcher.cfg').writeAsString('');
-    await config.save(File('${gameDir.path}/launcher.cfg'));
-    await advConfig.save(File('${saveDir.path}/adv.txt'));
+    launcherIni.folder = config.folder;
     await launcherIni.save(File('${saveDir.path}/launcher_ini.txt'));
+    await advConfig.save(File('${saveDir.path}/adv.txt'));
   }
 
   // Folder browser
@@ -963,14 +962,59 @@ class LauncherState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Check language files exist for selected language
-  Future<bool> checkLanguageFiles(int langIndex) async {
-    if (config.folder.isEmpty || langIndex >= languages.length) return false;
-    final langCode = languages[langIndex].code;
-    // Check Data/Strings and archives for .dlstrings, .ilstrings, .strings
-    // Simplified: check if Data/Strings/<lang> exists
-    final stringsDir = Directory('${config.folder}/Data/Strings/$langCode');
-    return await stringsDir.exists();
+  // Language files missing for the selected language. Reference 0.60.4
+  // FUN_078b6340: for every loaded plugin, the three files
+  // <plugin>_<Language>.STRINGS/.DLSTRINGS/.ILSTRINGS must exist in
+  // Data/Strings (or inside a BSA). A missing file for an official plugin
+  // (Skyrim, Update, Dawnguard, HearthFires, Dragonborn, HighResTexturePack)
+  // blocks launch. Returns the missing official filenames (empty = all there).
+  Future<List<String>> missingLanguageFiles(int langIndex) async {
+    final missing = <String>[];
+    if (config.folder.isEmpty || langIndex < 0 || langIndex >= languages.length) {
+      return missing;
+    }
+    final langName = languages[langIndex].name;
+    final dataDir = Directory('${config.folder}/Data');
+    if (!await dataDir.exists()) return missing;
+    // Loaded plugins: the two base masters plus whatever Plugins.txt lists
+    // (reference seeds Skyrim.esm + Update.esm, then appends the file).
+    final plugins = <String>['Skyrim.esm', 'Update.esm'];
+    final pluginsTxt = File('${config.folder}/port/save/AppData/Local/Skyrim/Plugins.txt');
+    if (await pluginsTxt.exists()) {
+      for (final raw in await pluginsTxt.readAsLines()) {
+        var line = raw.trim();
+        if (line.startsWith('*')) line = line.substring(1);
+        if (line.isEmpty || line.startsWith('#')) continue;
+        final lower = line.toLowerCase();
+        if (lower == 'skyrim.esm' || lower == 'update.esm') continue;
+        plugins.add(line);
+      }
+    }
+    // Official plugins whose missing strings block launch (FUN_078b6340 bVar6).
+    const official = <String>{
+      'skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm',
+      'dragonborn.esm', 'highrestexturepack01.esp', 'highrestexturepack02.esp',
+      'highrestexturepack03.esp',
+    };
+    // ponytail: only loose files in Data/Strings are checked. Reference also
+    // scans inside .bsa archives; add that when a mod ships strings only in a BSA.
+    final present = <String>{};
+    final stringsDir = Directory('${dataDir.path}/Strings');
+    if (await stringsDir.exists()) {
+      await for (final e in stringsDir.list()) {
+        if (e is File) present.add(e.uri.pathSegments.last.toLowerCase());
+      }
+    }
+    for (final plugin in plugins) {
+      if (!official.contains(plugin.toLowerCase())) continue;
+      final dot = plugin.lastIndexOf('.');
+      final base = dot > 0 ? plugin.substring(0, dot) : plugin;
+      for (final ext in const ['STRINGS', 'DLSTRINGS', 'ILSTRINGS']) {
+        final name = '${base}_$langName.$ext';
+        if (!present.contains(name.toLowerCase())) missing.add(name);
+      }
+    }
+    return missing;
   }
 
   // Apply preset and notify

@@ -391,9 +391,10 @@ class _LauncherRootState extends State<LauncherRoot>
     }
     // Language check (reference FUN_078b6340). Both dialog choices proceed:
     // "Use English" falls back to the English files, "OK" continues anyway.
-    if (!await state.checkLanguageFiles(state.config.lang)) {
+    final missing = await state.missingLanguageFiles(state.config.lang);
+    if (missing.isNotEmpty) {
       if (context.mounted) {
-        final useEnglish = await _showLanguageMissingDialog(context, state);
+        final useEnglish = await _showLanguageMissingDialog(context, state, missing);
         if (useEnglish) {
           state.config.lang = 0; // English
           state.config.uilang = 0;
@@ -486,8 +487,11 @@ class _LauncherRootState extends State<LauncherRoot>
     ) ?? false;
   }
 
-  Future<bool> _showLanguageMissingDialog(BuildContext context, LauncherState state) async {
-    final langName = state.languages[state.config.lang].name;
+  Future<bool> _showLanguageMissingDialog(BuildContext context, LauncherState state, List<String> missing) async {
+    final idx = state.config.lang;
+    final langName = (idx >= 0 && idx < state.languages.length)
+        ? state.languages[idx].name
+        : 'the selected language';
     return await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -501,6 +505,8 @@ class _LauncherRootState extends State<LauncherRoot>
             Text('Without them the game crashes while loading. Copy the $langName files into Data/Strings, or choose the language your files are for.', style: jost()),
             const SizedBox(height: 8),
             Text('The game language is $langName, but these files are not in Data/Strings or in any archive:', style: jost()),
+            const SizedBox(height: 8),
+            for (final f in missing) Text(f, style: jost(size: 12)),
           ],
         ),
         actions: [
