@@ -2345,11 +2345,27 @@ launcher monolith). FUN_078af818 body at line 40555 (~1700 lines).
 | SE archive flag | yes | yes (name contains se/special) | ~ |
 | SKSE plugin DLL list | yes (`SKSE plugin %s`) | yes (Data/SKSE/Plugins) | ~ |
 | loose-file mod grouping | name-prefix correlation | single grouped entry | simplification |
-| dependency untick + msgs | yes | not yet (Data files tick only) | gap |
+| dependency untick + msgs | yes | **yes** (F71) | ~ |
 
-The dependency untick logic ("needs %s ... unticked") is the main remaining
-gap in Data files; it requires reading each plugin's master list (esp/esm
-header parse) which is a larger task.
+## F71 — Data-files dependency untick implemented (1:1) (2027-01-01)
+
+Closes the main Data-files gap from F70.
+
+- **New `lib/src/config/plugin_file.dart`**: parses a plugin's master list from
+  the TES4 header (walks subrecords; each `MAST` = null-terminated filename,
+  followed by an ignored 8-byte `DATA`). Reads only the first 64 KiB so large
+  plugin bodies are never fully loaded. Mirrors reference FUN_078b1c38.
+- `PluginInfo.masters` is now populated per plugin in `loadPlugins`.
+- **Dependency validation** (reference monolith ~line 3180): iterate to a
+  fixpoint; a plugin whose master is missing from Data → unticked +
+  `"<plugin> needs <master> (not in Data): unticked"`; master present but
+  unticked → unticked + `"<plugin> needs <master>, which is unticked"`.
+  `Skyrim.esm` is never auto-unticked. Fixpoint resolves transitive deps.
+- `loadOrderMessages` surfaced in `DataFilesScreen` above the Save button.
+
+Still-open refinements (not gaps in the untick itself): mod→plugins sync
+("switching a mod off unticks its plugins in Data files") and exact
+name-prefix mod grouping remain simplifications.
 
 ---
 

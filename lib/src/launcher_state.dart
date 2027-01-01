@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'config/launcher_config.dart';
 import 'config/adv_config.dart';
 import 'config/launcher_ini.dart';
+import 'config/plugin_file.dart';
 import 'fs/fs_service.dart';
 
 class LauncherState extends ChangeNotifier {
@@ -37,6 +38,9 @@ class LauncherState extends ChangeNotifier {
   // Plugin list cache (Data files)
   List<PluginInfo> plugins = <PluginInfo>[];
   bool pluginsLoaded = false;
+  // Dependency-validation messages (reference: "X needs Y (not in Data):
+  // unticked" / "X needs Y, which is unticked"), shown in the Data files tab.
+  List<String> loadOrderMessages = <String>[];
 
   // Language list
   List<LanguageInfo> languages = <LanguageInfo>[];
@@ -389,7 +393,8 @@ class LauncherState extends ChangeNotifier {
         if (t.isNotEmpty && !t.startsWith('#')) enabledSet.add(t);
       }
     }
-    plugins = files.map((f) {
+    final list = <PluginInfo>[];
+    for (final f in files) {
       final p = PluginInfo.fromFile(f);
       if (enabledSet == null) {
         p.enabled = true; // first run: everything on
@@ -397,15 +402,52 @@ class LauncherState extends ChangeNotifier {
         p.enabled = enabledSet.contains(p.filename) ||
             p.filename.toLowerCase() == 'skyrim.esm';
       }
-      return p;
-    }).toList()
-      ..sort((a, b) {
-        // ESM/ESL first, then by load order
-        if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
-        return a.name.compareTo(b.name);
-      });
-    for (int i = 0; i < plugins.length; i++) {
-      plugins[i].loadOrder = i;
+      // Parse this plugin's masters from its TES4 header (reference
+      // FUN_078b1c38). Only the file head is read, so this stays fast.
+      p.masters = await PluginFile.readMasters(f.path);
+      list.add(p);
+    }
+    list.sort((a, b) {
+      // ESM/ESL first, then by load order
+      if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
+      return a.name.compareTo(b.name);
+    });
+    for (int i = 0; i < list.length; i++) {
+      list[i].loadOrder = i;
+    }
+    plugins = list;
+    // Dependency validation (reference monolith ~line 3180): a plugin whose
+    // master is missing from Data or unticked is itself unticked and reported.
+    // Iterate to a fixpoint so transitive dependencies resolve. Skyrim.esm is
+    // never auto-unticked.
+    loadOrderMessages = <String>[];
+    final byName = <String, PluginInfo>{};
+    for (final p in plugins) {
+      byName[p.filename.toLowerCase()] = p;
+    }
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (final p in plugins) {
+        if (!p.enabled) continue;
+        if (p.filename.toLowerCase() == 'skyrim.esm') continue;
+        for (final m in p.masters) {
+          final mp = byName[m.toLowerCase()];
+          if (mp == null) {
+            p.enabled = false;
+            changed = true;
+            loadOrderMessages
+                .add('${p.filename} needs $m (not in Data): unticked');
+            break;
+          } else if (!mp.enabled) {
+            p.enabled = false;
+            changed = true;
+            loadOrderMessages
+                .add('${p.filename} needs $m, which is unticked');
+            break;
+          }
+        }
+      }
     }
     pluginsLoaded = true;
     notifyListeners();
@@ -869,7 +911,9 @@ class PluginInfo {
   final bool isMaster; // .esm/.esl
   bool enabled;
   int loadOrder;
-  final List<String> masters;
+  // Master filenames parsed from the plugin's TES4 header (MAST subrecords).
+  // Mutable so loadPlugins can fill it after construction.
+  List<String> masters;
 
   PluginInfo({
     required this.filename,
@@ -877,8 +921,8 @@ class PluginInfo {
     required this.isMaster,
     this.enabled = true,
     this.loadOrder = 0,
-    this.masters = const [],
-  });
+    List<String>? masters,
+  }) : masters = masters ?? <String>[];
 
   static PluginInfo fromFile(File file) {
     final name = file.path.split('/').last;

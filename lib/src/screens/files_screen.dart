@@ -272,6 +272,22 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
                     );
                   },
                 ),
+              // Dependency-validation messages (reference: "X needs Y (not in
+              // Data): unticked" / "X needs Y, which is unticked").
+              if (state.loadOrderMessages.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      for (final m in state.loadOrderMessages)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(m, style: jost(size: 12, color: Tokens.note)),
+                        ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
