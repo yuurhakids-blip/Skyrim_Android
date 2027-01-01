@@ -1550,9 +1550,10 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                           ? GL_UNSIGNED_INT
                           : GL_UNSIGNED_SHORT;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_->glBuffer());
-    static_cast<gfx::GLES3Renderer*>(renderer_)
-        ->drawIndexedElements((int)PrimitiveType, (int)startIndex,
+    auto* gles = static_cast<gfx::GLES3Renderer*>(renderer_);
+    gles->drawIndexedElements((int)PrimitiveType, (int)startIndex,
                               (int)primCount, (int)BaseVertexIndex, 0, 0);
+    gles->commandTracker(primCount);
     return D3D_OK;
 }
 
@@ -1833,13 +1834,129 @@ HRESULT D3D9Device::CreateDepthStencilSurface(UINT Width, UINT Height, D3DFORMAT
     *ppSurface = new D3D9SurfaceWrapper(this, surf);
     return D3D_OK;
 }
-HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9*, const RECT*,
-                                   IDirect3DSurface9*, const POINT*) {
-    return D3DERR_NOTAVAILABLE;
+// UpdateSurface — ref FUN_078d56b0 (upload helper) + D3D9 spec:
+//   Copy src surface data to dst surface. Both GPU: blit via renderer
+//   slot26 path. Dst CPU: read back from src GPU via temp FBO.
+//   Ref evidence: FUN_078d56b0 handles format checking, mip levels,
+//   GPU upload via glTexSubImage2D-equivalent path.
+HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9* pSourceSurface,
+                                   const RECT* pSourceRect,
+                                   IDirect3DSurface9* pDestSurface,
+                                   const POINT* pDestPoint) {
+    D3D9SurfaceWrapper* srcH = pSourceSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pSourceSurface) : nullptr;
+    D3D9SurfaceWrapper* dstH = pDestSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pDestSurface) : nullptr;
+    D3D9Surface* src = srcH ? srcH->surface() : nullptr;
+    D3D9Surface* dst = dstH ? dstH->surface() : nullptr;
+    if (!src || !dst) return D3DERR_INVALIDCALL;
+    if (!src->glTexture) return D3DERR_INVALIDCALL;  // src must be GPU
+
+    if (!dst->glTexture) {
+        // CPU destination: read back from src GPU via temp FBO
+        // (like GetRenderTargetData path)
+        uint32_t bpp = surfaceBytesPerPixel(dst->format);
+        uint32_t pitch = dst->width * bpp;
+        uint32_t bytes = pitch * dst->height;
+        if (!dst->mirror || dst->mirrorPitch != pitch) {
+            free(dst->mirror);
+            dst->mirror = (uint8_t*)malloc(bytes ? bytes : 1);
+            if (!dst->mirror) return D3DERR_OUTOFVIDEOMEMORY;
+            dst->mirrorPitch = pitch;
+        }
+        memset(dst->mirror, 0, bytes);
+
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                               GL_TEXTURE_2D, src->glTexture, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glReadPixels(0, 0, (GLsizei)src->width, (GLsizei)src->height,
+                         GL_RGBA, GL_UNSIGNED_BYTE, dst->mirror);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        glDeleteFramebuffers(1, &fbo);
+        dst->mirrorValid = true;
+        dst->locked = false;
+        rtDirty_ |= 3;
+        return D3D_OK;
+    }
+
+    // GPU -> GPU: use blitSurface (slot26 path)
+    int sl = 0, st = 0, sw = (int)src->width, sh = (int)src->height;
+    if (pSourceRect) {
+        sl = pSourceRect->left; st = pSourceRect->top;
+        sw = pSourceRect->right - pSourceRect->left;
+        sh = pSourceRect->bottom - pSourceRect->top;
+        if (sw <= 0 || sh <= 0) return D3DERR_INVALIDCALL;
+    }
+    int dx = 0, dy = 0;
+    if (pDestPoint) {
+        dx = pDestPoint->x; dy = pDestPoint->y;
+    }
+    int dw = sw, dh = sh;
+    auto* gles = static_cast<gfx::GLES3Renderer*>(renderer_);
+    bool ok = gles->blitSurface(src->glTexture, sl, st, sw, sh,
+                                 dst->glTexture, dx, dy, dw, dh,
+                                 false); // NEAREST for surface copy
+    rtDirty_ |= 3;
+    return ok ? D3D_OK : D3DERR_INVALIDCALL;
 }
-HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9*,
-                                   IDirect3DBaseTexture9*) {
-    return D3DERR_NOTAVAILABLE;
+
+// UpdateTexture — ref FUN_078d56b0 (upload helper):
+//   Upload source texture data to dest texture. Ref reads source CPU
+//   mirror if available, otherwise GPU readback, then glTexSubImage2D
+//   to dest texture.
+//   Port: read source via mirror or GPU readback, upload to dest.
+HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9* pSourceTexture,
+                                   IDirect3DBaseTexture9* pDestTexture) {
+    D3D9Texture* src = dynamic_cast<D3D9Texture*>(pSourceTexture);
+    D3D9Texture* dst = dynamic_cast<D3D9Texture*>(pDestTexture);
+    if (!src || !dst) return D3DERR_INVALIDCALL;
+    if (!src->glTexture() || !dst->glTexture()) return D3DERR_INVALIDCALL;
+    if (src->width() != dst->width() || src->height() != dst->height()) return D3DERR_INVALIDCALL;
+
+    // Ref: read source CPU mirror if available, otherwise GPU readback
+    uint8_t* uploadData = nullptr;
+    bool uploadDataOwned = false;
+
+    if (src->mirror()) {
+        uploadData = src->mirror();
+    } else {
+        // GPU readback via temp FBO
+        uint32_t bytes = (size_t)src->width() * src->height() * 4;
+        uploadData = (uint8_t*)malloc(bytes ? bytes : 1);
+        if (!uploadData) return D3DERR_OUTOFVIDEOMEMORY;
+        uploadDataOwned = true;
+
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                               GL_TEXTURE_2D, src->glTexture(), 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glReadPixels(0, 0, (GLsizei)src->width(), (GLsizei)src->height(),
+                         GL_RGBA, GL_UNSIGNED_BYTE, uploadData);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        glDeleteFramebuffers(1, &fbo);
+    }
+
+    // Upload to dest texture
+    glBindTexture(GL_TEXTURE_2D, dst->glTexture());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
+                    (GLsizei)dst->width(), (GLsizei)dst->height(),
+                    GL_RGBA, GL_UNSIGNED_BYTE, uploadData);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    if (uploadDataOwned) free(uploadData);
+    rtDirty_ |= 3;
+    return D3D_OK;
 }
 // GetRenderTargetData — ref FUN_077cc52c (device slot 32, F52): src must
 // be GPU-backed (field04 != 0), dst must be CPU-backed (field04 == 0),

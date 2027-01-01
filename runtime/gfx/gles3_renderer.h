@@ -139,6 +139,7 @@ public:
     void drawIndexedElements(int primitiveType, int startIndex, int primCount,
                              int baseVertexIndex, int instanceCount,
                              int flags);
+    void commandTracker(uint32_t count);
 
 private:
     /* ------------------------------------------------------------------
@@ -406,6 +407,7 @@ private:
     bool drawTrackB_ = false;                     /* +0x248 */
     uint32_t drawStride_ = 0;                     /* +0x4284 */
     uint32_t flushCount_ = 0;                     /* +0x23c */
+    uint32_t drawAccumulatedPrimitives_ = 0;      /* accumulated primitive count from command tracker */
     void* cmdVec_ = nullptr;                      /* +0x2d0 */
     void* cmdObj_ = nullptr;                      /* +0x270 */
     void* rtFields_[5] = {nullptr};               /* +0x7c4..0x7f4 (RT ids) */

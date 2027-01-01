@@ -945,6 +945,7 @@ public:
     unsigned width() const { return width_; }
     unsigned height() const { return height_; }
     unsigned levels() const { return levels_; }
+    uint8_t* mirror() const { return mirror_; }
     // F55: renderer texture-pool handle (registerTexture at CreateTexture,
     // unregistered in the dtor; SetTexture forwards it via renderer slot22)
     unsigned poolHandle() const { return poolHandle_; }

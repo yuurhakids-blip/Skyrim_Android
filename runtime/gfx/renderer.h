@@ -289,6 +289,17 @@ public:
     /* [?] Slot 30 (0xf0): ST = 0x77efc90 (89L). Ghidra argc=2. */
     virtual void slot30() {}
 
+    /* [P] Command tracker (ref FUN_07900398 at R2 0x7800398):
+     * Tracks draw calls with counter accumulation.
+     *   drawCounter_++ (param_1+0x148)
+     *   Flag-gated sub-counter updates based on drawTrackA_/drawTrackB_
+     *   drawCounterBase_++ 
+     *   Counter at +0x20 += drawStride_ * count
+     * count = number of primitives drawn. */
+    virtual void commandTracker(uint32_t count) {
+        (void)count;
+    }
+
     /* [V] Slot 31 (0xf8): ST = 0x77efe44: `*(u32*)(this+0xdf8) = arg`.
      * Current vertex declaration handle. */
     virtual void setVertexDecl(unsigned handle) { (void)handle; }

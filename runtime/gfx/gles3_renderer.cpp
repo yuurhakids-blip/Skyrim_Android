@@ -784,6 +784,36 @@ void GLES3Renderer::drawIndexedElements(int primitiveType, int startIndex,
     }
 }
 
+// Command tracker (ref FUN_07900398 at R2 0x7800398):
+//   drawCounter_++ (param_1+0x148)
+//   Flag-gated sub-counter updates based on drawTrackA_/drawTrackB_
+//   drawCounterBase_++
+//   Counter at renderer+0x20 += drawStride_ * count
+// count = number of primitives drawn. Port: simplified version that tracks
+// draw counts without the full cmdVec_/cmdObj_ infrastructure (undecoded).
+void GLES3Renderer::commandTracker(uint32_t count) {
+    drawCounter_++;
+
+    if (!drawTrackA_) {
+        if (!drawTrackB_) return;
+        if (rtFields_[4] != rtFields_[5]) return;
+        // Ref path: FUN_078f5660(cmdVec_, cmdObj_) — undecoded internals.
+        // Port: simplified counter increment.
+    } else {
+        // Ref path: FUN_078f6ba8(cmdObj_, cmdVec_) — undecoded internals.
+        // Port: simplified counter increment.
+    }
+
+    drawCounterBase_++;
+
+    uint32_t stride = drawStride_;
+    if (stride < 2) stride = 1;
+
+    // Ref: *(long *)(renderer + 0x20) += drawStride_ * count
+    // Port: track accumulated primitive count
+    drawAccumulatedPrimitives_ += stride * count;
+}
+
 // Port-owned surface blit (F52): StretchRect GPU->GPU. Temp read/write
 // FBOs around glBlitFramebuffer (color only), restoring the previous
 // framebuffer binding. Format-incompatible pairs fail the blit (GL error
