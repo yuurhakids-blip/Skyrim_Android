@@ -530,6 +530,134 @@ class LauncherState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // F77: reference auto-order (monolith ~line 2990, decoded). Greedy
+  // topological placement in two passes — pass 0 places masters (.esm/.esl;
+  // Skyrim.esm forced first), pass 1 places the rest. A plugin is placeable
+  // when every master that EXISTS in the list is already placed (masters
+  // missing from the list are ignored here; the dependency pass reports
+  // them). Each placement rescans from the start; the loop repeats until no
+  // progress. Unplaced remainder (circular deps) is appended in scan order.
+  //
+  // Then, exactly like the reference:
+  //  - moved count = plugins whose position changed;
+  //  - dependency pass: a plugin whose master is MISSING from Data is
+  //    UNTICKED and reported ("... (not in Data): unticked"); a plugin whose
+  //    master is present but UNTICKED is only reported ("... which is
+  //    unticked") — reference asymmetry. Every violation counts; only the
+  //    first message is shown; Skyrim.esm is exempt. (Note: this is the
+  //    explicit Auto-order action — the load-time check stays warning-only
+  //    per the F74 request.)
+  //  - status message: "Auto-order: %d file(s) moved" [+ "; <first msg>" +
+  //    " (and more)" when more than one dependency message]. Auto-order does
+  //    NOT persist — the user saves with the Save button (ref parity).
+  String autoOrderMessage = '';
+
+  void autoOrder() {
+    if (plugins.isEmpty) {
+      autoOrderMessage = '';
+      notifyListeners();
+      return;
+    }
+    final n = plugins.length;
+    final placed = List<bool>.filled(n, false);
+    final order = <int>[];
+    final oldPos = <String, int>{};
+    for (int i = 0; i < n; i++) {
+      oldPos[plugins[i].filename.toLowerCase()] = i;
+    }
+
+    bool isMaster(PluginInfo p) {
+      final f = p.filename.toLowerCase();
+      return f.endsWith('.esm') || f.endsWith('.esl');
+    }
+
+    for (int pass = 0; pass < 2; pass++) {
+      final wantMaster = pass == 0;
+      bool progress = true;
+      while (progress) {
+        progress = false;
+        for (int i = 0; i < n; i++) {
+          if (placed[i]) continue;
+          final p = plugins[i];
+          if (isMaster(p) != wantMaster) continue;
+          if (p.filename.toLowerCase() == 'skyrim.esm') {
+            placed[i] = true;
+            order.add(i);
+            progress = true;
+            break; // rescan from the start (ref behavior)
+          }
+          // Ready when every master that exists in the list is placed.
+          bool ready = true;
+          for (final m in p.masters) {
+            final ml = m.toLowerCase();
+            for (int j = 0; j < n; j++) {
+              if (j == i || placed[j]) continue;
+              if (plugins[j].filename.toLowerCase() == ml) {
+                ready = false;
+                break;
+              }
+            }
+            if (!ready) break;
+          }
+          if (ready) {
+            placed[i] = true;
+            order.add(i);
+            progress = true;
+            break;
+          }
+        }
+      }
+    }
+    // Unplaced remainder (circular deps / edge cases): append in scan order.
+    for (int i = 0; i < n; i++) {
+      if (!placed[i]) order.add(i);
+    }
+
+    final newPlugins = <PluginInfo>[for (final i in order) plugins[i]];
+    for (int i = 0; i < n; i++) {
+      newPlugins[i].loadOrder = i;
+    }
+    plugins = newPlugins;
+
+    int moved = 0;
+    for (int i = 0; i < n; i++) {
+      if (oldPos[plugins[i].filename.toLowerCase()] != i) moved++;
+    }
+
+    // Dependency pass (reference: violations counted, first message shown).
+    loadOrderMessages = <String>[];
+    int missingCount = 0, untickedCount = 0;
+    String? firstMsg;
+    final byName = <String, PluginInfo>{};
+    for (final p in plugins) {
+      byName[p.filename.toLowerCase()] = p;
+    }
+    for (final p in plugins) {
+      if (!p.enabled) continue;
+      if (p.filename.toLowerCase() == 'skyrim.esm') continue;
+      for (final m in p.masters) {
+        final mp = byName[m.toLowerCase()];
+        if (mp == null) {
+          p.enabled = false; // ref unticks on missing master (auto-order)
+          missingCount++;
+          firstMsg ??= '${p.filename} needs $m (not in Data): unticked';
+        } else if (!mp.enabled) {
+          untickedCount++;
+          firstMsg ??= '${p.filename} needs $m, which is unticked';
+        }
+      }
+    }
+
+    final total = missingCount + untickedCount;
+    final sb = StringBuffer('Auto-order: $moved file(s) moved');
+    if (firstMsg != null) {
+      sb.write('; $firstMsg');
+      if (total > 1) sb.write(' (and more)');
+    }
+    autoOrderMessage = sb.toString();
+    notifyListeners();
+  }
+
   Future<void> saveLoadOrder() async {
     if (config.folder.isEmpty) return;
     // F74: never write Plugins.txt from an uninitialized plugin list — an

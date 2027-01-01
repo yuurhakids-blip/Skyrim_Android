@@ -250,13 +250,22 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
                   children: <Widget>[
                     Expanded(child: Text('Auto-order', style: jost(size: 15))),
                     TextButton(
-                      onPressed: () => _autoOrder(state),
+                      onPressed: () => state.autoOrder(),
                       child: Text('Auto-order', style: jost(size: 13, color: Tokens.gold)),
                     ),
                   ],
                 ),
               ),
-              const NordicNote('Tick the plugins to load. The arrows change the load order; Skyrim.esm always loads first.'),
+              // F77: reference status line — the auto-order result (green)
+              // replaces the help text when present (ref DAT_0890e5c0).
+              if (state.autoOrderMessage.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+                  child: Text(state.autoOrderMessage,
+                      style: jost(size: 12, color: Tokens.ready)),
+                )
+              else
+                const NordicNote('Tick the plugins to load. The arrows change the load order; Skyrim.esm always loads first.'),
               if (state.plugins.isEmpty)
                 const NordicNote('No .esm or .esp files found in Data.')
               else
@@ -337,17 +346,8 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
     );
   }
 
-  void _autoOrder(LauncherState state) {
-    // Sort: masters first (.esm/.esl), then by dependencies
-    state.plugins.sort((a, b) {
-      if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
-      return a.name.compareTo(b.name);
-    });
-    for (int i = 0; i < state.plugins.length; i++) {
-      state.plugins[i].loadOrder = i;
-    }
-    state.notifyListeners();
-  }
+  // F77: _autoOrder moved to LauncherState.autoOrder() (reference algorithm
+  // + moved count + dependency pass + status message).
 
   void _movePlugin(LauncherState state, int index, int delta) {
     final newIndex = index + delta;

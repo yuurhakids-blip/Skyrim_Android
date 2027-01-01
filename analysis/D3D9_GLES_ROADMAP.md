@@ -2776,5 +2776,56 @@ in the shipped game branches on it.
 
 ---
 
+## F77 — Data files Auto-order 1:1 vs reference 0.60.4 (2027-01-02)
+
+User report: the Data files Auto-order button "doesn't work". Port had a
+naive sort (masters first, then alphabetical) with no feedback. Reference
+handler decoded from the monolith (~line 2990):
+
+### Reference algorithm (decoded)
+
+1. **Greedy topological placement, two passes** (`DAT_08bf8db0` placed[],
+   `DAT_08bf91b0` new order, `local_f9c` output count):
+   - Pass 0 (iVar16==0): place MASTERS (`.esm`/`.esl`, len>=5). Skyrim.esm
+     is placed immediately when encountered (forced first). Other masters
+     are placeable when every master that EXISTS in the plugin list is
+     already placed — masters missing from the list are ignored here, and
+     self-match is excluded (`uVar37 != uVar47`).
+   - Pass 1 (iVar16==1): same greedy loop for non-masters (`.esp` etc.).
+   - Each placement rescans from the start; the pass repeats until no
+     progress. Unplaced remainder (circular deps) — ref leaves it; the port
+     appends it in scan order (documented).
+2. **Moved count** = positions whose occupant differs from the previous
+   order (`uVar48 != DAT_08bf91b0[uVar48]`).
+3. **Dependency pass** (asymmetry, every violation counted, first message
+   only):
+   - master MISSING from Data → plugin UNTICKED + `"%s needs %s (not in
+     Data): unticked"`.
+   - master present but UNTICKED → message only `"%s needs %s, which is
+     unticked"` (plugin stays ticked).
+   - Skyrim.esm exempt.
+4. **Status message** (`DAT_0890e5c0`, shown green 0xff8cc878 replacing the
+   gray help text): `"Auto-order: %d file(s) moved"` + `"; <first msg>"` +
+   `" (and more)"` when total messages > 1 (separators: '' / ' ').
+5. **No persistence**: auto-order only reorders in memory + shows the
+   message; saving is a separate action.
+
+### Port implementation
+
+- `LauncherState.autoOrder()`: the greedy two-pass algorithm above (per
+  plugin: masters parsed at load via PluginFile.readMasters), moved count,
+  dependency pass with the reference asymmetry, and the exact status
+  message. Stored in `autoOrderMessage`.
+- DataFilesScreen: Auto-order button calls `state.autoOrder()`; the status
+  line shows `autoOrderMessage` (green) or the help text when empty —
+  matching the ref's status/help swap.
+- **Distinction from F74**: the load-time dependency check stays
+  WARNING-ONLY (user request: everything enabled by default); the untick
+  happens ONLY on the explicit Auto-order action, exactly like the
+  reference.
+- Auto-order does not save (ref parity) — user presses "Save load order".
+
+---
+
 
 
