@@ -179,10 +179,6 @@ public class LauncherFlutterActivity extends FlutterActivity {
                             setDirectTouch(call.argument("enabled"));
                             result.success(null);
                             break;
-                        case "log":
-                            log(call.argument("tag"), call.argument("message"));
-                            result.success(null);
-                            break;
                         default:
                             result.notImplemented();
                     }
@@ -589,32 +585,4 @@ public class LauncherFlutterActivity extends FlutterActivity {
         }
     }
 
-    // F81: write a log line to <game>/port/log.txt (same file native C++ LOG
-    // writes to). Flutter calls this via MethodChannel "skyrim/log". The
-    // `path` argument carries the game folder; the line is appended with a
-    // [tag + ms thread] stamp matching the reference LaunchLog format.
-    private void log(String tag, String message) {
-        if (tag == null) tag = "flutter";
-        if (message == null) message = "";
-        // Find the game folder from shared preferences saved by the launcher
-        // (launcher.cfg "folder" key) — fall back to primary storage root.
-        String folder = null;
-        try {
-            android.content.SharedPreferences sp =
-                    getSharedPreferences("launcher_prefs", MODE_PRIVATE);
-            folder = sp.getString("game_folder", null);
-        } catch (Exception ignored) {}
-        if (folder == null || folder.isEmpty()) {
-            folder = Environment.getExternalStorageDirectory() != null
-                    ? Environment.getExternalStorageDirectory().getAbsolutePath()
-                    : getFilesDir().getAbsolutePath();
-        }
-        File logFile = new File(new File(folder, "port"), "log.txt");
-        logFile.getParentFile().mkdirs();
-        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(logFile, true)) {
-            String line = "[" + tag + "] " + message + "\n";
-            fos.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            fos.flush();
-        } catch (java.io.IOException ignored) {}
-    }
 }
