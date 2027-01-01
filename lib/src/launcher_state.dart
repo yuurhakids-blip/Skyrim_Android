@@ -66,6 +66,9 @@ class LauncherState extends ChangeNotifier {
   // Mod list cache
   List<ModInfo> mods = <ModInfo>[];
   bool modsLoaded = false;
+  // F87: folder the current mod cache was scanned from. The Mods row calls
+  // loadMods() on every tap; re-entry must not re-walk the whole Data dir.
+  String? modsScannedFolder;
   // SKSE plugin DLL names (Data/SKSE/Plugins/*.dll + loose Data/*.dll).
   // Reference renders these under a separate "SKSE plugins" section header
   // on the Mods screen (ref ~line 4916), not as regular mod rows.
@@ -86,6 +89,9 @@ class LauncherState extends ChangeNotifier {
   // Plugin list cache (Data files)
   List<PluginInfo> plugins = <PluginInfo>[];
   bool pluginsLoaded = false;
+  // F87: folder the current plugin cache was scanned from. The Data files
+  // row calls loadPlugins() on every tap; re-entry must not re-scan.
+  String? pluginsScannedFolder;
   // Dependency-validation messages (reference: "X needs Y (not in Data):
   // unticked" / "X needs Y, which is unticked"), shown in the Data files tab.
   List<String> loadOrderMessages = <String>[];
@@ -407,6 +413,8 @@ class LauncherState extends ChangeNotifier {
       // Invalidate per-folder caches so the new folder is rescanned.
       pluginsLoaded = false;
       modsLoaded = false;
+      pluginsScannedFolder = null; // F87: force rescan in the new folder
+      modsScannedFolder = null; // F87: force rescan in the new folder
       _skseCacheFolder = null;
       _savesScannedFolder = null; // F76: ref rescans saves on folder change
       checkSaves().then((_) => notifyListeners());
@@ -441,6 +449,9 @@ class LauncherState extends ChangeNotifier {
   // Data files / Plugins
   Future<void> loadPlugins() async {
     if (config.folder.isEmpty) return;
+    // F87: cached per folder — the Data files row calls loadPlugins() on
+    // every tap, so re-entering the screen must not re-scan the Data dir.
+    if (pluginsLoaded && pluginsScannedFolder == config.folder) return;
     final dataDir = Directory('${config.folder}/Data');
     if (!await dataDir.exists()) {
       plugins = <PluginInfo>[];
@@ -448,7 +459,8 @@ class LauncherState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final files = dataDir.listSync()
+    // F87: async listing keeps the UI responsive while the directory is read.
+    final files = await dataDir.list()
         .whereType<File>()
         .where((f) => f.path.toLowerCase().endsWith('.esp') ||
                        f.path.toLowerCase().endsWith('.esm') ||
@@ -460,11 +472,19 @@ class LauncherState extends ChangeNotifier {
     final pluginsTxt = File(
         '${config.folder}/port/save/AppData/Local/Skyrim/Plugins.txt');
     Set<String>? enabledSet;
+    // F87: Plugins.txt line order IS the saved load order (saveLoadOrder
+    // writes one enabled filename per line in load order) — capture it so
+    // the sort below restores the saved order instead of falling back to
+    // alphabetical. Matching is case-insensitive.
+    final savedOrder = <String>[];
     if (await pluginsTxt.exists()) {
       final set = <String>{};
       for (final line in await pluginsTxt.readAsLines()) {
         final t = line.trim();
-        if (t.isNotEmpty && !t.startsWith('#')) set.add(t);
+        if (t.isNotEmpty && !t.startsWith('#')) {
+          set.add(t);
+          savedOrder.add(t);
+        }
       }
       // F74: an empty/whitespace-only Plugins.txt carries no user choice
       // (older builds wrote one when Play was pressed before Data files had
@@ -472,25 +492,68 @@ class LauncherState extends ChangeNotifier {
       // enabled by default.
       if (set.isNotEmpty) enabledSet = set;
     }
+    // F87: read plugin headers in chunks of 8 with parallel awaits — the
+    // sequential per-file await multiplied by large mod lists froze the UI;
+    // 8-wide stays under Android's per-process file-handle limits.
     final list = <PluginInfo>[];
-    for (final f in files) {
-      final p = PluginInfo.fromFile(f);
-      if (enabledSet == null) {
-        p.enabled = true; // first run: everything on
-      } else {
-        p.enabled = enabledSet.contains(p.filename) ||
-            p.filename.toLowerCase() == 'skyrim.esm';
-      }
-      // Parse this plugin's masters from its TES4 header (reference
-      // FUN_078b1c38). Only the file head is read, so this stays fast.
-      p.masters = await PluginFile.readMasters(f.path);
-      list.add(p);
+    for (int i = 0; i < files.length; i += 8) {
+      final chunk =
+          files.sublist(i, i + 8 > files.length ? files.length : i + 8);
+      final built = await Future.wait(chunk.map((f) async {
+        final p = PluginInfo.fromFile(f);
+        if (enabledSet == null) {
+          p.enabled = true; // first run: everything on
+        } else {
+          p.enabled = enabledSet.contains(p.filename) ||
+              p.filename.toLowerCase() == 'skyrim.esm';
+        }
+        // Parse this plugin's masters from its TES4 header (reference
+        // FUN_078b1c38). Only the file head is read, so this stays fast.
+        p.masters = await PluginFile.readMasters(f.path);
+        return p;
+      }));
+      list.addAll(built); // Future.wait preserves the chunk order
     }
-    list.sort((a, b) {
-      // ESM/ESL first, then by load order
-      if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
-      return a.name.compareTo(b.name);
-    });
+    if (savedOrder.isNotEmpty) {
+      // F87: restore the saved load order. rank(p) = index of p.filename in
+      // Plugins.txt (case-insensitive); Skyrim.esm always first; plugins not
+      // listed (new or disabled) rank after every listed one, alphabetically
+      // among themselves. Ranks compare as ints first, then names — the
+      // comparator is a total order.
+      final savedRank = <String, int>{};
+      for (int i = 0; i < savedOrder.length; i++) {
+        savedRank.putIfAbsent(savedOrder[i].toLowerCase(), () => i);
+      }
+      final unlisted = <PluginInfo>[];
+      for (final p in list) {
+        final lower = p.filename.toLowerCase();
+        if (lower != 'skyrim.esm' && !savedRank.containsKey(lower)) {
+          unlisted.add(p);
+        }
+      }
+      unlisted.sort((a, b) => a.name.compareTo(b.name));
+      final unlistedRank = <String, int>{};
+      for (int i = 0; i < unlisted.length; i++) {
+        unlistedRank[unlisted[i].filename.toLowerCase()] =
+            savedOrder.length + i;
+      }
+      int rankOf(PluginInfo p) {
+        final lower = p.filename.toLowerCase();
+        if (lower == 'skyrim.esm') return -1; // always sorts first
+        return savedRank[lower] ?? unlistedRank[lower]!;
+      }
+      list.sort((a, b) {
+        final c = rankOf(a).compareTo(rankOf(b));
+        if (c != 0) return c;
+        return a.name.compareTo(b.name);
+      });
+    } else {
+      list.sort((a, b) {
+        // ESM/ESL first, then by load order
+        if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
+        return a.name.compareTo(b.name);
+      });
+    }
     for (int i = 0; i < list.length; i++) {
       list[i].loadOrder = i;
     }
@@ -521,6 +584,7 @@ class LauncherState extends ChangeNotifier {
         }
       }
     }
+    pluginsScannedFolder = config.folder; // F87: cache this scan
     pluginsLoaded = true;
     notifyListeners();
   }
@@ -699,10 +763,22 @@ class LauncherState extends ChangeNotifier {
   // Data/SKSE/Plugins DLLs.
   Future<void> loadMods() async {
     if (config.folder.isEmpty) return;
+    // F87: cached per folder — the Mods row calls loadMods() on every tap.
+    // Re-deriving tick state is cheap and in-memory; SKSE detection stays
+    // forced (two exists() stats) so deletions still reflect immediately.
+    if (modsLoaded && modsScannedFolder == config.folder) {
+      _deriveModEnabledFromPlugins();
+      await detectSKSE(force: true);
+      await syncSkseToggle();
+      notifyListeners();
+      return;
+    }
     final dataDir = Directory('${config.folder}/Data');
     mods = <ModInfo>[];
     sksePlugins = <String>[];
     if (!await dataDir.exists()) {
+      // F87: empty-Data state is cacheable for the folder too.
+      modsScannedFolder = config.folder;
       modsLoaded = true;
       // Force: re-entering the Mods screen must reflect deletions (the user
       // asked for "file SKSE terhapus -> status berubah"). Detection is two
@@ -712,7 +788,8 @@ class LauncherState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final entries = dataDir.listSync();
+    // F87: async listing keeps the UI responsive while the directory is read.
+    final entries = await dataDir.list().toList();
 
     // 1) Mod folders (subdirectories containing plugins/archives/scripts).
     for (final e in entries) {
@@ -776,6 +853,8 @@ class LauncherState extends ChangeNotifier {
     if (!pluginsLoaded) await loadPlugins();
     _deriveModEnabledFromPlugins();
 
+    // F87: full scan complete — cache it for this folder.
+    modsScannedFolder = config.folder;
     modsLoaded = true;
     await detectSKSE(force: true);
     await syncSkseToggle();
@@ -785,12 +864,24 @@ class LauncherState extends ChangeNotifier {
   // Reference 0.60.4: toggling a mod toggles all its plugins in the Data
   // Files screen. Find plugins belonging to this mod and toggle them.
   void toggleModPlugins(ModInfo mod, bool enabled) {
+    // F87: match case-insensitively — device-storage names can differ in
+    // case from the names recorded on the mod.
+    bool anyMatched = false;
     for (final p in plugins) {
       // A plugin belongs to this mod if its filename is in the mod's
       // plugin list. (PluginInfo only has filename, not full path.)
-      if (mod.plugins.contains(p.filename)) {
+      if (mod.plugins
+          .any((pf) => pf.toLowerCase() == p.filename.toLowerCase())) {
         p.enabled = enabled;
+        anyMatched = true;
       }
+    }
+    if (!anyMatched) {
+      // F87: the mod's plugins are absent from the Data-root plugin list
+      // (archive-only or nested-folder mods) — set the flag directly so the
+      // toggle has a visible effect.
+      mod.enabled = enabled;
+      return;
     }
     // Re-derive mod enabled state from the updated plugin states.
     _deriveModEnabledFromPlugins();
@@ -800,22 +891,23 @@ class LauncherState extends ChangeNotifier {
   // A mod is "enabled" if any of its plugins are enabled in the plugins list.
   // This matches the reference behavior where toggling a mod toggles its
   // plugins in the Data Files screen.
+  // F87: mods whose plugins exist in the Data-root list derive from plugin
+  // states (0.60.4 parity); mods with no plugins in that list keep their own
+  // in-memory flag (session-only — ponytail: Plugins.txt cannot carry
+  // non-plugin entries without breaking the game loader).
   void _deriveModEnabledFromPlugins() {
     final pluginEnabled = <String, bool>{};
     for (final p in plugins) {
       pluginEnabled[p.filename.toLowerCase()] = p.enabled;
     }
     for (final m in mods) {
-      // A mod is enabled if it has plugins and at least one is enabled,
-      // or if it has no plugins (archives only) and is not blocked by
-      // global skseoff/modoff settings.
-      if (m.plugins.isNotEmpty) {
-        m.enabled = m.plugins.any((pf) =>
-            pluginEnabled[pf.toLowerCase()] ?? true);
-      } else {
-        // Archive-only mod: enabled by default (unless global off)
-        m.enabled = true;
-      }
+      final present = m.plugins
+          .where((pf) => pluginEnabled.containsKey(pf.toLowerCase()))
+          .toList();
+      // F87: none of this mod's plugins is in the Data-root list — keep the
+      // mod's own enabled flag instead of forcing one.
+      if (present.isEmpty) continue;
+      m.enabled = present.any((pf) => pluginEnabled[pf.toLowerCase()]!);
     }
   }
 
@@ -1336,7 +1428,16 @@ class ModInfo {
   });
 
   static Future<ModInfo?> fromDirectory(Directory dir) async {
-    final files = dir.listSync(recursive: true).whereType<File>().toList();
+    // F87: shallow single-level listing (the recursive walk froze the UI on
+    // large mod folders) and unreadable folders are skipped, not fatal.
+    // ponytail: shallow scan fixes the UI freeze; upgrade path is bounded-depth recursion if users report nested mod folders not appearing.
+    List<File> files;
+    try {
+      files = dir.listSync().whereType<File>().toList();
+    } catch (_) {
+      // Unreadable folder: skip it instead of crashing the whole scan.
+      return null;
+    }
     final plugins = files.where((f) => f.path.toLowerCase().endsWith('.esp') ||
                                         f.path.toLowerCase().endsWith('.esm') ||
                                         f.path.toLowerCase().endsWith('.esl'))
