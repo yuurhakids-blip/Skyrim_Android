@@ -1435,8 +1435,9 @@ class ModInfo {
     try {
       files = dir.listSync().whereType<File>().toList();
     } catch (_) {
-      // Unreadable folder: skip it instead of crashing the whole scan.
-      return null;
+      // Unreadable folder: treat as empty so the plugins/archives-empty
+      // check below skips it instead of crashing the whole scan.
+      files = <File>[];
     }
     final plugins = files.where((f) => f.path.toLowerCase().endsWith('.esp') ||
                                         f.path.toLowerCase().endsWith('.esm') ||
