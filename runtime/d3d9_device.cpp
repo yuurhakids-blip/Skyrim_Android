@@ -1116,13 +1116,77 @@ HRESULT D3D9Device::CreateCubeTexture(UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                        IDirect3DCubeTexture9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::CreateVertexBuffer(UINT, DWORD, DWORD, D3DPOOL,
-                                        IDirect3DVertexBuffer9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+
+// CreateVertexBuffer — evidence from slot 13 (0x77ebf1c glGenBuffers->pool +0xd08)
+HRESULT D3D9Device::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool,
+                                        IDirect3DVertexBuffer9** ppVertexBuffer, HANDLE* pSharedHandle) {
+    if (!ppVertexBuffer) return D3DERR_INVALIDCALL;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Pool != D3DPOOL_DEFAULT && Pool != D3DPOOL_MANAGED) return D3DERR_INVALIDCALL;
+    if (Length == 0) return D3DERR_INVALIDCALL;
+
+    // Generate GL buffer (slot 13: glGenBuffers, insert into pool at +0xd08)
+    GLuint glBuffer = 0;
+    glGenBuffers(1, &glBuffer);
+    if (!glBuffer) return D3DERR_OUTOFVIDEOMEMORY;
+
+    glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+    glBufferData(GL_ARRAY_BUFFER, Length, nullptr,
+                 (Usage & D3DUSAGE_DYNAMIC) ? GL_STREAM_DRAW : GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    // Create wrapper object
+    D3D9VertexBuffer* vb = new D3D9VertexBuffer();
+    vb->glBuffer = glBuffer;
+    vb->size = Length;
+    vb->usage = Usage;
+    vb->fvf = FVF;
+
+    // Store in device's vertex buffer array (up to 20 streams)
+    for (int i = 0; i < 20; i++) {
+        if (!vertexBuffers_[i]) {
+            vertexBuffers_[i] = vb;
+            break;
+        }
+    }
+
+    *ppVertexBuffer = reinterpret_cast<IDirect3DVertexBuffer9*>(vb);
+    return D3D_OK;
 }
-HRESULT D3D9Device::CreateIndexBuffer(UINT, DWORD, D3DFORMAT, D3DPOOL,
-                                       IDirect3DIndexBuffer9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+
+// CreateIndexBuffer — evidence from slot 14 (0x77ec470 updateBuffer, pool insert)
+HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool,
+                                       IDirect3DIndexBuffer9** ppIndexBuffer, HANDLE* pSharedHandle) {
+    if (!ppIndexBuffer) return D3DERR_INVALIDCALL;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    if (Pool != D3DPOOL_DEFAULT && Pool != D3DPOOL_MANAGED) return D3DERR_INVALIDCALL;
+    if (Format != D3DFMT_INDEX16 && Format != D3DFMT_INDEX32) return D3DERR_INVALIDCALL;
+    if (Length == 0) return D3DERR_INVALIDCALL;
+
+    // Generate GL buffer
+    GLuint glBuffer = 0;
+    glGenBuffers(1, &glBuffer);
+    if (!glBuffer) return D3DERR_OUTOFVIDEOMEMORY;
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, Length, nullptr,
+                 (Usage & D3DUSAGE_DYNAMIC) ? GL_STREAM_DRAW : GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    // Create wrapper object
+    D3D9IndexBuffer* ib = new D3D9IndexBuffer();
+    ib->glBuffer = glBuffer;
+    ib->size = Length;
+    ib->format = Format;
+
+    // Store as device's current index buffer
+    if (indexBuffer_) {
+        indexBuffer_->Release();
+    }
+    indexBuffer_ = ib;
+
+    *ppIndexBuffer = reinterpret_cast<IDirect3DIndexBuffer9*>(ib);
+    return D3D_OK;
 }
 HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
                                         D3DMULTISAMPLE_TYPE, DWORD, WINBOOL,

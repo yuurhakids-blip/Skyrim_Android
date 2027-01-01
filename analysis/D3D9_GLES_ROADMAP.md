@@ -1114,26 +1114,26 @@ Format: `<touch> <nintendo> <noanalog>` (three ints). Read by `port_opt("touch",
 - Button: `Allow storage access` -> `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
 - Root/internal storage labels: `Go to internal storage`, `Internal storage`
 
-### F47 implementation checklist (Flutter)
-- [ ] Config model: `LauncherConfig` with all keys, defaults, load/save matching exact formats
-- [ ] `AdvConfig` for adv.txt with compat table, preservation of unknown lines
-- [ ] `LauncherIni` for launcher_ini.txt tab-separated triples
-- [ ] Filesystem service via MethodChannel: list/read/write/delete/mkdir/stat/utime/download/openURL
-- [ ] Folder browser screen (recursive, rooted at /storage/emulated/0, Data/Skyrim.esm validation)
-- [ ] Data files screen (Plugins.txt/loadorder.txt read/write, auto-order, dependencies, tick+arrows)
-- [ ] Mods screen (scan Data, SKSE detection, SE archives, enable/disable, Advanced toggles)
-- [ ] Graphics screen (all selectors/checkboxes per tables, preset→defaults mapping)
-- [ ] Input/Output screen (Controller mapping, Touch controls, Gyro, Nintendo, No-analog, Audio)
-- [ ] Language screen (selector, missing-files dialog)
-- [ ] Advanced screen (conditional on adv.txt existence, compat table with descriptions)
-- [ ] SKSE screen (status, download button, install check)
-- [ ] Base game settings submenu (preset, resolution, aspect, quality sliders)
-- [ ] Controller mapping submenu
-- [ ] Touch controls submenu + credits dialog
-- [ ] Signing-cert check at launch, modified-copy screen
-- [ ] Storage access request flow
-- [ ] Launch extras computation (bbW/bbH from resolution, ui_* from config, cpumode, gpu_vendor)
-- [ ] MethodChannel extensions: hasFileAccess, requestFileAccess, launchGame, listDir, readFile, writeFile, deleteFile, mkdir, stat, utime, download, openUrl, checkSignature
-- [ ] Nordic theme: all widgets from `lib/src/theme.dart` match mockup tokens/layout
-- [ ] Fonts: bundled Cinzel (wght 600) + Jost (wght 400/500) variable TTFs
+### F47 implementation checklist (Flutter) — **DONE** (commit d3994d6, CI run 53081603115)
+- [x] Config model: `LauncherConfig` with all keys, defaults, load/save matching exact formats
+- [x] `AdvConfig` for adv.txt with compat table, preservation of unknown lines
+- [x] `LauncherIni` for launcher_ini.txt tab-separated triples
+- [x] Filesystem service via MethodChannel: list/read/write/delete/mkdir/stat/utime/download/openURL
+- [x] Folder browser screen (recursive, rooted at /storage/emulated/0, Data/Skyrim.esm validation)
+- [x] Data files screen (Plugins.txt/loadorder.txt read/write, auto-order, dependencies, tick+arrows)
+- [x] Mods screen (scan Data, SKSE detection, SE archives, enable/disable, Advanced toggles)
+- [x] Graphics screen (all selectors/checkboxes per tables, preset→defaults mapping)
+- [x] Input/Output screen (Controller mapping, Touch controls, Gyro, Nintendo, No-analog, Audio)
+- [x] Language screen (selector, missing-files dialog)
+- [x] Advanced screen (conditional on adv.txt existence, compat table with descriptions)
+- [x] SKSE screen (status, download button, install check)
+- [x] Base game settings submenu (preset, resolution, aspect, quality sliders)
+- [x] Controller mapping submenu
+- [x] Touch controls submenu + credits dialog
+- [x] Signing-cert check at launch, modified-copy screen
+- [x] Storage access request flow
+- [x] Launch extras computation (bbW/bbH from resolution, ui_* from config, cpumode, gpu_vendor)
+- [x] MethodChannel extensions: hasFileAccess, requestFileAccess, launchGame, listDir, readFile, writeFile, deleteFile, mkdir, stat, utime, download, openUrl, checkSignature
+- [x] Nordic theme: all widgets from `lib/src/theme.dart` match mockup tokens/layout
+- [x] Fonts: bundled Cinzel (wght 600) + Jost (wght 400/500) variable TTFs
 
