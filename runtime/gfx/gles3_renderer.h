@@ -460,11 +460,6 @@ private:
      * by adjusting startIndex on the CPU when possible; otherwise it is
      * ignored (documented deviation). Ref variant selection preserved:
      * instanceCount>0 -> glDrawElementsInstanced; else glDrawElements. */
-    void setIndexBuffer(unsigned name, GLenum type);
-    void drawIndexedElements(int primitiveType, int startIndex, int primCount,
-                             int baseVertexIndex, int instanceCount,
-                             int flags);
-
     /* F51: Clear mask state (ref +0x15c/+0x160/+0x164 = current GL caches,
      * +0x858/+0x85d/+0x874 = desired state from SetRenderState). Port:
      * desired defaults permissive (GL defaults) until SetRenderState
