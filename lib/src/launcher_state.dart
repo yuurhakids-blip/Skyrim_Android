@@ -677,6 +677,7 @@ class LauncherState extends ChangeNotifier {
       buffer.writeln(p.filename);
     }
     await pluginsTxt.writeAsString(buffer.toString());
+    await persistModEnabledState();
 
     final loBuffer = StringBuffer();
     loBuffer.writeln('# written by the Skyrim launcher');
@@ -725,37 +726,37 @@ class LauncherState extends ChangeNotifier {
       }
     }
 
-    // 2) Loose files directly in Data: plugins, archives, SKSE plugin DLLs.
-    final loosePlugins = <String>[];
-    final looseArchives = <String>[];
-    final looseSkse = <String>[];
+    // 2) Loose files directly in Data: each .esp/.esm/.esl/.bsa is its own
+    // mod entry (reference 0.60.4 lists them individually, not grouped).
     for (final e in entries) {
       if (e is! File) continue;
       final lower = e.path.toLowerCase();
       final name = e.path.split('/').last;
       if (lower.endsWith('.esp') || lower.endsWith('.esm') ||
           lower.endsWith('.esl')) {
-        loosePlugins.add(name);
+        mods.add(ModInfo(
+          name: name,
+          path: dataDir.path,
+          plugins: [name],
+          archives: const <String>[],
+          needsSKSE: false,
+          hasSKSEPlugin: false,
+          isSEArchive: false,
+        ));
       } else if (lower.endsWith('.bsa')) {
-        looseArchives.add(name);
+        mods.add(ModInfo(
+          name: name,
+          path: dataDir.path,
+          plugins: const <String>[],
+          archives: [name],
+          needsSKSE: false,
+          hasSKSEPlugin: false,
+          isSEArchive: name.toLowerCase().contains('se') ||
+              name.toLowerCase().contains('special'),
+        ));
       } else if (lower.endsWith('.dll')) {
-        looseSkse.add(name);
         sksePlugins.add(name);
       }
-    }
-    if (loosePlugins.isNotEmpty || looseArchives.isNotEmpty ||
-        looseSkse.isNotEmpty) {
-      mods.add(ModInfo(
-        name: 'Loose files in Data',
-        path: dataDir.path,
-        plugins: loosePlugins,
-        archives: looseArchives,
-        needsSKSE: looseSkse.isNotEmpty,
-        hasSKSEPlugin: looseSkse.isNotEmpty,
-        isSEArchive: looseArchives.any((a) =>
-            a.toLowerCase().contains('se') ||
-            a.toLowerCase().contains('special')),
-      ));
     }
 
     // 3) SKSE plugin DLLs in Data/SKSE/Plugins. Reference lists these under
@@ -773,10 +774,58 @@ class LauncherState extends ChangeNotifier {
       sksePlugins.addAll(names);
     }
 
+    // Restore persisted per-mod enabled state (reference 0.60.4 stores mod
+    // enable/disable in launcher_ini.txt as "port\tmod_<filename>\t<0|1>").
+    await _restoreModEnabledState();
+
     modsLoaded = true;
     await detectSKSE(force: true);
     await syncSkseToggle();
     notifyListeners();
+  }
+
+  // Persist per-mod enabled state to launcher_ini.txt (reference 0.60.4
+  // writes port\tskse\t%d etc.; we add port\tmod_<filename>\t<0|1>).
+  Future<void> persistModEnabledState() async {
+    await _persistModEnabledStateImpl();
+  }
+
+  Future<void> _persistModEnabledStateImpl() async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
+    await saveDir.create(recursive: true);
+    final iniFile = File('${saveDir.path}/launcher_ini.txt');
+    final lines = <String>[];
+    if (await iniFile.exists()) {
+      for (final line in await iniFile.readAsLines()) {
+        if (!line.startsWith('port\tmod_')) lines.add(line);
+      }
+    }
+    for (final m in mods) {
+      lines.add('port\tmod_${m.name}\t${m.enabled ? 1 : 0}');
+    }
+    await iniFile.writeAsString(lines.join('\n') + '\n');
+  }
+
+  // Restore per-mod enabled state from launcher_ini.txt.
+  Future<void> _restoreModEnabledState() async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
+    final iniFile = File('${saveDir.path}/launcher_ini.txt');
+    if (!await iniFile.exists()) return;
+    final enabledMap = <String, bool>{};
+    for (final line in await iniFile.readAsLines()) {
+      final parts = line.split('\t');
+      if (parts.length >= 3 && parts[0] == 'port' &&
+          parts[1].startsWith('mod_')) {
+        final name = parts[1].substring(4); // strip "mod_"
+        enabledMap[name] = parts[2] == '1';
+      }
+    }
+    for (final m in mods) {
+      final saved = enabledMap[m.name];
+      if (saved != null) m.enabled = saved;
+    }
   }
 
   // SKSE detection cache file (app-private files dir): "<folder>\n<status>\n

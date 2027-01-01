@@ -397,6 +397,7 @@ class ModsScreen extends StatelessWidget {
                           value: offBySkse ? false : m.enabled,
                           onChanged: offBySkse ? null : (v) {
                             m.enabled = v;
+                            state.persistModEnabledState();
                             state.notifyListeners();
                           },
                           subtitle: m.needsSKSE ? 'Needs SKSE' : null,
