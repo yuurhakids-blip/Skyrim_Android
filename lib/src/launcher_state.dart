@@ -216,13 +216,11 @@ class LauncherState extends ChangeNotifier {
     // the reliable signal, but the probe also covers legacy-view cases and
     // never shows a false "access OK" while the browser would fail.
     hasFileAccess = await FsService.probeStorage();
-    // Android 11+ (and especially 13/14): ask for all-files access once on
-    // the first launch so the game folder is reachable. The reference carries
-    // MANAGE_EXTERNAL_STORAGE and ensures access before doing file work. A
-    // marker file keeps this from reopening the settings page on every start;
-    // the folder browser and the launch path can still re-prompt afterwards.
+    // F79: if access is missing, show the classic storage-permission dialog
+    // automatically (no once-per-install marker — the user expects it to
+    // appear). Once granted, the probe succeeds and it never shows again.
     if (!hasFileAccess) {
-      await _promptStorageAccessOnce();
+      await _promptStorageAccess();
       hasFileAccess = await FsService.probeStorage();
     }
     await _loadPrimaryStorageRoot();
@@ -268,24 +266,13 @@ class LauncherState extends ChangeNotifier {
     currentPath = await FsService.getPrimaryStorageRoot();
   }
 
-  // ---- Storage access prompt (once per install) ----
-  static const String _kStoragePromptedFile = '.storage_prompted';
-
-  Future<void> _promptStorageAccessOnce() async {
-    String? dir;
-    try {
-      dir = await FsService.getAppFilesDir();
-    } catch (_) {}
-    if (dir == null || dir.isEmpty) {
-      // No marker available: still prompt, but don't loop forever.
-      await FsService.requestFileAccess();
-      return;
-    }
-    final marker = File('$dir/$_kStoragePromptedFile');
-    try {
-      if (await marker.exists()) return; // already asked once on this install
-      await marker.writeAsString('1');
-    } catch (_) {}
+  // ---- Storage access prompt ----
+  // F79: show the classic storage-permission dialog whenever access is
+  // missing — NO "once per install" marker. The old marker suppressed the
+  // dialog on existing installs (the user had to grant via Settings manually);
+  // the user expects the dialog to appear automatically. Once access is
+  // granted the probe succeeds and the dialog never shows again.
+  Future<void> _promptStorageAccess() async {
     await FsService.requestFileAccess();
   }
 

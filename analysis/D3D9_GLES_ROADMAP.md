@@ -2886,6 +2886,27 @@ full access via adb, so the user can test the CURRENT install's folder browser
 / Play immediately. It is NOT the fix (MIUI UI can't grant it); F79's new
 build is the real, adb-free solution.
 
+### F79 follow-up (user test: dialog still didn't appear; row removed)
+
+User installed F79 (targetSdk 29 confirmed via dumpsys) and granted
+READ/WRITE manually via Settings — appops then showed the CORRECT working
+state: `LEGACY_STORAGE: allow` + `READ/WRITE_EXTERNAL_STORAGE: allow` (same
+as the reference). Two follow-ups requested:
+
+1. **The permission dialog must appear automatically.** Root cause: the
+   `.storage_prompted` marker (written by earlier installs) made
+   `_promptStorageAccessOnce` skip the prompt on existing installs, so the
+   classic dialog never showed and the user had to grant via Settings. Fix:
+   removed the marker — `_promptStorageAccess()` now requests the dialog
+   whenever the probe finds access missing. Once granted, the probe succeeds
+   and the dialog never shows again. (The native `requestPermissions` dialog
+   is the same one `permission_handler` surfaces; no dependency added — the
+   marker was the bug, not the request mechanism. Revisit permission_handler
+   only if the dialog still fails to appear, e.g. permanent-denied state.)
+2. **"Storage access" row removed** from the Files tab (user request). The
+   top banner remains as the only storage UI, shown only while access is
+   missing (tap re-requests).
+
 ---
 
 

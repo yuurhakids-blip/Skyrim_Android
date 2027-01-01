@@ -47,22 +47,11 @@ class FilesScreen extends StatelessWidget {
                   child: Text('◆ Ready', style: TextStyle(fontSize: 13, color: Tokens.ready)),
                 ),
 
-              // F74: always-visible storage-access row — the banner alone is
-              // easy to miss, and on Android 11+ "All files access" is a
-              // permission dialog, so the entry point must be easy to find.
-              // Shows the live probe result; tapping shows the classic storage
-              // permission dialog and re-probes (resume observer re-checks).
-              NordicSubmenuRow(
-                label: 'Storage access',
-                value: state.hasFileAccess ? 'Granted' : 'Not granted — tap to allow',
-                onTap: () async {
-                  if (!state.hasFileAccess) {
-                    await FsService.requestFileAccess();
-                    state.hasFileAccess = await FsService.probeStorage();
-                    state.notifyListeners();
-                  }
-                },
-              ),
+              // F79: the "Storage access" row was removed per user request.
+              // Access is requested automatically (the classic storage dialog
+              // appears on launch while access is missing); the top banner is
+              // the only remaining storage UI (shown only when access is
+              // still missing).
 
               // Data files
               NordicSubmenuRow(
