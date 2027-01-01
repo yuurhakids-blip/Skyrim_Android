@@ -250,7 +250,13 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
                     return NordicRow(
                       child: Row(
                         children: <Widget>[
-                          DiamondCheck(value: p.enabled),
+                          DiamondCheck(
+                            value: p.enabled,
+                            onChanged: () {
+                              p.enabled = !p.enabled;
+                              state.notifyListeners();
+                            },
+                          ),
                           const SizedBox(width: 8),
                           Expanded(child: Text(p.name, style: jost(size: 15))),
                           IconButton(

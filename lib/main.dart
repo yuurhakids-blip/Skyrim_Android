@@ -171,12 +171,12 @@ class LauncherRoot extends StatelessWidget {
       final proceed = await _showModifiedCopyDialog(context);
       if (!proceed) return;
     }
-    // Storage access
+    // Storage access — request if missing, but do not block launch
+    // (reference 0.60.4 launches regardless; the game handles missing access)
     if (!state.hasFileAccess) {
       await FsService.requestFileAccess();
       state.hasFileAccess = await FsService.hasFileAccess();
       state.notifyListeners();
-      if (!state.hasFileAccess) return;
     }
     // Save configs
     await state.saveConfigs();
@@ -195,9 +195,31 @@ class LauncherRoot extends StatelessWidget {
       }
     }
     // Launch
-    final extras = state.config.computeLaunchExtras();
+    final extras = state.config.computeLaunchExtras(
+      screenW: state.screenW,
+      screenH: state.screenH,
+    );
     extras['ui_fps'] = continue_ ? 0 : state.config.fps; // Continue doesn't show FPS
-    await FsService.launchGame(path: state.config.folder, extras: extras);
+    try {
+      await FsService.launchGame(path: state.config.folder, extras: extras);
+    } catch (e) {
+      if (context.mounted) {
+        await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Tokens.bg,
+            title: Text('Launch failed', style: cinzel(size: 18, color: Tokens.gold)),
+            content: Text('$e', style: jost()),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('OK', style: jost(color: Tokens.gold)),
+              ),
+            ],
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _writeRuntimeConfigs(LauncherState state) async {

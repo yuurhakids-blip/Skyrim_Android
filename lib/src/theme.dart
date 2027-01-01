@@ -60,9 +60,9 @@ TextStyle jost({
   );
 }
 
-const double kScreenPad = 10;
-const double kRowMinHeight = 44;
-const double kButtonHeight = 52;
+const double kScreenPad = 12;
+const double kRowMinHeight = 56;
+const double kButtonHeight = 60;
 
 /// Screen background with the 3px double frame and 14px inner padding.
 class NordicScreen extends StatelessWidget {
@@ -401,32 +401,37 @@ class ArrowButton extends StatelessWidget {
 }
 
 class DiamondCheck extends StatelessWidget {
-  const DiamondCheck({super.key, required this.value});
+  const DiamondCheck({super.key, required this.value, this.onChanged});
   final bool value;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: 0.7853981633974483, // 45 degrees
-      child: Container(
-        width: 15,
-        height: 15,
-        decoration: BoxDecoration(
-          color: value ? Tokens.gold : Colors.transparent,
-          border: Border.all(
-            color: value ? Tokens.gold : const Color(0xFFB9B3A3),
-            width: 1,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onChanged == null ? null : () => onChanged!(),
+      child: Transform.rotate(
+        angle: 0.7853981633974483, // 45 degrees
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: value ? Tokens.gold : Colors.transparent,
+            border: Border.all(
+              color: value ? Tokens.gold : const Color(0xFFB9B3A3),
+              width: 2,
+            ),
           ),
+          child: value
+              ? Center(
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    color: Tokens.bg,
+                  ),
+                )
+              : null,
         ),
-        child: value
-            ? Center(
-                child: Container(
-                  width: 7,
-                  height: 7,
-                  color: Tokens.bg,
-                ),
-              )
-            : null,
       ),
     );
   }
