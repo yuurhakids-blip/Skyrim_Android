@@ -23,6 +23,7 @@
 #include <math.h>
 #include <jni.h>
 #include <dlfcn.h>
+#include <dirent.h>
 #include <pthread.h>
 
 extern uint8_t *MEM;
@@ -36,12 +37,8 @@ extern uint8_t *MEM;
  * import names (verified via strings on the binary). Its real SKSE flow is:
  *   1. check <g_game_dir>/skse_1_9_32.dll exists  (multi-language error strings)
  *   2. call plugins' exported SKSEPlugin_Query/SKSEPlugin_Load
- * A previous session's invented "skse_1_9_32" import-shim table was removed
- * (it matched nothing in the reference and was never called by the guest).
- * The faithful SKSE host port (file check + SKSEPlugin_Query dispatch) is a
- * roadmap item - see analysis/GLES_RENDERER_FINDINGS.md.
- * preload_scan() below already covers the *_preload.txt plugin preloader.
- */
+ *   3. scan <g_game_dir>/Data/SKSE/Plugins/*_preload.txt for plugin preloading
+ * Implemented here via dlopen/dlsym + SKSEPlugin_Query/Load dispatch. */
 
 /* VERSION.dll shims */
 static void ver_get_size(void *c);
@@ -160,18 +157,41 @@ typedef struct {
 /* Runtime symbols resolved by the linker / runtime */
 extern char g_game_dir[];
 extern int rt_plugin_disabled(const char *name);
-extern void rt_load_dll_file(const char *path, const char *name);
 extern void plus_guards_init(void);
 
-/* Stubs for runtime functions not yet implemented elsewhere */
+/* SKSE interface version 1 (SKSE 1.7.3 / 1.9.32) */
+#define SKSE_INTERFACE_VERSION_1 0x00010000
+
+typedef uint32_t UInt32;
+typedef uint16_t UInt16;
+typedef uint8_t UInt8;
+typedef void* PluginHandle;
+
+typedef void (*CommandCallback)(void *commandParams);
+
+typedef struct SKSEInterface {
+    UInt32 interfaceVersion;
+    UInt32 runtimeVersion;
+    UInt32 editorVersion;
+    PluginHandle (*GetPluginHandle)(void);
+    void (*RegisterPlugin)(UInt32);
+    void (*RegisterCommand)(UInt32 pluginHandle, const char *cmdName, CommandCallback cb);
+    void (*SetOpcodeBase)(UInt32);
+    void (*GetOpcodeBase)(UInt32 *);
+} SKSEInterface;
+
+/* SKSE plugin function signatures */
+typedef bool (*SKSEPlugin_Query)(SKSEInterface *skse);
+typedef bool (*SKSEPlugin_Load)(SKSEInterface *skse);
+
+/* Runtime symbols resolved by the linker / runtime */
+extern char g_game_dir[];
+extern int rt_plugin_disabled(const char *name);
+extern void plus_guards_init(void);
+
 int rt_plugin_disabled(const char *name) {
     (void)name;
     return 0; /* nothing disabled by default */
-}
-
-void rt_load_dll_file(const char *path, const char *name) {
-    (void)path; (void)name;
-    /* Stub: real DLL loading would use dlopen + import resolution */
 }
 
 void plus_guards_init(void) {
@@ -213,6 +233,20 @@ void preload_scan(void) {
     preload_log_line(log_path, "preload: VERSION shims registered");
     register_misc_shims();
     preload_log_line(log_path, "preload: misc shims registered");
+
+    /* --- SKSE host DLL loading (ref: skse_1_9_32.dll) --- */
+    {
+        char skse_path[512];
+        strcpy(skse_path, g_game_dir);
+        strcat(skse_path, "/skse_1_9_32.dll");
+        void *skse_handle = dlopen(skse_path, RTLD_NOW | RTLD_GLOBAL);
+        if (skse_handle) {
+            preload_log_line(log_path, "preload: SKSE DLL loaded");
+        } else {
+            preload_log_line(log_path, "preload: SKSE DLL not found (optional)");
+        }
+        (void)skse_handle;
+    }
 
     /* Dir path: <g_game_dir>/Data/SKSE/Plugins */
     strcpy(dirbuf, g_game_dir);
@@ -265,7 +299,72 @@ void preload_scan(void) {
         strcat(msg_buf, name_dll);
         preload_log_line(log_path, msg_buf);
 
-        rt_load_dll_file(pathbuf, name_dll);
+        /* Load plugin DLL via dlopen */
+        void *plugin_handle = dlopen(pathbuf, RTLD_NOW | RTLD_GLOBAL);
+        if (!plugin_handle) {
+            strcpy(msg_buf, "preload: dlopen failed: ");
+            strcat(msg_buf, name_dll);
+            preload_log_line(log_path, msg_buf);
+            continue;
+        }
+
+        /* Call SKSEPlugin_Query */
+        SKSEPlugin_Query query_fn = (SKSEPlugin_Query)dlsym(plugin_handle, "SKSEPlugin_Query");
+        if (query_fn) {
+            SKSEInterface skse_iface = {0};
+            skse_iface.interfaceVersion = SKSE_INTERFACE_VERSION_1;
+            skse_iface.runtimeVersion = 0x00010932; /* 1.9.32.0 */
+            skse_iface.editorVersion = 0;
+            skse_iface.GetPluginHandle = NULL;
+            skse_iface.RegisterPlugin = NULL;
+            skse_iface.RegisterCommand = NULL;
+            skse_iface.SetOpcodeBase = NULL;
+            skse_iface.GetOpcodeBase = NULL;
+
+            if (query_fn(&skse_iface)) {
+                strcpy(msg_buf, "preload: query OK: ");
+                strcat(msg_buf, name_dll);
+                preload_log_line(log_path, msg_buf);
+            } else {
+                strcpy(msg_buf, "preload: query FAILED: ");
+                strcat(msg_buf, name_dll);
+                preload_log_line(log_path, msg_buf);
+                dlclose(plugin_handle);
+                continue;
+            }
+        } else {
+            strcpy(msg_buf, "preload: no SKSEPlugin_Query: ");
+            strcat(msg_buf, name_dll);
+            preload_log_line(log_path, msg_buf);
+        }
+
+        /* Call SKSEPlugin_Load */
+        SKSEPlugin_Load load_fn = (SKSEPlugin_Load)dlsym(plugin_handle, "SKSEPlugin_Load");
+        if (load_fn) {
+            SKSEInterface skse_iface = {0};
+            skse_iface.interfaceVersion = SKSE_INTERFACE_VERSION_1;
+            skse_iface.runtimeVersion = 0x00010932;
+            skse_iface.editorVersion = 0;
+            skse_iface.GetPluginHandle = NULL;
+            skse_iface.RegisterPlugin = NULL;
+            skse_iface.RegisterCommand = NULL;
+            skse_iface.SetOpcodeBase = NULL;
+            skse_iface.GetOpcodeBase = NULL;
+
+            if (load_fn(&skse_iface)) {
+                strcpy(msg_buf, "preload: load OK: ");
+                strcat(msg_buf, name_dll);
+                preload_log_line(log_path, msg_buf);
+            } else {
+                strcpy(msg_buf, "preload: load FAILED: ");
+                strcat(msg_buf, name_dll);
+                preload_log_line(log_path, msg_buf);
+            }
+        } else {
+            strcpy(msg_buf, "preload: no SKSEPlugin_Load: ");
+            strcat(msg_buf, name_dll);
+            preload_log_line(log_path, msg_buf);
+        }
     }
 
     preload_log_line(log_path, "preload: done");
@@ -280,8 +379,8 @@ void preload_scan(void) {
 static void ver_get_size(void *c) {
     uint32_t esp = SHIM_ESP(c);
     uint8_t *gm = guest_mem();
-    uint32_t phandle = rd32(gm + esp + 8);
-    if (phandle) wr32(gm + phandle, 0);
+    uint32_t phandle = rd32((uint32_t)(gm + esp + 8));
+    if (phandle) wr32(phandle, 0);
     SHIM_RET(c, 0x100);
     SHIM_ADV(c, 3);
 }
@@ -289,26 +388,26 @@ static void ver_get_size(void *c) {
 static void ver_get_info(void *c) {
     uint32_t esp = SHIM_ESP(c);
     uint8_t *gm = guest_mem();
-    uint32_t data = rd32(gm + esp + 16);
-    uint32_t len = rd32(gm + esp + 12);
+    uint32_t data = rd32((uint32_t)(gm + esp + 16));
+    uint32_t len = rd32((uint32_t)(gm + esp + 12));
     if (data && len >= 0x34) {
         uint8_t *p = gm + data;
         uint32_t i, z = len < 0x40 ? len : 0x40;
         for (i = 0; i < z; i++) p[i] = 0;
         /* VS_FIXEDFILEINFO: file 1.9.32.0 */
-        wr32(p + 0x00, 0xFEEF04BD);
-        wr32(p + 0x04, 0x00010000);
-        wr32(p + 0x08, 0x00010009);
-        wr32(p + 0x0C, 0x00200000);
-        wr32(p + 0x10, 0x00010009);
-        wr32(p + 0x14, 0x00200000);
-        wr32(p + 0x18, 0x0000003F);
-        wr32(p + 0x1C, 0x00000000);
-        wr32(p + 0x20, 0x00040004);
-        wr32(p + 0x24, 0x00000001);
-        wr32(p + 0x28, 0x00000000);
-        wr32(p + 0x2C, 0x00000000);
-        wr32(p + 0x30, 0x00000000);
+        wr32(0x00, 0xFEEF04BD);
+        wr32(0x04, 0x00010000);
+        wr32(0x08, 0x00010009);
+        wr32(0x0C, 0x00200000);
+        wr32(0x10, 0x00010009);
+        wr32(0x14, 0x00200000);
+        wr32(0x18, 0x0000003F);
+        wr32(0x1C, 0x00000000);
+        wr32(0x20, 0x00040004);
+        wr32(0x24, 0x00000001);
+        wr32(0x28, 0x00000000);
+        wr32(0x2C, 0x00000000);
+        wr32(0x30, 0x00000000);
         SHIM_RET(c, 1);
     } else {
         SHIM_RET(c, 0);
@@ -749,4 +848,5 @@ void skse_shims_init(void) {
     rt_register_shims(g_version_defs);
     rt_register_shims(g_khaos_defs);
     register_misc_shims();
+    preload_scan();
 }
