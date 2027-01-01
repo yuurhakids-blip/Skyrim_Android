@@ -63,6 +63,10 @@ public:
     void retireVBPool(unsigned handle) override;
     unsigned registerDeclPool(const void* attribs, unsigned count) override;
     void retireDeclPool(unsigned handle) override;
+    unsigned registerTexture(uint32_t glName, uint32_t target,
+                             uint32_t internalFmt, unsigned width,
+                             unsigned height, unsigned levels) override;
+    void unregisterTexture(unsigned handle) override;
     void drawIndexed(int mode, unsigned startOffset, unsigned count,
                      unsigned glIndexType) override;
     bool blitSurface(unsigned srcGl, int srcL, int srcT, int srcW, int srcH,

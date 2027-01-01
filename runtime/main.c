@@ -451,6 +451,9 @@ int main(int argc, char **argv) {
     if (!getenv("DXVK_STATE_CACHE_PATH")) setenv("DXVK_STATE_CACHE_PATH", g_save_dir, 1);
     /* 0.2.6: no compile status HUD (as in 0.1.5); DXVK_HUD=portstatus enables it. */
     check_game_dir();
+    /* F55: load the launcher-written controller remap (<game>/port/save/
+     * padmap.cfg) before the input shims go live. */
+    { extern void input_load_padmap(void); input_load_padmap(); }
 #ifdef GAME_MARVEL
     { extern void port_restore_defaults(void); port_restore_defaults(); }
 #endif

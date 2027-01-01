@@ -421,6 +421,13 @@ private:
     D3D9VertexShader* vertexShader_ = nullptr;
     D3D9PixelShader* pixelShader_ = nullptr;
 
+    // F55: texture stage bindings (ref device+0xcf8 stage array,
+    // SetTexture FUN_077ce6d0 / GetTexture FUN_077ce668). Ref defers the
+    // renderer binding via dirty bits (+0x33c0 |= 4, +0x33c4 |= 1<<stage)
+    // consumed at draw time; the port propagates immediately via
+    // renderer slot22 — observably identical final state.
+    IDirect3DBaseTexture9* stageTex_[16] = {};
+
     // Phase 4: buffer objects
     D3D9VertexBuffer* vertexBuffers_[20] = {};   // per-stream bindings (SetStreamSource)
     D3D9IndexBuffer* indexBuffer_ = nullptr;      // current index binding (SetIndices)
@@ -936,10 +943,15 @@ public:
     unsigned width() const { return width_; }
     unsigned height() const { return height_; }
     unsigned levels() const { return levels_; }
+    // F55: renderer texture-pool handle (registerTexture at CreateTexture,
+    // unregistered in the dtor; SetTexture forwards it via renderer slot22)
+    unsigned poolHandle() const { return poolHandle_; }
+    void setPoolHandle(unsigned h) { poolHandle_ = h; }
 
 private:
     D3D9Device* device_;
     unsigned glTexture_;
+    unsigned poolHandle_ = 0;
     unsigned width_;
     unsigned height_;
     unsigned levels_;

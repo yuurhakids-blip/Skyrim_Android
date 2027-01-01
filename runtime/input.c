@@ -41,6 +41,88 @@ static const struct { SDL_Keycode key; uint16_t bit; } k_keymap[] = {
     {SDLK_LSHIFT, 0x4000}, {SDLK_TAB, 0x8000}, {SDLK_q, 0x100}, {SDLK_e, 0x200},
 };
 
+/* ---- F55: padmap.cfg controller remap ----
+ * The launcher writes <game>/port/save/padmap.cfg, lines
+ * "<action> <android-keycode>" (ref FUN_077b8aa8). SkyrimActivity's
+ * dispatchKeyEvent -> Pad.d -> native Pad_nKey stores raw keycode states
+ * (g_pad_keys in gen/jni.c, ref global 0x81d57e0); this module maps
+ * physical keycodes onto the virtual XInput state per the mapping.
+ *
+ * Action order = ref row-label table (relative pointers @R2 0x2d2788):
+ *   0 B, 1 A, 2 Y, 3 X, 4 Right bumper, 5 Left bumper, 6 Right trigger,
+ *   7 Left trigger, 8 Back, 9 Start, 10 Right stick press,
+ *   11 Left stick press, 12 D-Pad down, 13 D-Pad up, 14 D-Pad right,
+ *   15 D-Pad left, 16 LS-down, 17 LS-up, 18 LS-right, 19 LS-left,
+ *   20 RS-down, 21 RS-up, 22 RS-right, 23 RS-left.
+ * Keycodes: 19-23 D-pad Up/Down/Left/Right/Center, 96-110 gamepad
+ * buttons (A=96 B=97 X=99 Y=100 L1=102 R1=103 L2=104 R2=105 L3=106
+ * R3=107 Start=108 Select=109 Mode=110).
+ *
+ * Precedence in fill_state: SDL controller < touch/keyboard virtual
+ * < padmap remap (the user's explicit mapping wins). Pad 0 only (the
+ * Pad.java key state is one global device). Mappings load once at
+ * startup (input_load_padmap after check_game_dir); changes need a
+ * game restart, like the reference. */
+static int g_padmap[24];
+static int g_padmap_loaded;
+
+extern int pad_key_state(int keycode);
+extern char g_game_dir[1024];
+
+void input_load_padmap(void) {
+    for (int i = 0; i < 24; i++) g_padmap[i] = 0;
+    g_padmap_loaded = 0;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/port/save/padmap.cfg", g_game_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[64];
+    while (fgets(line, sizeof line, f)) {
+        int action = -1, key = 0;
+        if (sscanf(line, "%d %d", &action, &key) == 2 &&
+            action >= 0 && action < 24) {
+            g_padmap[action] = key;
+        }
+    }
+    fclose(f);
+    g_padmap_loaded = 1;
+}
+
+/* XInput button bits per padmap action (0 = trigger/stick action). */
+static const uint16_t k_padmap_bits[24] = {
+    0x2000, 0x1000, 0x8000, 0x4000, 0x200, 0x100, 0, 0,
+    0x20, 0x10, 0x80, 0x40, 0x2, 0x1, 0x8, 0x4,
+    0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+static void padmap_apply(uint16_t *b, uint8_t *lt, uint8_t *rt,
+                         int16_t *lx, int16_t *ly, int16_t *rx, int16_t *ry) {
+    if (!g_padmap_loaded) return;
+    for (int a = 0; a < 24; a++) {
+        int k = g_padmap[a];
+        if (k <= 0 || !pad_key_state(k)) continue;
+        if (a < 16) {
+            *b |= k_padmap_bits[a];
+        } else if (a == 6) {
+            if (*rt < 255) *rt = 255; /* Right trigger */
+        } else if (a == 7) {
+            if (*lt < 255) *lt = 255; /* Left trigger */
+        } else {
+            switch (a) {
+            case 16: *ly = 32767; break;  /* LS down */
+            case 17: *ly = -32767; break; /* LS up */
+            case 18: *lx = 32767; break;  /* LS right */
+            case 19: *lx = -32767; break; /* LS left */
+            case 20: *ry = 32767; break;  /* RS down */
+            case 21: *ry = -32767; break; /* RS up */
+            case 22: *rx = 32767; break;  /* RS right */
+            case 23: *rx = -32767; break; /* RS left */
+            default: break;
+            }
+        }
+    }
+}
+
 void input_set_virtual(uint16_t buttons, int16_t lx, int16_t ly, int16_t rx, int16_t ry, uint8_t lt, uint8_t rt) {
     g_virt.buttons = buttons;
     g_virt.lx = lx; g_virt.ly = ly; g_virt.rx = rx; g_virt.ry = ry;
@@ -116,6 +198,8 @@ static void fill_state(int idx, uint32_t g) {
         if (g_virt.rt) rt = g_virt.rt;
         if (g_virt.lx || g_virt.ly) { lx = g_virt.lx; ly = g_virt.ly; }
         if (g_virt.rx || g_virt.ry) { rx = g_virt.rx; ry = g_virt.ry; }
+        /* F55: padmap.cfg remap wins over touch/keyboard virtuals */
+        padmap_apply(&b, &lt, &rt, &lx, &ly, &rx, &ry);
     }
     { /* a new packet number whenever the reported state changes */
         static uint16_t last_b[4];

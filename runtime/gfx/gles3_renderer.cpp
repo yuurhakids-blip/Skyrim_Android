@@ -651,6 +651,33 @@ void GLES3Renderer::retireDeclPool(unsigned handle) {
     r.attribsEnd = nullptr;
 }
 
+// F55: texture pool registration. Ref pools: 44-byte TextureEntry vectors
+// at +0x8b8 (normal, 1-based handles) / +0x8e8 (pipeline, +0xC0000000
+// space); resolveTexture(handle) indexes the normal pool. Retired entries
+// keep their index (active=0) so bound units unbind cleanly instead of
+// shifting (same policy as retireVBPool).
+unsigned GLES3Renderer::registerTexture(uint32_t glName, uint32_t target,
+                                        uint32_t internalFmt, unsigned width,
+                                        unsigned height, unsigned levels) {
+    if (!glName) return 0;
+    TextureEntry e;
+    e.name = glName;
+    e.target = target;
+    e.format = internalFmt;
+    e.width = width;
+    e.height = height;
+    e.levels = levels;
+    e.active = 1;
+    e.cachedMaxLevel = -1;
+    textures_.push_back(e);
+    return static_cast<unsigned>(textures_.size()); // 1-based
+}
+
+void GLES3Renderer::unregisterTexture(unsigned handle) {
+    if (handle == 0 || handle > textures_.size()) return;
+    textures_[handle - 1].active = 0; // GL name freed by the device wrapper
+}
+
 // Port-owned indexed draw (F49): same D3D9 primitive mapping as draw()
 // (ref slot54 0x77f1978) but element-indexed. Ref slot55 (0x77f1ab4) adds
 // BaseVertex/instanced variants + command tracker — TODO, not yet ported.

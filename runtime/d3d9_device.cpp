@@ -330,6 +330,11 @@ HRESULT D3D9SurfaceWrapper::UnlockRect() {
 // ============================================================
 
 D3D9Texture::~D3D9Texture() {
+    // F55: retire the renderer pool entry (index-stable, active=0) before
+    // deleting the GL name so bound units unbind cleanly at next flush.
+    if (renderer_ && poolHandle_) {
+        static_cast<gfx::Renderer*>(renderer_)->unregisterTexture(poolHandle_);
+    }
     if (glTexture_) {
         GLuint name = glTexture_;
         glDeleteTextures(1, &name);
@@ -995,6 +1000,10 @@ D3D9Device::~D3D9Device() {
     }
     if (indexBuffer_) { indexBuffer_->Release(); indexBuffer_ = nullptr; }
     if (vertexDecl_) { vertexDecl_->Release(); vertexDecl_ = nullptr; vertexDeclHost_ = nullptr; }
+    // F55: release texture stage bindings (each holds +1 from SetTexture)
+    for (int i = 0; i < 16; ++i) {
+        if (stageTex_[i]) { stageTex_[i]->Release(); stageTex_[i] = nullptr; }
+    }
     for (D3D9VertexBuffer* vb : createdVBs_) {
         GLuint name = vb->glBuffer();
         if (renderer_ && name) {
@@ -1246,6 +1255,12 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
                                             Levels > 0 ? Levels : 1, Usage,
                                             Format, Pool, renderer_,
                                             internalFmt, glFormat, glType);
+    // F55: register in the renderer texture pool (1-based handle) so
+    // SetTexture can bind it to a unit via slot22 and flushTextureState
+    // resolves it at draw time.
+    texture->setPoolHandle(renderer_->registerTexture(
+        glTexture, GL_TEXTURE_2D, internalFmt, Width, Height,
+        Levels > 0 ? Levels : 1));
     *ppTexture = texture;
     return D3D_OK;
 }
@@ -2024,18 +2039,39 @@ HRESULT D3D9Device::GetClipStatus(D3DCLIPSTATUS9* pClipStatus) {
 }
 
 // GetTexture — evidence FUN_078ce0a0 (R2 0x78ce0a0)
+// GetTexture — ref FUN_077ce668 (device slot 64, F55): null pp ->
+// INVALIDCALL; invalid stage -> INVALIDCALL; *pp = stageTex_[stage] with
+// AddRef when non-null; an EMPTY slot returns D3D_OK with *pp = nullptr
+// (not NOTAVAILABLE). Port: stages 0..15; out-of-range -> INVALIDCALL
+// (ref's stage normalization for >=0x10 stages is defensive garbage —
+// documented deviation).
 HRESULT D3D9Device::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
     if (!ppTexture) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
-    *ppTexture = nullptr;
-    return D3DERR_NOTAVAILABLE;
+    if (Stage >= 16) return D3DERR_INVALIDCALL;
+    *ppTexture = stageTex_[Stage];
+    if (*ppTexture) (*ppTexture)->AddRef();
+    return D3D_OK;
 }
 
-// SetTexture — evidence FUN_078ce0cc (R2 0x78ce0cc)
+// SetTexture — ref FUN_077ce6d0 (device slot 65, F55): stages 0..15; same
+// texture -> no-op; otherwise AddRef new / Release old / store. Ref sets
+// dirty bits (+0x33c0 |= 4, +0x33c4 |= 1<<stage) and the draw path binds
+// the renderer unit later; the port propagates immediately via renderer
+// slot22 (unit = stage, handle = the texture's pool handle; 0 for null) —
+// observably identical final state. Invalid stages: ref's normalization
+// is defensive (games pass 0..15); the port no-ops with D3D_OK.
 HRESULT D3D9Device::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
-    return D3DERR_NOTAVAILABLE;
+    if (Stage >= 16) return D3D_OK; // ref: invalid stages return 0 silently
+    D3D9Texture* tex = pTexture
+        ? dynamic_cast<D3D9Texture*>(pTexture)
+        : nullptr;
+    if (stageTex_[Stage] == pTexture) return D3D_OK;
+    if (tex) tex->AddRef();
+    if (stageTex_[Stage]) stageTex_[Stage]->Release();
+    stageTex_[Stage] = pTexture;
+    renderer_->slot22((int)Stage, tex ? tex->poolHandle() : 0);
+    return D3D_OK;
 }
 
 // GetTextureStageState — evidence FUN_078ce410 (R2 0x78ce410)

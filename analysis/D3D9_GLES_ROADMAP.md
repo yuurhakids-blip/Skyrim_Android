@@ -1743,3 +1743,87 @@ per entry) -> delete archive -> `detectSKSE()` re-check.
 Paren-balance check clean on all edited Dart files; Java changes are
 mechanical (override + one method + imports). Full compile via CI build
 (user reports results). Runtime pad capture pending device test.
+
+---
+
+## F55 — padmap.cfg at runtime + SetTexture/GetTexture + texture pool registration (2027-01-01)
+
+### 1. padmap.cfg consumed by the runtime (user request)
+
+Chain (all links verified in code/binary):
+- Launcher writes `<game>/port/save/padmap.cfg` (F54, ref FUN_077b8aa8).
+- `SkyrimActivity.dispatchKeyEvent` -> `Pad.d(keycode, down)` -> native
+  `Java_com_bestrim_skyrim_Pad_nKey` -> `g_pad_keys[512]` (gen/jni.c;
+  ref global 0x81d57e0). **Was write-only — no consumer existed.**
+- NEW `runtime/input.c`: `input_load_padmap()` reads
+  `<g_game_dir>/port/save/padmap.cfg` (lines "<action> <keycode>"), called
+  from `main.c` right after `check_game_dir()`.
+- NEW `padmap_apply()` in `fill_state` (XInput path, pad 0 only): per
+  pressed mapped keycode — actions 0-15 OR the XInput bit (bits per the
+  ref action table: B=0x2000 A=0x1000 Y=0x8000 X=0x4000 R1=0x200
+  L1=0x100 Back=0x20 Start=0x10 R3=0x80 L3=0x40 D-Down=0x2 D-Up=0x1
+  D-Right=0x8 D-Left=0x4); action 6/7 = RT/LT -> 255; actions 16-23 =
+  stick directions -> axis ±32767 (LS down/up/right/left, RS
+  down/up/right/left).
+- Precedence: SDL controller < touch/keyboard virtual < padmap remap.
+- NEW accessor `pad_key_state(keycode)` in gen/jni.c.
+- Mappings load once at startup (restart to apply, like the reference).
+
+### 2. Renderer slot20/21/22 decoded (never decompiled before)
+
+- **slot20 (0x77ed518)** = GenerateMipSubLevels for a pool handle — NOT
+  pool registration (the findings note "push to vector pool" described the
+  pool structure, not the function purpose). Resolves handle -> 44-byte
+  TextureEntry (pools +0x8b8 normal 1-based / +0x8e8 pipeline), activates
+  a fixed unit, glBindTexture(target, name), glGenerateMipmap(target),
+  tail glGetError. Port implementation already matches.
+- **slot21 (0x77ed608)** = per-unit sampler state compare/copy: unit<20;
+  compares 10 state bytes + float@0xc against the unit record at
+  +0x908+unit*0x1c; on change copies 16 bytes, clears the GL-applied flag
+  (+0x920 = record +0x18; port uses cachedSampler=0), enabled=1,
+  +0xc28 dirty. **Port TexUnitDesc layout confirmed correct** (sampler
+  bytes 0..9, lodBias float@0xc, handle@0x10, enabled@0x14).
+- **slot22 (0x77ed6fc)** = bind: unit<20, handle differs -> record.handle
+  = handle, enabled=1, +0xc28 dirty. Port matches.
+
+### 3. Device SetTexture/GetTexture decoded + implemented
+
+- **SetTexture (FUN_077ce6d0, slot 65)**: stage normalization (0..15 pass
+  through; 0xF1/0x101-range defensive mapping — games pass 0..15); same
+  texture -> no-op; AddRef new / Release old / store stage array
+  (device+0xcf8, 8-byte slots); dirty bits +0x33c0 |= 4 and +0x33c4 |=
+  1<<stage — the renderer binding is DEFERRED to the draw path. No
+  renderer calls in SetTexture itself.
+- **GetTexture (FUN_077ce668, slot 64)**: null pp -> INVALIDCALL; invalid
+  stage -> INVALIDCALL; *pp = stageTex_[stage] + AddRef when non-null;
+  EMPTY slot -> D3D_OK with *pp = nullptr (NOT not-available).
+- Port: `stageTex_[16]` bindings; SetTexture propagates immediately via
+  `renderer_->slot22(stage, texture->poolHandle())` instead of the ref's
+  deferred dirty bits (observably identical final state); invalid stages
+  -> SetTexture D3D_OK no-op, GetTexture INVALIDCALL (ref normalization
+  for >=0x10 is defensive garbage; documented deviation).
+
+### 4. Texture pool registration (textures_ was never populated)
+
+- NEW port-owned `registerTexture(glName, target, internalFmt, w, h,
+  levels)` / `unregisterTexture(handle)` on the Renderer interface +
+  GLES3Renderer: 1-based handles into `textures_` (TextureEntry 0x2c,
+  matching the ref 44-byte pool), retired entries index-stable (active=0).
+- CreateTexture registers the GL texture and stores the handle in
+  D3D9Texture (`poolHandle_`); ~D3D9Texture unregisters before
+  glDeleteTextures.
+- Result chain: CreateTexture -> pool handle -> SetTexture -> slot22 ->
+  texUnits_[stage] -> flushTextureState (draw time) -> glActiveTexture +
+  glBindTexture. **Textured rendering path complete** (sampler params
+  still GL defaults — SetTextureStageState/SetSamplerState -> slot21
+  wiring needs the ref draw-path state builder; F56).
+
+### Remaining (next batches)
+
+- [ ] SetTextureStageState/SetSamplerState -> renderer slot21 wiring
+      (needs ref draw-path sampler state builder evidence)
+- [ ] UpdateSurface (0x77cbe88) / UpdateTexture (0x77cc1c4)
+- [ ] Cube texture wrappers (CreateCubeTexture stub; B_IDirect3DCube-
+      Texture9_* shims call host virtuals)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+- [ ] renderer slot26 decode (StretchRect ref internals)

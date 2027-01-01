@@ -310,6 +310,21 @@ public:
     }
     virtual void retireDeclPool(unsigned handle) { (void)handle; }
 
+    /* [P] Port-owned texture pool (F55). Ref keeps 44-byte TextureEntry
+     * pools at +0x8b8 (normal) / +0x8e8 (pipeline); handles are 1-based
+     * indexes resolved by resolveTexture/flushTextureState (slot22 binds a
+     * handle to a texture unit, slot20 generates mipmaps for one). The
+     * device registers GL textures at CreateTexture and unregisters at
+     * wrapper destruction; retired entries stay index-stable (active=0). */
+    virtual unsigned registerTexture(uint32_t glName, uint32_t target,
+                                     uint32_t internalFmt, unsigned width,
+                                     unsigned height, unsigned levels) {
+        (void)glName; (void)target; (void)internalFmt; (void)width;
+        (void)height; (void)levels;
+        return 0;
+    }
+    virtual void unregisterTexture(unsigned handle) { (void)handle; }
+
     /* [P] Port-owned indexed draw (F49): minimal glDrawElements path for
      * D3D9Device::DrawIndexedPrimitive. startOffset = element byte offset.
      * Full ref slot55 (0x77f1ab4: BaseVertex/instanced variants + command

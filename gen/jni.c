@@ -104,6 +104,14 @@ static int g_pad_key_flag_f = 0;
 static int g_pad_key_flag_g = 0;
 static int g_pad_key_flag_h = 0;
 
+/* F55: padmap.cfg consumer (runtime/input.c) reads the raw Android
+ * keycode states written by Pad_nKey. */
+int pad_key_state(int keycode) {
+    unsigned k = (unsigned)keycode;
+    if (k >= 512u) return 0;
+    return g_pad_keys[k];
+}
+
 /* Pad axes state (0x81d59e4..0x81d5a04) */
 static int g_pad_axis_x = 0;
 static int g_pad_axis_y = 0;
