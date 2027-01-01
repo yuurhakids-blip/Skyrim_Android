@@ -34,6 +34,22 @@ class LauncherState extends ChangeNotifier {
   // Mod list cache
   List<ModInfo> mods = <ModInfo>[];
   bool modsLoaded = false;
+  // SKSE plugin DLL names (Data/SKSE/Plugins/*.dll + loose Data/*.dll).
+  // Reference renders these under a separate "SKSE plugins" section header
+  // on the Mods screen (ref ~line 4916), not as regular mod rows.
+  List<String> sksePlugins = <String>[];
+  // Tick state for the SKSE plugin rows (reference DAT_0892c950 per-DLL
+  // state). Names absent from this set are ticked (on) by default.
+  final Set<String> sksePluginOff = <String>{};
+
+  void toggleSksePlugin(String name, bool on) {
+    if (on) {
+      sksePluginOff.remove(name);
+    } else {
+      sksePluginOff.add(name);
+    }
+    notifyListeners();
+  }
 
   // Plugin list cache (Data files)
   List<PluginInfo> plugins = <PluginInfo>[];
@@ -163,15 +179,19 @@ class LauncherState extends ChangeNotifier {
   Future<void> initialize() async {
     FsService.registerPadKeyHandler();
     FsService.onPadKeyDown = onPadKey;
-    hasFileAccess = await FsService.hasFileAccess();
-    // Android 11+ (and especially 14+): ask for all-files access once on the
-    // first launch so the game folder is reachable. The reference carries
+    // Ground-truth probe (lists the storage root for real) rather than
+    // isExternalStorageManager() alone: on Android 11+ the manager flag is
+    // the reliable signal, but the probe also covers legacy-view cases and
+    // never shows a false "access OK" while the browser would fail.
+    hasFileAccess = await FsService.probeStorage();
+    // Android 11+ (and especially 13/14): ask for all-files access once on
+    // the first launch so the game folder is reachable. The reference carries
     // MANAGE_EXTERNAL_STORAGE and ensures access before doing file work. A
     // marker file keeps this from reopening the settings page on every start;
     // the folder browser and the launch path can still re-prompt afterwards.
     if (!hasFileAccess) {
       await _promptStorageAccessOnce();
-      hasFileAccess = await FsService.hasFileAccess();
+      hasFileAccess = await FsService.probeStorage();
     }
     await _loadPrimaryStorageRoot();
     final ss = await FsService.getScreenSize();
@@ -182,8 +202,27 @@ class LauncherState extends ChangeNotifier {
     // Restore it here so the launcher opens on the saved folder's configs.
     await _restoreFolder();
     await loadConfigs();
+    // Reference init (~line 1740): detect SKSE, then if it is missing but the
+    // SKSE toggle is on, force the toggle off and save. Detect first so the
+    // toggle sync has a real status to act on.
+    await detectSKSE();
+    await syncSkseToggle();
     await loadPadMap();
     await loadBrowser(currentPath);
+    notifyListeners();
+  }
+
+  // Re-check storage access when the app resumes (e.g. the user just granted
+  // "All files access" in Settings and came back). Android does not restart
+  // the process for this, so without a resume re-check the banner would stay
+  // and the browser would look broken until a full restart.
+  Future<void> recheckFileAccess() async {
+    final had = hasFileAccess;
+    hasFileAccess = await FsService.probeStorage();
+    if (hasFileAccess && !had) {
+      // Access just appeared: reload the browser so the user can navigate.
+      await loadBrowser(currentPath);
+    }
     notifyListeners();
   }
 
@@ -496,9 +535,14 @@ class LauncherState extends ChangeNotifier {
     if (config.folder.isEmpty) return;
     final dataDir = Directory('${config.folder}/Data');
     mods = <ModInfo>[];
+    sksePlugins = <String>[];
     if (!await dataDir.exists()) {
       modsLoaded = true;
-      detectSKSE();
+      // Force: re-entering the Mods screen must reflect deletions (the user
+      // asked for "file SKSE terhapus -> status berubah"). Detection is two
+      // exists() checks, so forcing is cheap.
+      await detectSKSE(force: true);
+      await syncSkseToggle();
       notifyListeners();
       return;
     }
@@ -527,6 +571,7 @@ class LauncherState extends ChangeNotifier {
         looseArchives.add(name);
       } else if (lower.endsWith('.dll')) {
         looseSkse.add(name);
+        sksePlugins.add(name);
       }
     }
     if (loosePlugins.isNotEmpty || looseArchives.isNotEmpty ||
@@ -544,31 +589,71 @@ class LauncherState extends ChangeNotifier {
       ));
     }
 
-    // 3) SKSE plugin DLLs in Data/SKSE/Plugins (each is a SKSE mod).
+    // 3) SKSE plugin DLLs in Data/SKSE/Plugins. Reference lists these under
+    // their own "SKSE plugins" section header (ref ~line 4916), separate
+    // from the mod rows — kept in sksePlugins, not in mods.
     final sksePluginsDir = Directory('${config.folder}/Data/SKSE/Plugins');
     if (await sksePluginsDir.exists()) {
-      for (final e in sksePluginsDir.listSync().whereType<File>()) {
-        if (!e.path.toLowerCase().endsWith('.dll')) continue;
-        final name = e.path.split('/').last;
-        mods.add(ModInfo(
-          name: name,
-          path: sksePluginsDir.path,
-          plugins: const <String>[],
-          archives: const <String>[],
-          needsSKSE: true,
-          hasSKSEPlugin: true,
-          isSEArchive: false,
-        ));
-      }
+      final names = sksePluginsDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.dll'))
+          .map((f) => f.path.split('/').last)
+          .toList()
+        ..sort(String.CASE_INSENSITIVE_ORDER);
+      sksePlugins.addAll(names);
     }
 
     modsLoaded = true;
-    detectSKSE();
+    await detectSKSE(force: true);
+    await syncSkseToggle();
     notifyListeners();
   }
 
+  // SKSE detection cache file (app-private files dir): "<folder>\n<status>\n
+  // <detail>". The reference caches its (expensive) detection per folder too
+  // ("skse-detect: %s %s (cached)", FUN_078af818 ~line 41267); this persists
+  // that cache across restarts. [force] bypasses both caches — used after a
+  // SKSE download/install and when re-entering the Mods screen so a deleted
+  // SKSE file flips the status immediately.
+  static const String _kSkseCacheFile = 'skse_cache.txt';
+
+  Future<void> _writeSkseCache(String status, String detail) async {
+    try {
+      final dir = await FsService.getAppFilesDir();
+      if (dir == null || dir.isEmpty) return;
+      await File('$dir/$_kSkseCacheFile')
+          .writeAsString('${config.folder}\n$status\n$detail');
+    } catch (_) {}
+  }
+
+  Future<bool> _readSkseCache() async {
+    try {
+      final dir = await FsService.getAppFilesDir();
+      if (dir == null || dir.isEmpty) return false;
+      final f = File('$dir/$_kSkseCacheFile');
+      if (!await f.exists()) return false;
+      final lines = await f.readAsLines();
+      if (lines.length < 2) return false;
+      if (lines[0] != config.folder) return false;
+      final status = lines[1];
+      if (status.isEmpty || status == 'unknown') return false;
+      skseStatus = status;
+      skseStatusDetail = lines.length > 2 ? lines[2] : '';
+      _skseCacheFolder = config.folder;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // [force] re-checks even when the folder is unchanged (used after a SKSE
-  // download/install). Without force the result is cached per folder.
+  // download/install and when entering the Mods screen). Without force the
+  // result is cached per folder (in memory and on disk).
+  //
+  // The two files checked are exactly the ones the reference names in its
+  // "Not installed" messages (ref ~line 3764/3767): skse_1_9_32.dll in the
+  // game folder and Data/Scripts/skse.pex.
   Future<void> detectSKSE({bool force = false}) async {
     if (config.folder.isEmpty) {
       skseStatus = 'not_installed';
@@ -576,8 +661,11 @@ class LauncherState extends ChangeNotifier {
       _skseCacheFolder = null;
       return;
     }
-    if (!force && _skseCacheFolder == config.folder && skseStatus != 'unknown') {
-      return; // cached for this folder
+    if (!force) {
+      if (_skseCacheFolder == config.folder && skseStatus != 'unknown') {
+        return; // cached in memory for this folder
+      }
+      if (await _readSkseCache()) return; // cached on disk for this folder
     }
     final dll = File('${config.folder}/skse_1_9_32.dll');
     final scripts = File('${config.folder}/Data/Scripts/skse.pex');
@@ -594,6 +682,46 @@ class LauncherState extends ChangeNotifier {
       skseStatusDetail = 'SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder.';
     }
     _skseCacheFolder = config.folder;
+    await _writeSkseCache(skseStatus, skseStatusDetail);
+  }
+
+  // Reference init (~line 1740): if a folder is chosen, SKSE is not
+  // installed, and the SKSE toggle is on, force the toggle off and save.
+  // This is what makes the status flip to "SKSE off"/"not installed" when
+  // the user deletes the SKSE files.
+  Future<void> syncSkseToggle() async {
+    if (config.folder.isEmpty) return;
+    if (skseStatus != 'installed' && config.skse == 1) {
+      config.skse = 0;
+      try {
+        await saveConfigs();
+      } catch (_) {}
+    }
+  }
+
+  // Manual SKSE on/off toggle from the SKSE screen. Reference: the
+  // "Installed" row carries the toggle bound to DAT_07afc638 (ref ~line
+  // 3792); flipping it saves the config (FUN_078ad5f8).
+  Future<void> setSkse(bool on) async {
+    config.skse = on ? 1 : 0;
+    try {
+      await saveConfigs();
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  // After a SKSE download/extract: re-detect for real, and if SKSE is now
+  // installed force the toggle on and save (reference SKSE-screen handler
+  // ~line 3744: installed -> skse=1; save).
+  Future<void> afterSkseInstall() async {
+    await detectSKSE(force: true);
+    if (skseStatus == 'installed' && config.skse != 1) {
+      config.skse = 1;
+      try {
+        await saveConfigs();
+      } catch (_) {}
+    }
+    notifyListeners();
   }
 
   // Languages

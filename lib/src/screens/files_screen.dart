@@ -95,12 +95,14 @@ class FilesScreen extends StatelessWidget {
     );
   }
 
+  // Reference main-screen Mods row (~line 4222): the value is exactly
+  //   installed ? (skse_toggle ? "SKSE on" : "SKSE off") : "SKSE not installed"
+  // — the dll/scripts detail only appears on the SKSE screen, never here.
   String _modsStatus(LauncherState state) {
-    if (state.skseStatus == 'installed') return 'SKSE on';
-    if (state.skseStatus == 'not_installed') return 'SKSE not installed';
-    if (state.skseStatus == 'missing_dll') return 'SKSE missing dll';
-    if (state.skseStatus == 'missing_scripts') return 'SKSE missing scripts';
-    return 'SKSE off';
+    if (state.skseStatus == 'installed') {
+      return state.config.skse == 1 ? 'SKSE on' : 'SKSE off';
+    }
+    return 'SKSE not installed';
   }
 }
 
@@ -143,7 +145,7 @@ class FolderBrowserScreen extends StatelessWidget {
                           child: ElevatedButton(
                             onPressed: () async {
                               await FsService.requestFileAccess();
-                              state.hasFileAccess = await FsService.hasFileAccess();
+                              state.hasFileAccess = await FsService.probeStorage();
                               state.loadBrowser(state.currentPath);
                             },
                             style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
@@ -402,6 +404,29 @@ class ModsScreen extends StatelessWidget {
                     );
                   },
                 ),
+              // Reference (~line 4916): when SKSE plugin DLLs exist they are
+              // listed under their own "SKSE plugins" section header, after
+              // the mod rows — this is the separator between mods and
+              // plugins on this screen.
+              if (state.sksePlugins.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+                  child: Text(
+                    'SKSE plugins',
+                    style: cinzel(size: 15, color: Tokens.gold),
+                  ),
+                ),
+                for (final name in state.sksePlugins)
+                  NordicCheckRow(
+                    label: name,
+                    value: !state.sksePluginOff.contains(name),
+                    // Reference: the DLL rows are tickable only while the SKSE
+                    // toggle is on (ref ~line 4923: tick ptr = skse_on ? .. : 0).
+                    onChanged: state.config.skse == 1
+                        ? (v) => state.toggleSksePlugin(name, v)
+                        : null,
+                  ),
+              ],
               const NordicNote('Loose files in Data stay active. Switching a mod off unticks its plugins in Data files.'),
               if (state.skseStatus != 'installed') ...[
                 const NordicNote('Requires SKSE'),
@@ -731,7 +756,13 @@ class SKSEScreen extends StatelessWidget {
               switch (state.skseStatus) {
                 'installed' => Column(
                   children: [
-                    const NordicNote('Installed'),
+                    // Reference (~line 3792): the "Installed" row carries the
+                    // SKSE on/off toggle (bound to the skse config key).
+                    NordicCheckRow(
+                      label: 'Installed',
+                      value: state.config.skse == 1,
+                      onChanged: (v) => state.setSkse(v),
+                    ),
                     const NordicNote('SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder.'),
                   ],
                 ),
@@ -769,24 +800,25 @@ class SKSEScreen extends StatelessWidget {
                     onPressed: state.config.folder.isEmpty
                         ? null
                         : () async {
-                            // F54: download -> extract into the game folder ->
-                            // remove the archive -> re-check status. The Java
-                            // unzip is path-traversal safe (canonical-path per
-                            // entry).
+                            // Reference (~line 3770): "Download SKSE" fetches
+                            // skse_1_07_03.7z from skse.silverlock.org/beta and
+                            // unpacks it into the game folder, then the SKSE
+                            // toggle is forced on and saved (ref ~line 3744).
+                            // The Java extractors are path-traversal safe
+                            // (canonical-path check per entry).
                             final zipPath =
-                                '${state.config.folder}/skse_1_9_32.zip';
+                                '${state.config.folder}/skse_1_07_03.7z';
                             final ok = await FsService.download(
-                              'https://skse.silverlock.org/skse_1_9_32.zip',
+                              'https://skse.silverlock.org/beta/skse_1_07_03.7z',
                               zipPath,
                             );
                             if (ok) {
-                              await FsService.unzip(
+                              await FsService.un7z(
                                   zipPath, state.config.folder);
                               final zip = File(zipPath);
                               if (await zip.exists()) await zip.delete();
                             }
-                            await state.detectSKSE(force: true);
-                            state.notifyListeners();
+                            await state.afterSkseInstall();
                           },
                     style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
                     child: Text('Download SKSE', style: cinzel(color: Tokens.playText)),

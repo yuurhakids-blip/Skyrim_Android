@@ -16,6 +16,20 @@ class FsService {
     }
   }
 
+  // Ground-truth storage probe: the host actually tries to list the primary
+  // external storage root. Used instead of hasFileAccess() alone because
+  // isExternalStorageManager() is not reliable across Android versions /
+  // targetSdk combinations (a targetSdk-29 app may have the legacy storage
+  // view without the manager flag). Returns false when the probe channel is
+  // unavailable.
+  static Future<bool> probeStorage() async {
+    try {
+      return await _channel.invokeMethod<bool>('probeStorage') ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
   // Request full file access permission
   static Future<void> requestFileAccess() async {
     try {
@@ -243,6 +257,20 @@ class FsService {
     try {
       final result = await _channel.invokeMethod<bool>(
           'unzip', {'zip': zipPath, 'dest': destDir});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
+  // Extract a 7z archive into destDir. Reference 0.60.4 downloads SKSE as
+  // skse_1_07_03.7z (skse.silverlock.org/beta) and unpacks it into the game
+  // folder; the Java side uses commons-compress SevenZFile with the same
+  // path-traversal guard as unzip().
+  static Future<bool> un7z(String zipPath, String destDir) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+          'un7z', {'zip': zipPath, 'dest': destDir});
       return result ?? false;
     } on PlatformException catch (_) {
       return false;

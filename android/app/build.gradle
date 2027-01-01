@@ -58,4 +58,10 @@ flutter {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    // 7z extraction for the SKSE download flow (reference 0.60.4 fetches
+    // skse_1_07_03.7z from skse.silverlock.org/beta and unpacks it into the
+    // game folder). commons-compress provides SevenZFile; xz provides the
+    // LZMA2 codec it needs.
+    implementation 'org.apache.commons:commons-compress:1.26.1'
+    implementation 'org.tukaani:xz:1.9'
 }

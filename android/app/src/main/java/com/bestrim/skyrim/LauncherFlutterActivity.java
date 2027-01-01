@@ -98,6 +98,9 @@ public class LauncherFlutterActivity extends FlutterActivity {
                         case "hasFileAccess":
                             result.success(hasFileAccess());
                             break;
+                        case "probeStorage":
+                            result.success(probeStorage());
+                            break;
                         case "requestFileAccess":
                             requestFileAccess();
                             result.success(null);
@@ -145,6 +148,9 @@ public class LauncherFlutterActivity extends FlutterActivity {
                         case "unzip":
                             result.success(unzip(call.argument("zip"), call.argument("dest")));
                             break;
+                        case "un7z":
+                            result.success(un7z(call.argument("zip"), call.argument("dest")));
+                            break;
                         case "getScreenSize":
                             result.success(getScreenSize());
                             break;
@@ -180,6 +186,27 @@ public class LauncherFlutterActivity extends FlutterActivity {
             return Environment.isExternalStorageManager();
         }
         return true; /* legacy storage: system-granted */
+    }
+
+    // Storage capability probe: actually try to list the primary external
+    // storage root. This is the ground truth across Android versions —
+    // isExternalStorageManager() alone is not reliable (a targetSdk-29 app
+    // with requestLegacyExternalStorage may have the legacy view without the
+    // manager flag, and vice versa). Dart uses this to decide whether to show
+    // the "grant storage access" banner/prompt. Reference 0.60.4 behaves the
+    // same way in effect: it simply tries to read the folder and reports
+    // "Cannot read this folder" when access is missing.
+    private boolean probeStorage() {
+        try {
+            File root = Environment.getExternalStorageDirectory();
+            File[] entries = root.listFiles();
+            if (entries == null) return false;
+            // An empty listing on a non-empty device volume means we were
+            // denied; a successful list (even empty) means access works.
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void requestFileAccess() {
@@ -415,6 +442,42 @@ public class LauncherFlutterActivity extends FlutterActivity {
             }
             return true;
         } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // Extract a 7z archive into destDir (reference 0.60.4 downloads SKSE as
+    // skse_1_07_03.7z from skse.silverlock.org/beta and unpacks it into the
+    // game folder). Same path-traversal guard as unzip(): every entry's
+    // canonical path must stay under destDir.
+    private boolean un7z(String zipPath, String destDir) {
+        if (zipPath == null || destDir == null) return false;
+        File dest = new File(destDir);
+        if (!dest.exists() && !dest.mkdirs()) return false;
+        try (org.apache.commons.compress.archivers.sevenz.SevenZFile zf =
+                new org.apache.commons.compress.archivers.sevenz.SevenZFile(new File(zipPath))) {
+            String destCanonical = dest.getCanonicalPath() + File.separator;
+            for (org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry entry : zf.getEntries()) {
+                File out = new File(dest, entry.getName());
+                if (!out.getCanonicalPath().startsWith(destCanonical)) {
+                    continue; // skip path traversal
+                }
+                if (entry.isDirectory()) {
+                    out.mkdirs();
+                    continue;
+                }
+                out.getParentFile().mkdirs();
+                try (java.io.InputStream in = zf.getInputStream(entry);
+                     FileOutputStream fout = new FileOutputStream(out)) {
+                    byte[] buf = new byte[8192];
+                    int len;
+                    while ((len = in.read(buf)) > 0) {
+                        fout.write(buf, 0, len);
+                    }
+                }
+            }
+            return true;
+        } catch (Exception e) {
             return false;
         }
     }

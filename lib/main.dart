@@ -40,8 +40,37 @@ class LauncherApp extends StatelessWidget {
   }
 }
 
-class LauncherRoot extends StatelessWidget {
+class LauncherRoot extends StatefulWidget {
   const LauncherRoot({super.key});
+
+  @override
+  State<LauncherRoot> createState() => _LauncherRootState();
+}
+
+class _LauncherRootState extends State<LauncherRoot>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Re-check storage access: on Android 11+ the user grants
+      // "All files access" in Settings and returns — the process is not
+      // restarted, so without this re-check the banner would stay and the
+      // folder browser would look broken until a full restart.
+      context.read<LauncherState>().recheckFileAccess();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +94,12 @@ class LauncherRoot extends StatelessWidget {
                     : 'EN',
                 onLangTap: () => _showLanguageDialog(context, state),
               ),
+              // Storage access warning: Android 11+ (incl. 13) ignore
+              // requestLegacyExternalStorage and require "All files access"
+              // (MANAGE_EXTERNAL_STORAGE) to reach the game folder. Reference
+              // 0.60.4 carries that permission. Without it the folder browser
+              // cannot read Data/Skyrim.esm, so Play/Continue stay disabled.
+              if (!state.hasFileAccess) _buildStorageBanner(context, state),
               // Tabs
               NordicTabs(
                 tabs: tabs,
@@ -126,6 +161,39 @@ class LauncherRoot extends StatelessWidget {
     );
   }
 
+  // Tappable banner shown while all-files access is missing. Opens the system
+  // "All files access" page; the StorageAccessGate re-checks on resume.
+  Widget _buildStorageBanner(BuildContext context, LauncherState state) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          await FsService.requestFileAccess();
+          state.hasFileAccess = await FsService.probeStorage();
+          state.notifyListeners();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(border: Border.all(color: Tokens.gold, width: 1)),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons(folder_open, color: Tokens.gold, size: 18), size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Storage access needed — tap to allow "All files access" '
+                  'so the game folder can be read.',
+                  style: jost(size: 12, color: Tokens.text),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTabContent(BuildContext context, LauncherState state) {
     if (state.currentSubmenu.isNotEmpty) {
       return _buildSubmenu(context, state);
@@ -165,16 +233,71 @@ class LauncherRoot extends StatelessWidget {
   }
 
   Future<void> _launchGame(BuildContext context, LauncherState state, {required bool continue_}) async {
+    // Safety net: the footer buttons are disabled until a valid folder is
+    // chosen, but guard against races (folder removed while the launcher was
+    // open) so a tap never silently does nothing.
+    if (state.config.folder.isEmpty || !state.isSkyrimFolder) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Tokens.bg,
+            title: Text('No game folder', style: cinzel(size: 18, color: Tokens.gold)),
+            content: Text(
+              'Choose the Skyrim folder first (the folder that contains '
+              'Data/Skyrim.esm).',
+              style: jost(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('OK', style: jost(color: Tokens.gold)),
+              ),
+            ],
+          ),
+        );
+      }
+      return;
+    }
     // Signing cert check
     final official = await FsService.checkSignature();
     if (!official && context.mounted) {
       final proceed = await _showModifiedCopyDialog(context);
       if (!proceed) return;
     }
-    // Storage access: re-check, but do NOT interrupt the launch with the
-    // settings page (reference 0.60.4 launches regardless). Granting access is
-    // handled by the first-launch prompt and the folder browser's button.
-    state.hasFileAccess = await FsService.hasFileAccess();
+    // Storage access: probe for real. If access is missing, offer to open
+    // the system "All files access" page instead of failing silently — on
+    // Android 11+ this is the only reliable way to reach the game folder.
+    state.hasFileAccess = await FsService.probeStorage();
+    if (!state.hasFileAccess && context.mounted) {
+      final grant = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Tokens.bg,
+          title: Text('Storage access needed', style: cinzel(size: 18, color: Tokens.gold)),
+          content: Text(
+            'The game folder cannot be read. Allow "All files access" for '
+            'Bestrim in the next screen, then return and try again.',
+            style: jost(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('Cancel', style: jost(color: Tokens.note)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('Grant access', style: jost(color: Tokens.gold)),
+            ),
+          ],
+        ),
+      );
+      if (grant == true) {
+        await FsService.requestFileAccess();
+      }
+      return;
+    }
+    state.notifyListeners();
     // Save configs. Reference saves before launching; if the write fails
     // (e.g. storage access revoked) surface it but still attempt the launch,
     // matching the reference's "launch regardless" behavior.

@@ -2369,5 +2369,96 @@ name-prefix mod grouping remain simplifications.
 
 ---
 
+## F72 — user-test round 2: storage access, SKSE status, Mods separator (2027-01-01)
+
+User test feedback (Android 13, clean install): (1) storage prompt/Play/Continue
+broken, (2) Mods shows "SKSE off" although SKSE is installed and stays off
+after entering/leaving the Mods submenu, (3) Mods screen needs the mods vs
+plugins separator like the reference, (4) "cek manifest juga".
+
+### Manifest check (decoded reference binary AXML)
+
+Decoded `analysis/apk_contents/0.60.4/AndroidManifest.xml` (custom AXML parser;
+aapt2 needs a full APK). Reference declares exactly: permissions INTERNET,
+MANAGE_EXTERNAL_STORAGE, READ_EXTERNAL_STORAGE, VIBRATE,
+WRITE_EXTERNAL_STORAGE; minSdk 29, targetSdk 29, compileSdk 34,
+platformBuild 34/14; requestLegacyExternalStorage=true; versionCode 191,
+versionName 0.60.4; SkyrimActivity (singleTask, sensorLandscape, 0x2ff4,
+0x32 softInput, alwaysRetainTaskState, preferMinimalPostProcessing) +
+LauncherActivity (fullSensor, 0xff0) + meta-data lib_name=main +
+activity-alias android.app.NativeActivity (LAUNCHER, exported).
+**Our manifest matches all of it 1:1** (version intentionally 0.12.12/212).
+No manifest change needed.
+
+Android 13 storage reality (docs): requestLegacyExternalStorage is only
+guaranteed on Android 10; on Android 11+ the reliable full-file path is
+MANAGE_EXTERNAL_STORAGE ("All files access" settings page). The port's flaw
+was trust in `isExternalStorageManager()` alone + no re-check when returning
+from Settings.
+
+### Storage access fixes
+
+- New `probeStorage` channel method: the host really lists
+  `Environment.getExternalStorageDirectory()` — ground truth across Android
+  versions/targetSdk combos. `hasFileAccess` state now uses the probe
+  (initialize, resume, banner tap, launch).
+- `LauncherRoot` is now a StatefulWidget with `WidgetsBindingObserver`: on
+  `resumed` it re-probes and reloads the browser when access just appeared
+  (user granted in Settings and came back — process is not restarted).
+- Persistent gold banner while access is missing (tap opens the settings
+  page); folder browser keeps its own banner + button.
+- `_launchGame` guards: no valid folder → explanatory dialog; no access →
+  dialog with a "Grant access" action that opens the settings page. A tap
+  can never silently do nothing anymore.
+
+### SKSE status fixes (root cause found)
+
+- **Root cause of "SKSE off although installed"**: `loadMods` called
+  `detectSKSE()` WITHOUT await and then `notifyListeners()` — the async
+  detection finished after the rebuild, so the UI kept the pre-detection
+  'unknown' state ("SKSE off"). Plus `config.skse` defaulted to 0.
+- **Reference default is 1 (ON)**: read the binary's .data initial value for
+  DAT_07afc638 (Ghidra 0x07afc638 − 0x100000 bias = file vaddr 0x079fc638,
+  inside .data; bias verified with the BL at Ghidra 0x078a7488 → file offset
+  0x077a7488 encodes B 0x077b8e18 exactly). Value = `01 00 00 00`. Port now
+  defaults `skse = 1`.
+- Reference toggle lifecycle reproduced:
+  - init (~line 1740): folder set && not installed && toggle on → force off
+    + save (`syncSkseToggle`) — this is what flips status when SKSE files
+    are deleted.
+  - SKSE screen "Installed" row carries the toggle (~line 3792) → new
+    `setSkse()` + NordicCheckRow on the SKSE screen.
+  - after launcher download/install (~line 3744): installed → force on +
+    save (`afterSkseInstall`).
+- **Detection cache persisted**: `skse_cache.txt` (app files dir:
+  folder\nstatus\ndetail), mirroring the reference's own detection cache
+  ("skse-detect: ... (cached)"). Entering the Mods screen force-revalidates
+  (two exists() checks — cheap), so a deleted SKSE file flips the status
+  immediately, as the user asked.
+- Main-screen Mods row value now exactly the reference formula (~line 4222):
+  `installed ? (toggle ? "SKSE on" : "SKSE off") : "SKSE not installed"` —
+  the dll/scripts detail only appears on the SKSE screen.
+
+### Mods separator ("SKSE plugins" section)
+
+Reference (~line 4916): when SKSE plugin DLLs exist, they are listed under a
+separate **"SKSE plugins"** section header after the mod rows — that is the
+mods-vs-plugins separator. Port: SKSE DLLs (Data/SKSE/Plugins/*.dll + loose
+Data/*.dll) moved out of the mod list into `sksePlugins`, rendered under a
+gold "SKSE plugins" header with tick rows; rows are tickable only while the
+SKSE toggle is on (~line 4923: tick ptr = skse_on ? .. : 0). Per-DLL tick
+state kept in `sksePluginOff` (reference DAT_0892c950 analog).
+
+### SKSE download → 7z (reference parity)
+
+Reference downloads `https://skse.silverlock.org/beta/skse_1_07_03.7z`
+(strings @0x334d5) and unpacks into the game folder. The port's old
+`skse_1_9_32.zip` URL was invented and java.util.zip cannot read 7z. Added:
+commons-compress 1.26.1 + org.tukaani:xz 1.9 deps, Java `un7z` channel
+method (SevenZFile, same canonical-path traversal guard as unzip), Dart
+`FsService.un7z`, SKSE screen now uses the reference URL + un7z.
+
+---
+
 
 

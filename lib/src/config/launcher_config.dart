@@ -23,7 +23,12 @@ class LauncherConfig {
   String driver = 'opengl'; // dxvk removed; kept for compat
 
   // Booleans stored as 0/1
-  int skse = 0;
+  // Reference 0.60.4: the SKSE toggle (DAT_07afc638) defaults to 1 (ON) in
+  // .data — verified by reading the binary's .data initial value. The launcher
+  // then force-clears it to 0 at init when SKSE is not installed (ref
+  // FUN_078a5730 ~line 1740: "if folder && !installed && skse -> skse=0; save").
+  // So a fresh install with SKSE present shows "SKSE on" out of the box.
+  int skse = 1;
   int skseoff = 0;
   int modoff = 0;
   int modsinit = 0;
