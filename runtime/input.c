@@ -4,6 +4,20 @@
 #include "input.h"
 #include <SDL2/SDL.h>
 
+/* SDL game controllers (pad 0-3) */
+SDL_GameController *g_pads[4];
+
+/* Virtual pad state (keyboard/touch input) */
+VirtPad g_virt;
+
+/* Packet counter (incremented on any input change) */
+uint32_t g_packet;
+
+/* Nintendo button layout swap (A/B and X/Y) */
+int g_nintendo;
+
+void input_set_nintendo(int on) { g_nintendo = on; g_packet++; }
+
 /* Pad key states (0x81d57e0, 512 entries) — defined here (not in
  * gen/jni.c) so both lbgen OBJECT library and main SHARED library can see
  * the symbol. gen/jni.c declares it extern for Pad_nKey writes. */
@@ -72,6 +86,25 @@ static const struct { SDL_Keycode key; uint16_t bit; } k_keymap[] = {
  * game restart, like the reference. */
 int g_padmap[24];
 int g_padmap_loaded;
+
+void input_load_padmap(void) {
+    for (int i = 0; i < 24; i++) g_padmap[i] = 0;
+    g_padmap_loaded = 0;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/port/save/padmap.cfg", g_game_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[64];
+    while (fgets(line, sizeof line, f)) {
+        int action = -1, key = 0;
+        if (sscanf(line, "%d %d", &action, &key) == 2 &&
+            action >= 0 && action < 24) {
+            g_padmap[action] = key;
+        }
+    }
+    fclose(f);
+    g_padmap_loaded = 1;
+}
 
 static const uint16_t k_padmap_bits[24] = {
     0x2000, 0x1000, 0x8000, 0x4000, 0x200, 0x100, 0, 0,

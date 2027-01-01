@@ -15,11 +15,14 @@ static inline int pad_key_state(int keycode) {
 }
 
 extern SDL_GameController *g_pads[4];
-extern struct {
+
+typedef struct {
     uint16_t buttons;
     uint8_t lt, rt;
     int16_t lx, ly, rx, ry;
-} g_virt;
+} VirtPad;
+
+extern VirtPad g_virt;
 extern uint32_t g_packet;
 extern int g_nintendo;  /* swap A/B and X/Y on physical controllers */
 
