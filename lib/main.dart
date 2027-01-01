@@ -117,11 +117,17 @@ class _LauncherRootState extends State<LauncherRoot>
               // Footer. F74: taps always route through _footerTap — when the
               // button is dimmed it explains what is missing instead of being
               // unresponsive (an unresponsive Play was the top user complaint).
+              // F76 enable conditions match the reference exactly:
+              //  - Continue: enabled only when .ess save files exist in the
+              //    game's save dir (ref FUN_078b3d90, cached per folder).
+              //  - Play: always enabled (ref draws no disabled variant; an
+              //    invalid folder just hits the NOT-STARTED path, which the
+              //    port surfaces as the explanatory dialog).
               NordicFooter(
                 onContinue: () => _footerTap(context, state, continue_: true),
                 onPlay: () => _footerTap(context, state, continue_: false),
-                continueEnabled: state.config.folder.isNotEmpty && state.isSkyrimFolder,
-                playEnabled: state.isSkyrimFolder,
+                continueEnabled: state.hasSaves,
+                playEnabled: true,
               ),
             ],
           ),
@@ -234,8 +240,20 @@ class _LauncherRootState extends State<LauncherRoot>
   // what is missing instead of doing nothing; when enabled, launch.
   Future<void> _footerTap(BuildContext context, LauncherState state, {required bool continue_}) async {
     final folderOk = state.config.folder.isNotEmpty && state.isSkyrimFolder;
-    final enabled = continue_ ? folderOk : state.isSkyrimFolder;
-    if (!enabled) {
+    if (continue_) {
+      // Reference: Continue needs .ess saves (FUN_078b3d90). The ref button
+      // is simply unresponsive without them; the port explains instead.
+      if (!state.hasSaves) {
+        await _showNoSavesDialog(context);
+        return;
+      }
+      if (!folderOk) {
+        await _showNoFolderDialog(context);
+        return;
+      }
+    } else if (!state.isSkyrimFolder) {
+      // Reference: Play is always clickable; an invalid folder hits the
+      // NOT-STARTED path. The port explains what is missing.
       if (!state.hasFileAccess) {
         await _showStorageNeededDialog(context, state);
       } else {
@@ -244,6 +262,28 @@ class _LauncherRootState extends State<LauncherRoot>
       return;
     }
     await _launchGame(context, state, continue_: continue_);
+  }
+
+  Future<void> _showNoSavesDialog(BuildContext context) async {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tokens.bg,
+        title: Text('No save files', style: cinzel(size: 18, color: Tokens.gold)),
+        content: Text(
+          'Continue needs save files (.ess) in the game\'s save folder. '
+          'Use PLAY to start a new game first.',
+          style: jost(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('OK', style: jost(color: Tokens.gold)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showNoFolderDialog(BuildContext context) async {
@@ -357,12 +397,17 @@ class _LauncherRootState extends State<LauncherRoot>
         // Either way, continue to launch.
       }
     }
+    // F76: record the Play/Continue choice exactly like the reference —
+    // FUN_078b5fa4 sets DAT_08af64cc = (button != Play) and FUN_078b4714
+    // writes it as "port\tcontinue\t%d" in launcher_ini.txt. ui_fps is the
+    // SAME for both buttons in the reference (the old port deviation that
+    // zeroed it for Continue is removed).
+    state.launcherIni.continue_ = continue_ ? 1 : 0;
     // Launch
     final extras = state.config.computeLaunchExtras(
       screenW: state.screenW,
       screenH: state.screenH,
     );
-    extras['ui_fps'] = continue_ ? 0 : state.config.fps; // Continue doesn't show FPS
     try {
       await FsService.launchGame(path: state.config.folder, extras: extras);
     } catch (e) {

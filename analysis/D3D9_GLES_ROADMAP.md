@@ -2688,5 +2688,93 @@ LOG line so the offending call is visible in logcat. Syntax-checked clean
 
 ---
 
+## F76 — Play/Continue deep-RE vs reference 0.60.4 + 1:1 implementation (2027-01-02)
+
+User directive: analyse how Play/Continue work in the reference and
+implement them identically. Evidence: launcher monolith decompile
+(FUN_078b5fa4 handler, FUN_078a7438 footer), fresh llvm-objdump
+disassemblies (FUN_078a18a0 intent builder, FUN_078b3d90 save scan,
+FUN_078b4714 ini writer), reference .rodata strings.
+
+### Reference flow (decoded)
+
+`FUN_078b5fa4(param_1)` — param_1: 0 = Play, 1 = Continue. Both buttons
+run the IDENTICAL sequence; the ONLY functional difference is the flag:
+
+1. Signature check (FUN_0789f504): modified copy → modified-copy screen,
+   NOT STARTED.
+2. Storage access check (FUN_078a0334): denied → prompt UI (FUN_078a04cc)
+   + abort; granted/-1 → continue.
+3. "writing the load order and config files": folder set → FUN_078ae260 /
+   FUN_078ae9c4 (conditional) / FUN_078aec20, then FUN_078ad5f8 (cfg save).
+4. `DAT_08af64cc = (param_1 != 0)` — THE Play/Continue difference.
+5. FUN_078b4714 — writes launcher_ini.txt (fprintf sequence incl.
+   `port\tcontinue\t%d` — verified: the flag is read exactly once there,
+   file offset 0x89f64cc) + adv.txt + removes legacy files.
+6. Language check (FUN_078b6340): missing files → dialog state
+   (DAT_088f5418=1), "NOT STARTED" until answered; English-fallback flag
+   DAT_08af6ad4 computed (are English string files present?).
+7. Build the intent (FUN_078a18a0) and startActivity; "the launcher closes
+   now".
+
+### Button enable conditions (decoded)
+
+- **Continue** = FUN_078b3d90(): folder set AND a `.ess` file exists in
+  `<folder>/port/save/Documents/My Games/Skyrim/Saves` (opendir/readdir,
+  strrchr '.', strcasecmp ".ess"; result CACHED per folder — rescanned only
+  on folder change; the launcher closes after launch so the cache is
+  per-session). Disabled → drawn dark, click unresponsive.
+- **Play** = always enabled (no disabled variant drawn; hit-test click →
+  the flow above; invalid folder → NOT STARTED path).
+
+### Intent extras (complete list, FUN_078a18a0)
+
+`game` (string, folder), `driver_dir`, `driver_lib` (strings — external
+D3D9 driver; NULL/empty are SKIPPED by the builder), `bbW`, `bbH`,
+`ui_fps`, `ui_touch`, `ui_nintendo`, `ui_native`, `ui_lookmode`, `ui_gyro`,
+`ui_ctxvis`, `ui_badges`, `ui_tint`, `ui_icons`, `ui_btnlook`. Target class:
+`com.tj.skyrim.SkyrimActivity` (port: com.bestrim.skyrim.SkyrimActivity).
+SkyrimActivity (ref, decompiled) reads: game, bbW, bbH, ui_native,
+ui_lookmode, ui_gyro, ui_fps, ui_ctxvis, ui_badges, ui_tint, ui_icons,
+ui_btnlook — it IGNORES ui_touch/ui_nintendo/driver_dir/driver_lib (dead
+extras even in the reference).
+
+`port\tcontinue` consumers: the game does NOT read launcher_ini.txt (no
+gen/ references; GetPrivateProfile* shims serve the game's own .ini files).
+The runtime logs "launch options (save/launcher_ini.txt as written for this
+launch)" — the flag is launcher-side state (and future runtime use); nothing
+in the shipped game branches on it.
+
+### Port deviations found & fixed
+
+1. **Continue enable**: port used "folder valid"; reference requires .ess
+   saves. → `LauncherState.checkSaves()` scans the save dir (cached per
+   folder; rescanned on init / folder change / resume — resume covers
+   "played and created saves" since the port launcher stays alive whereas
+   the reference restarts). Footer `continueEnabled: state.hasSaves`.
+2. **`port\tcontinue` never written**: port's LauncherIni already models the
+   key; `_launchGame` now sets `launcherIni.continue_ = continue_ ? 1 : 0`
+   before saveConfigs (written as `port\tcontinue\t%d`).
+3. **ui_fps deviation removed**: port zeroed ui_fps for Continue; the
+   reference sends the SAME fps config for both buttons.
+4. **ui_touch/ui_nintendo added** to extras (intent parity; ignored by the
+   activity in both ref and port).
+5. **driver_dir/driver_lib not sent** — documented deviation (port D3D9 is
+   built in; ref skips empty extras anyway).
+6. **Play always enabled** (ref parity) — the dimmed state is gone; invalid
+   folder/access now surfaces the explanatory dialogs on tap (F74 UX kept).
+7. Continue-without-saves tap → explanatory dialog (ref: unresponsive —
+   documented UX improvement).
+
+### Still open (documented, non-critical)
+
+- Language dialog: ref blocks launch until answered ("NOT STARTED"); port
+  shows the dialog then launches either way (English option sets lang=0).
+  Close but not identical.
+- launcher_ini.txt missing `prof`/`fastcores` keys the ref writes (adv.txt
+  settings mirrored into the ini) — separate gap, not Play/Continue.
+
+---
+
 
 

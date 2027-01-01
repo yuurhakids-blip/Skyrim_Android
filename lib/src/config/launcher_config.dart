@@ -389,6 +389,13 @@ class LauncherConfig {
       'game': folder,
       'bbW': w,
       'bbH': h,
+      // F76: reference sends ui_touch/ui_nintendo too (FUN_078a18a0 extra
+      // list). SkyrimActivity ignores both in the reference and the port —
+      // sent for intent parity only. driver_dir/driver_lib are NOT sent:
+      // they pointed at the reference's external D3D9 driver; the port has
+      // D3D9 built in (the ref skips NULL/empty extras anyway).
+      'ui_touch': touch,
+      'ui_nintendo': nintendo,
       'ui_native': nativeui,
       // F54: look mode = no-analog control mode (0 Off / 1 Mode 1 / 2 Mode 2,
       // same 0/1/2 domain as touch.cfg's noanalog field).

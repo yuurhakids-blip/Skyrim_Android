@@ -31,6 +31,38 @@ class LauncherState extends ChangeNotifier {
   final List<String> _submenuStack = <String>[];
   String get currentSubmenu => _submenuStack.isEmpty ? '' : _submenuStack.last;
 
+  // F76: Continue-button enable condition (reference FUN_078b3d90):
+  // .ess save files must exist in <folder>/port/save/Documents/My Games/
+  // Skyrim/Saves. The reference caches the result per folder and rescans
+  // only when the folder changes (its launcher closes after launch, so the
+  // cache is effectively per-session); the port rescans on init, folder
+  // change, and app resume (returning from the game may have created
+  // saves).
+  bool hasSaves = false;
+  String? _savesScannedFolder;
+
+  Future<void> checkSaves() async {
+    if (config.folder.isEmpty) {
+      hasSaves = false;
+      _savesScannedFolder = null;
+      return;
+    }
+    if (_savesScannedFolder == config.folder) return; // cached (ref behavior)
+    _savesScannedFolder = config.folder;
+    hasSaves = false;
+    try {
+      final dir = Directory(
+          '${config.folder}/port/save/Documents/My Games/Skyrim/Saves');
+      if (!await dir.exists()) return;
+      await for (final e in dir.list()) {
+        if (e is File && e.path.toLowerCase().endsWith('.ess')) {
+          hasSaves = true;
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   // Mod list cache
   List<ModInfo> mods = <ModInfo>[];
   bool modsLoaded = false;
@@ -207,6 +239,7 @@ class LauncherState extends ChangeNotifier {
     // toggle sync has a real status to act on.
     await detectSKSE();
     await syncSkseToggle();
+    await checkSaves(); // F76: Continue-button state (ref FUN_078b3d90)
     await loadPadMap();
     await loadBrowser(currentPath);
     notifyListeners();
@@ -223,6 +256,11 @@ class LauncherState extends ChangeNotifier {
       // Access just appeared: reload the browser so the user can navigate.
       await loadBrowser(currentPath);
     }
+    // F76: rescan saves on resume — returning from the game may have created
+    // .ess files (the reference launcher closes after launch, so its save
+    // cache is per-session; a resume is the port's equivalent of a restart).
+    _savesScannedFolder = null;
+    await checkSaves();
     notifyListeners();
   }
 
@@ -375,6 +413,8 @@ class LauncherState extends ChangeNotifier {
       pluginsLoaded = false;
       modsLoaded = false;
       _skseCacheFolder = null;
+      _savesScannedFolder = null; // F76: ref rescans saves on folder change
+      checkSaves().then((_) => notifyListeners());
     }
     saveConfigs().then((_) => loadConfigs());
     statusText = 'Skyrim folder saved:\n$currentPath';
