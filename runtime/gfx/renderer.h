@@ -319,6 +319,21 @@ public:
         (void)mode; (void)startOffset; (void)count; (void)glIndexType;
     }
 
+    /* [P] Port-owned surface blit (F52): StretchRect GPU->GPU path. Ref
+     * uses renderer slot26 (0x77ee28c, not yet decoded; device caller
+     * FUN_077cc6f8 passes src/dst GL names + dst rect + filter flag).
+     * glBlitFramebuffer provides the same observable behavior for
+     * format-compatible surfaces (scaling + NEAREST/LINEAR). Rects are
+     * pixel coords; returns false on GL failure. */
+    virtual bool blitSurface(unsigned srcGl, int srcL, int srcT, int srcW,
+                             int srcH, unsigned dstGl, int dstL, int dstT,
+                             int dstW, int dstH, bool linear) {
+        (void)srcGl; (void)srcL; (void)srcT; (void)srcW; (void)srcH;
+        (void)dstGl; (void)dstL; (void)dstT; (void)dstW; (void)dstH;
+        (void)linear;
+        return false;
+    }
+
     /* [V] Slot 33 (0x108): ST = 0x77efe6c: this+0xe00 = arg1;
      * *(u8*)(this+0xe04) = arg2. */
     virtual void setVertexState(unsigned value, bool flag) {

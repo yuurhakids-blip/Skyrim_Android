@@ -65,6 +65,9 @@ public:
     void retireDeclPool(unsigned handle) override;
     void drawIndexed(int mode, unsigned startOffset, unsigned count,
                      unsigned glIndexType) override;
+    bool blitSurface(unsigned srcGl, int srcL, int srcT, int srcW, int srcH,
+                     unsigned dstGl, int dstL, int dstT, int dstW, int dstH,
+                     bool linear) override;
     void slot20(unsigned textureHandle) override;
     void slot21(unsigned unit, const void* state) override;
     void slot22(unsigned unit, unsigned handle) override;

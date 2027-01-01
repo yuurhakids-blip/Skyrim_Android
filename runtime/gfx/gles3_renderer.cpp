@@ -683,6 +683,48 @@ void GLES3Renderer::drawIndexed(int mode, unsigned startOffset,
     glDrawElements(glMode, (GLsizei)count, glIndexType, offsetPtr);
 }
 
+// Port-owned surface blit (F52): StretchRect GPU->GPU. Temp read/write
+// FBOs around glBlitFramebuffer (color only), restoring the previous
+// framebuffer binding. Format-incompatible pairs fail the blit (GL error
+// + incomplete status) — reported as false; the caller (device) leaves the
+// surfaces untouched in that case.
+bool GLES3Renderer::blitSurface(unsigned srcGl, int srcL, int srcT, int srcW,
+                                int srcH, unsigned dstGl, int dstL, int dstT,
+                                int dstW, int dstH, bool linear) {
+    if (!srcGl || !dstGl || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
+        return false;
+    }
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+
+    GLuint readFbo = 0, writeFbo = 0;
+    glGenFramebuffers(1, &readFbo);
+    glGenFramebuffers(1, &writeFbo);
+    bool ok = false;
+    if (readFbo && writeFbo) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                               GL_TEXTURE_2D, srcGl, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, writeFbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                               GL_TEXTURE_2D, dstGl, 0);
+        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glBlitFramebuffer(srcL, srcT, srcL + srcW, srcT + srcH,
+                              dstL, dstT, dstL + dstW, dstT + dstH,
+                              GL_COLOR_BUFFER_BIT,
+                              linear ? GL_LINEAR : GL_NEAREST);
+            ok = glGetError() == GL_NO_ERROR;
+        }
+    }
+    glDeleteFramebuffers(1, &readFbo);
+    glDeleteFramebuffers(1, &writeFbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, prevFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    return ok;
+}
+
 // Slot 20 (0x77ed518): generate mipmaps for a registered texture handle.
 void GLES3Renderer::slot20(unsigned handle) {
     TextureEntry* texture = resolveTexture(handle);

@@ -1516,9 +1516,67 @@ HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9*,
                                    IDirect3DBaseTexture9*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9*,
-                                         IDirect3DSurface9*) {
-    return D3DERR_NOTAVAILABLE;
+// GetRenderTargetData — ref FUN_077cc52c (device slot 32, F52): src must
+// be GPU-backed (field04 != 0), dst must be CPU-backed (field04 == 0),
+// scaled sizes must match; ref allocates/zeroes the dst CPU level data
+// (rows*pitch) and reads the src texture into it via renderer slot25.
+// Port: glReadPixels through a temp FBO into the dst surface mirror
+// (RGBA8 direct; 16-bit formats converted from an RGBA temp).
+HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,
+                                         IDirect3DSurface9* pDestSurface) {
+    D3D9SurfaceWrapper* srcH = pRenderTarget
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pRenderTarget) : nullptr;
+    D3D9SurfaceWrapper* dstH = pDestSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pDestSurface) : nullptr;
+    D3D9Surface* src = srcH ? srcH->surface() : nullptr;
+    D3D9Surface* dst = dstH ? dstH->surface() : nullptr;
+    if (!src || !dst) return D3DERR_INVALIDCALL;
+    if (!src->glTexture) return D3DERR_INVALIDCALL;  // src must be GPU
+    if (dst->glTexture) return D3DERR_INVALIDCALL;   // dst must be CPU
+    if (dst->width != src->width || dst->height != src->height) {
+        return D3DERR_INVALIDCALL;
+    }
+
+    uint32_t bpp = surfaceBytesPerPixel(dst->format);
+    uint32_t pitch = dst->width * bpp;
+    uint32_t bytes = pitch * dst->height;
+    if (!dst->mirror || dst->mirrorPitch != pitch) {
+        free(dst->mirror);
+        dst->mirror = (uint8_t*)malloc(bytes ? bytes : 1);
+        if (!dst->mirror) return D3DERR_OUTOFVIDEOMEMORY;
+        dst->mirrorPitch = pitch;
+    }
+    memset(dst->mirror, 0, bytes);
+
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           src->glTexture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        if (bpp == 4) {
+            glReadPixels(0, 0, (GLsizei)src->width, (GLsizei)src->height,
+                         GL_RGBA, GL_UNSIGNED_BYTE, dst->mirror);
+        } else {
+            // 16-bit destination: read RGBA into a temp, convert to 565.
+            std::vector<uint8_t> tmp((size_t)src->width * src->height * 4);
+            glReadPixels(0, 0, (GLsizei)src->width, (GLsizei)src->height,
+                         GL_RGBA, GL_UNSIGNED_BYTE, tmp.data());
+            uint16_t* out16 = (uint16_t*)dst->mirror;
+            uint32_t px = src->width * src->height;
+            for (uint32_t i = 0; i < px; ++i) {
+                uint8_t r = tmp[i * 4], g = tmp[i * 4 + 1], b = tmp[i * 4 + 2];
+                out16[i] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            }
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    glDeleteFramebuffers(1, &fbo);
+    dst->mirrorValid = true;
+    dst->locked = false;
+    return D3D_OK;
 }
 // GetFrontBufferData — ref slot 33 = shared stub 0x779f4fc (mov w0,wzr;
 // ret): returns D3D_OK without touching the destination surface (F51).
@@ -1529,13 +1587,108 @@ HRESULT D3D9Device::GetFrontBufferData(UINT iSwapChain,
     (void)iSwapChain; (void)pDestSurface;
     return D3D_OK;
 }
-HRESULT D3D9Device::StretchRect(IDirect3DSurface9*, const RECT*,
-                                 IDirect3DSurface9*, const RECT*,
-                                 D3DTEXTUREFILTERTYPE) {
-    return D3DERR_NOTAVAILABLE;
+// StretchRect — ref FUN_077cc6f8 (device slot 34, F52): null src/dst ->
+// INVALIDCALL; src must be GPU (field04 != 0). GPU->GPU: renderer slot26
+// blit (src/dst GL names + dst rect + filter==LINEAR flag), rtDirty_ |= 3,
+// success flag at device+0x33c4 (port: skipped), return D3D_OK /
+// INVALIDCALL by blit result. GPU->CPU: dstRect must be null and src must
+// not be depth; delegates to device slot32 (GetRenderTargetData).
+// Port GPU->GPU uses blitSurface (glBlitFramebuffer) and honors BOTH
+// rects — the ref passes only the dst rect to slot26 (src-rect handling
+// inside slot26 0x77ee28c undecoded); documented deviation.
+HRESULT D3D9Device::StretchRect(IDirect3DSurface9* pSourceSurface,
+                                 const RECT* pSourceRect,
+                                 IDirect3DSurface9* pDestSurface,
+                                 const RECT* pDestRect,
+                                 D3DTEXTUREFILTERTYPE Filter) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    D3D9SurfaceWrapper* srcH = pSourceSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pSourceSurface) : nullptr;
+    D3D9SurfaceWrapper* dstH = pDestSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pDestSurface) : nullptr;
+    D3D9Surface* src = srcH ? srcH->surface() : nullptr;
+    D3D9Surface* dst = dstH ? dstH->surface() : nullptr;
+    if (!src || !dst) return D3DERR_INVALIDCALL;
+    if (!src->glTexture) return D3DERR_INVALIDCALL;
+
+    if (dst->glTexture) {
+        // GPU -> GPU
+        int sl = 0, st = 0, sw = (int)src->width, sh = (int)src->height;
+        if (pSourceRect) {
+            sl = pSourceRect->left; st = pSourceRect->top;
+            sw = pSourceRect->right - pSourceRect->left;
+            sh = pSourceRect->bottom - pSourceRect->top;
+            if (sw <= 0 || sh <= 0) return D3DERR_INVALIDCALL;
+        }
+        int dl = 0, dt = 0, dw = (int)dst->width, dh = (int)dst->height;
+        if (pDestRect) {
+            dl = pDestRect->left; dt = pDestRect->top;
+            dw = pDestRect->right - pDestRect->left;
+            dh = pDestRect->bottom - pDestRect->top;
+            if (dw <= 0 || dh <= 0) return D3DERR_INVALIDCALL;
+        }
+        bool ok = renderer_->blitSurface(src->glTexture, sl, st, sw, sh,
+                                          dst->glTexture, dl, dt, dw, dh,
+                                          Filter == D3DTEXF_LINEAR);
+        rtDirty_ |= 3;
+        return ok ? D3D_OK : D3DERR_INVALIDCALL;
+    }
+
+    // GPU -> CPU (ref: dstRect must be null, src must not be depth)
+    if (pDestRect) return D3DERR_INVALIDCALL;
+    if (src->type == 2) return D3DERR_INVALIDCALL; // depth source
+    return GetRenderTargetData(pSourceSurface, pDestSurface);
 }
-HRESULT D3D9Device::ColorFill(IDirect3DSurface9*, const RECT*, D3DCOLOR) {
-    return D3DERR_NOTAVAILABLE;
+
+// ColorFill — ref FUN_078cc83c (device slot 35, F52): null surface ->
+// INVALIDCALL. GPU path (field04 != 0): binds the surface as RT slot 0
+// (slot23), ARGB -> floats /255, rect (or full surface) cleared via slot12
+// (mask=1 color-only, z=1.0), previous RT binding restored, rtDirty_ |= 3,
+// D3D_OK. Ref's pipeline-state sync (samePipe + slot28/slot10) skipped:
+// port slot10/slot28 are stubs. CPU path (field04 == 0): ref fills the
+// surface's CPU level data with the raw D3DCOLOR; the port has no
+// CPU-backed surfaces yet -> D3D_OK no-op (documented non-critical
+// difference; Skyrim's ColorFill targets are RT surfaces).
+HRESULT D3D9Device::ColorFill(IDirect3DSurface9* pSurface, const RECT* pRect,
+                                D3DCOLOR Color) {
+    if (!renderer_) return D3DERR_INVALIDCALL;
+    D3D9SurfaceWrapper* host = pSurface
+        ? dynamic_cast<D3D9SurfaceWrapper*>(pSurface) : nullptr;
+    D3D9Surface* surf = host ? host->surface() : nullptr;
+    if (!surf) return D3DERR_INVALIDCALL;
+
+    if (!surf->glTexture) return D3D_OK; // CPU path: no-op (see above)
+
+    float c[4] = {
+        (float)((Color >> 16) & 0xFF) / 255.0f,
+        (float)((Color >> 8) & 0xFF) / 255.0f,
+        (float)(Color & 0xFF) / 255.0f,
+        (float)((Color >> 24) & 0xFF) / 255.0f,
+    };
+
+    gfx::ClearRect r;
+    if (pRect) {
+        r.left = pRect->left;
+        r.top = pRect->top;
+        r.width = pRect->right - pRect->left;
+        r.height = pRect->bottom - pRect->top;
+    } else {
+        r.left = 0;
+        r.top = 0;
+        r.width = (int32_t)surf->width;
+        r.height = (int32_t)surf->height;
+    }
+
+    D3D9SurfaceWrapper* prevRt = rtCache_[0];
+    renderer_->slot23((int)surf->glTexture, 0, 0, 0);
+    renderer_->slot12(1, c, 1.0f, 0, &r, 1);
+    if (prevRt && prevRt->surface() && prevRt->surface()->glTexture) {
+        renderer_->slot23((int)prevRt->surface()->glTexture, 0, 0, 0);
+    } else {
+        renderer_->slot23(0, 0, 0, 0);
+    }
+    rtDirty_ |= 3;
+    return D3D_OK;
 }
 HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
                                                  IDirect3DSurface9**,

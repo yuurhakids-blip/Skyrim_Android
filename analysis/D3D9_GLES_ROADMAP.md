@@ -1484,3 +1484,92 @@ data.
       batches)
 - [ ] SetRenderState → renderer mask desired-state wiring (+0x858 etc.)
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+
+---
+
+## F52 — Batch 1: ColorFill + StretchRect + GetRenderTargetData + blitSurface (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses; r2 pdf saved to temp during session)
+
+| Slot | Function | Ref addr | Size |
+|------|----------|----------|------|
+| 32 | GetRenderTargetData | 0x77cc52c | ~120 instr |
+| 34 | StretchRect | 0x77cc6f8 | 324 B |
+| 35 | ColorFill | 0x77cc83c | 932 B |
+
+**GetRenderTargetData (FUN_077cc52c)**: src must be GPU (field04 != 0),
+dst must be CPU (field04 == 0), scaled sizes must match (checkerboard
+shifts via wrapper+0x20/+0x24, zero for normal surfaces); allocates/zeroes
+dst CPU level data (levelRows × levelRowPitch); reads src texture into it
+via renderer slot25 (vtable 0xc8). Success → 0; failure → 0x8876086c-0x45.
+
+**StretchRect (FUN_077cc6f8)**: null src/dst → INVALIDCALL; src field04
+required. GPU→GPU: `renderer_vtable[0xd0/8=26](srcField04, srcWrap+0x20,
+srcWrap+0x24, dstField04, dstWrap+0x20, dstWrap+0x24, dstRectProcessed*,
+filterIsLinear)` — note only the DST rect is passed (src-rect handling
+inside slot26 0x77ee28c undecoded); `rtDirty_ |= 3`; device+0x33c4 =
+success flag (0/-1); returns D3D_OK/INVALIDCALL by slot26 bit0.
+GPU→CPU: dstRect must be null, src must not be depth (formatIsDepth check),
+then delegates to device slot32 = GetRenderTargetData.
+
+**ColorFill (FUN_078cc83c)**: null surface → INVALIDCALL; byte(surface,
++0x2c) != 0 → INVALIDCALL (port: no equivalent flag). GPU path:
+`slot23(0, field04, wrap+0x20)` binds the target as RT slot 0; pipeline
+state sync (samePipe(device+0x37f8) + slot28 vtable 0xe0 + slot10 vtable
+0x50 viewport) — port slot10/28 stubs, skipped; ARGB → 4 floats /255
+(same NEON shuffle as Clear); rect = pRect ? {x1,y1,x2-x1,y2-y1} :
+{0,0,scaledW,scaledH}; `slot12(1, color, z=1.0, stencil=0, &rect, 1)`
+(color-only clear); rebind via surface+0x18→+4 (internal texture variant);
+`rtDirty_ |= 3`; D3D_OK. CPU path (field04==0): formatUnitBytes must be 4,
+not compressed; fills dst CPU level data (malloc pitch×height, zeroed if
+new) row-by-row with the raw D3DCOLOR (32-bit stores, rect columns).
+
+SDK checks: `RECT = {left, top, right, bottom}` (windows_base.h),
+`D3DTEXF_LINEAR = 2` (matches ref `cmp w5, #2`).
+
+### Implementation
+
+- Renderer port-owned `blitSurface(srcGl, srcRect, dstGl, dstRect, linear)`:
+  temp read/write FBOs + glBlitFramebuffer(GL_COLOR_BUFFER_BIT,
+  NEAREST/LINEAR), previous binding restored, false on GL failure. Ref
+  slot26 not decoded — glBlitFramebuffer is observably equivalent for
+  format-compatible surfaces.
+- GetRenderTargetData: size-match validation, glReadPixels via temp FBO
+  into dst mirror (RGBA8 direct; 16-bit converted from RGBA temp to 565),
+  mirror marked valid.
+- StretchRect: GPU→GPU → blitSurface (BOTH rects honored — ref passes only
+  dst rect; documented deviation), rtDirty_ |= 3, result → D3D_OK /
+  INVALIDCALL. GPU→CPU → dstRect-null + non-depth checks → delegate to
+  GetRenderTargetData.
+- ColorFill: GPU path → save rtCache_[0], slot23 bind target, slot12
+  color-only clear (rect or full), restore previous RT binding, rtDirty_
+  |= 3. CPU path → D3D_OK no-op (no CPU-backed surfaces in port).
+
+### Non-critical differences vs reference
+
+1. blitSurface uses temp FBOs per call (ref slot26 internals unknown);
+   format-incompatible blits fail (GL error) → INVALIDCALL.
+2. ColorFill restores the previous RT binding instead of leaving the
+   filled surface bound (ref rebinding side effect); device rtCache_ stays
+   consistent with renderer state.
+3. ColorFill CPU path is a no-op (ref fills invisible CPU copies; Skyrim's
+   ColorFill targets are RT surfaces).
+4. StretchRect src rect honored (ref: undecoded — may ignore it).
+5. device+0x33c4 success flag not replicated (no consumer found in port).
+
+### Verification
+
+NDK clang++ syntax-check clean: d3d9_device.cpp, gles3_renderer.cpp,
+d3d9_bridge.cpp. Runtime pending game data.
+
+### Remaining Batch 1 items
+
+- [ ] UpdateSurface (0x77cbe88 — CPU row blit / GPU path FUN_078d53a8)
+- [ ] UpdateTexture (0x77cc1c4 — hash cache + GPU upload)
+- [ ] Texture/shader wrapper vtable fixes (D3D9TextureWrapper/
+      D3D9VertexShader/D3D9PixelShader — ABI bug class)
+- [ ] CreateOffscreenPlainSurface (needed for GetRenderTargetData dst +
+      GetFrontBufferData flows)
+- [ ] SetRenderState → renderer mask desired-state wiring (+0x858 etc.)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+- [ ] renderer slot26 decode (StretchRect ref internals)
