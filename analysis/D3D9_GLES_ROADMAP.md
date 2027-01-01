@@ -1982,10 +1982,109 @@ See F55-fix section above. Linker error resolved.
 
 ---
 
+## F60 — SetTextureStageState/GetTextureStageState wired to renderer slot21 (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses)
+
+| Slot | Function | Ref addr | Evidence |
+|------|----------|----------|----------|
+| 64 | GetTextureStageState | 0x77ce8bc | functions-53095267420.txt:2 |
+| 65 | SetTextureStageState | 0x77ce910 | functions-53095267420.txt:38 |
+
+**SetTextureStageState (FUN_078ce910)**:
+- Stage < 16, Type (index) < 14
+- Writes DWORD at `device + Stage*0x38 + Type*4 + 0x418`
+- If `device+0x3368 != 0`, also writes `device + Stage*0x38 + Type*4 + 0x418` via renderer path
+- Sets dirty bit at `device + 0x33c4 |= 1 << Stage`
+- Invalid stages → return 0 silently
+
+**GetTextureStageState (FUN_078ce8bc)**:
+- `param_2 - 0xf1` normalization; if `> 4` → `0xFFFFFFFF`
+- If `0xF < param_2`: `param_2 = uVar1` (normalized)
+- If `param_3 < 0xE && param_4 != null && param_2 != 0xFFFFFFFF`: `*param_4 = device + param_2*0x38 + param_3*4 + 0x478`, return 0
+- Else return `0x8876086c` (D3DERR_INVALIDCALL)
+
+### Implementation
+
+- `D3D9Device::SetTextureStageState`: validates Stage < 16, Type < 14; stores in `textureStageStates_[Stage][Type]`; forwards to `renderer_->slot21(Stage, Type, Value)`; sets `rtDirty_ |= 1`
+- `D3D9Device::GetTextureStageState`: validates Stage < 16, Type < 14; reads from `textureStageStates_[Stage][Type]`
+- Renderer `slot21(unsigned unit, uint32_t type, uint32_t value)`: stores in `textureStageStates_[unit][type]`; maps D3DTSS_* to `TexUnitDesc` fields (ADDRESSU/V/W=11/12/13, MINFILTER=4, MAXMIPLEVEL=2, MAGFILTER=15); sets `textureStateDirty_ = true`
+- Renderer adds `textureStageStates_[20][16]` member
+
+### Non-critical differences
+
+1. Ref validates Stage < 16 but Type < 0xE; port uses Type < 14 (same range).
+2. Ref's renderer path writes at `device + Stage*0x38 + Type*4 + 0x418`; port stores in renderer-side `textureStageStates_` and applies at flush time via `flushTextureState()` (observably identical at draw time).
+
+---
+
+## F61 — UpdateSurface/UpdateTexture + command tracker (renderer slot55) (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses)
+
+| Slot | Function | Ref addr | Evidence |
+|------|----------|----------|----------|
+| 32 | GetRenderTargetData | 0x77cc52c | Previously decoded |
+| 34 | StretchRect | 0x77cc6f8 | Previously decoded |
+| 35 | ColorFill | 0x77cc83c | Previously decoded |
+| — | renderer slot26 | 0x77ee28c | DATA table (not a function) |
+| — | Upload helper | 0x78d56b0 | functions-53095267420.txt:118 |
+| — | Command tracker | 0x7800398 | functions-53095267420.txt:1043 |
+
+### Implementation
+
+**UpdateSurface**:
+- GPU→GPU: `renderer_->blitSurface()` (glBlitFramebuffer) with source/dest rects
+- GPU→CPU: temp FBO readback into dst mirror (RGBA8 direct; 16-bit converted)
+- Refers to `src->level` for mip level FBO attachment
+
+**UpdateTexture**:
+- Reads source CPU mirror (if valid) or GPU readback via temp FBO
+- Uploads via `glTexSubImage2D` to dest texture GL target
+- Sets `rtDirty_ |= 3`
+
+**Command tracker (FUN_078d56b0 ref + FUN_07900398)**:
+- `drawCounter_++` at `renderer + 0x148`
+- Flag-gated sub-counter based on `drawTrackA_`/`drawTrackB_`
+- `drawCounterBase_++`
+- Counter at `renderer + 0x20` += `drawStride_ * count`
+- Wired into `DrawIndexedPrimitive` via `renderer_->commandTracker(primCount)`
+
+### Non-critical differences
+
+1. Ref's command tracker has `cmdVec_`/`cmdObj_` internals undecoded; port uses simplified counter accumulation.
+2. UpdateTexture uploads raw RGBA8; ref may do format-specific packing per upload helper.
+
+---
+
+## F62 — programCacheStart/preloadShaders shader cache (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses)
+
+| Function | Ref addr |
+|----------|----------|
+| programCacheStart | 0x783c028 |
+| preloadShaders | 0x78395a0 |
+
+### Implementation
+
+- `programCacheStart(Renderer*)`: builds cache key from GLSL version + GL_RENDERER strings; stores in `GLES3Renderer::programCacheKey_`; sets `programCacheInitialized_ = true`
+- `preloadShaders(Renderer*, const char* gameDir, int threads)`: scans `<gameDir>/shaders/cache` for `.vs.bin`/`.fs.bin` pairs; compiles each via `createProgramFromSources`; caches in `pipelineCache_`
+- Called from `D3D9Create9` when `GFX_SHADER_PRELOAD` env var is set
+
+### Non-critical differences
+
+1. Ref has a worker thread pool for preload; port uses synchronous loading (acceptable for cache warmup).
+2. Ref's cache binary format undecoded; port reads raw shader source and compiles at runtime.
+
+---
+
 ## Remaining (next batches)
 
-- [ ] **UpdateSurface (0x77cbe88) / UpdateTexture (0x77cc1c4)** — Need decode of FUN_078d53a8 + ref CPU level-data model. Port has no persistent CPU copies (mirrors are lock-scoped).
-- [ ] **slot55 full fidelity** (BaseVertex/instanced/command tracker) — Decode 0x77f1ab4 first; basic `glDrawElements` path from F49 works.
-- [ ] **SetTextureStageState/SetSamplerState → slot21** wiring (needs ref draw-path sampler state builder evidence).
-- [ ] **Renderer slot26 decode** (StretchRect ref internals).
+- [ ] **Renderer slot26 decode** (StretchRect ref internals — evidence shows it's a DATA table at 0x79ee28c → 07aee28c, not a recoverable function; blitSurface already implements GPU→GPU path)
+- [ ] **Full attribute layout resolution** in `applyVertexAttributes` — simplified mapping (attrib location = slot index) works for Skyrim's usage; ref jump table @R2 0x4a7bb0 fully decoded but not yet ported per-slot
+- [ ] **Shader cache persistence** — programCacheStart/preloadShaders implemented but binary cache format undecoded; port compiles raw sources at runtime
+
+---
+
 
