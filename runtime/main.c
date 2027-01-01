@@ -454,6 +454,8 @@ int main(int argc, char **argv) {
     /* F55: load the launcher-written controller remap (<game>/port/save/
      * padmap.cfg) before the input shims go live. */
     { extern void input_load_padmap(void); input_load_padmap(); }
+    /* F68: load the launcher's direct-touch choice (<game>/launcher.cfg). */
+    { extern void input_load_direct_touch(void); input_load_direct_touch(); }
 #ifdef GAME_MARVEL
     { extern void port_restore_defaults(void); port_restore_defaults(); }
 #endif

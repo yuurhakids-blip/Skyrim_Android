@@ -35,6 +35,25 @@ int input_get_direct_touch(void) {
     return g_direct_touch;
 }
 
+/* F68: direct touch is persisted by the launcher as "direct_touch <0|1>" in
+ * <game>/launcher.cfg. The launcher process cannot call input_set_direct_touch
+ * (libmain.so is not loaded until SkyrimActivity runs), so the runtime reads
+ * the setting here at startup and the game honors the launcher's choice. */
+void input_load_direct_touch(void) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/launcher.cfg", g_game_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[1200];
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "direct_touch ", 13)) {
+            g_direct_touch = atoi(line + 13) ? 1 : 0;
+            break;
+        }
+    }
+    fclose(f);
+}
+
 /* Skip Cutscenes: story cutscenes are levels of their own. While one is
  * playing or starting, pad 0 taps Start, which skips it, and A, which also
  * gets past the "press any key" screen of the level loading next. */

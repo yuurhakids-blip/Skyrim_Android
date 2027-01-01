@@ -416,7 +416,7 @@ class BaseGameSettingsScreen extends StatelessWidget {
               ),
               NordicSelectorRow(
                 label: 'Resolution',
-                value: 'Resolution ${state.config.res}',
+                value: state.getSelectorLabel('res'),
                 onPrev: () => state.decSelector('res'),
                 onNext: () => state.incSelector('res'),
               ),

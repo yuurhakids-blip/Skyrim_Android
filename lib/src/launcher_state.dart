@@ -160,6 +160,10 @@ class LauncherState extends ChangeNotifier {
     final ss = await FsService.getScreenSize();
     screenW = ss[0];
     screenH = ss[1];
+    // Reference 0.60.4 remembers the last chosen game folder across restarts
+    // (FUN_078a5730 loads a persistent folder then <folder>/launcher.cfg).
+    // Restore it here so the launcher opens on the saved folder's configs.
+    await _restoreFolder();
     await loadConfigs();
     await loadPadMap();
     await loadBrowser(currentPath);
@@ -168,6 +172,41 @@ class LauncherState extends ChangeNotifier {
 
   Future<void> _loadPrimaryStorageRoot() async {
     currentPath = await FsService.getPrimaryStorageRoot();
+  }
+
+  // ---- Folder persistence (reference: launcher remembers the folder) ----
+  // Stored in the app-private files dir (last_folder.txt), outside the game
+  // folder, so it survives even if the game folder moves until re-chosen.
+  static const String _kLastFolderFile = 'last_folder.txt';
+
+  Future<String?> _lastFolderFilePath() async {
+    final dir = await FsService.getAppFilesDir();
+    if (dir == null || dir.isEmpty) return null;
+    return '$dir/$_kLastFolderFile';
+  }
+
+  Future<void> _persistFolder(String folder) async {
+    final p = await _lastFolderFilePath();
+    if (p == null) return;
+    try {
+      await FsService.writeFile(p, folder);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreFolder() async {
+    final p = await _lastFolderFilePath();
+    if (p == null) return;
+    try {
+      if (!await FsService.fileExists(p)) return;
+      final saved = (await FsService.readFile(p))?.trim();
+      if (saved == null || saved.isEmpty) return;
+      // Only auto-select if it is still a valid Skyrim folder.
+      if (await FsService.fileExists('$saved/Data/Skyrim.esm')) {
+        config.folder = saved;
+        currentPath = saved;
+        isSkyrimFolder = true;
+      }
+    } catch (_) {}
   }
 
   // Load all config files from the selected game folder
@@ -251,6 +290,8 @@ class LauncherState extends ChangeNotifier {
     }
     config.folder = currentPath;
     config.lastpreset = config.preset;
+    // Remember the folder across restarts (reference behavior).
+    _persistFolder(currentPath);
     saveConfigs().then((_) => loadConfigs());
     statusText = 'Skyrim folder saved:\n$currentPath';
     notifyListeners();

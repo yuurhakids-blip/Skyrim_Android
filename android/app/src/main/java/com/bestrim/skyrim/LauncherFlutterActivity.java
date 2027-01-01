@@ -460,12 +460,21 @@ public class LauncherFlutterActivity extends FlutterActivity {
         return "/storage/emulated/0";
     }
 
-    // F65: direct touch - forward to native input
+    // F65: direct touch - forward to native input.
+    // NOTE: libmain.so is only loaded once SkyrimActivity runs the native
+    // runtime, so this JNI call is a no-op in the launcher process. The
+    // runtime reads "direct_touch" from <game>/launcher.cfg at startup
+    // (input_load_direct_touch), which is the authoritative path. This call
+    // is kept for a future in-game toggle and guarded against the missing
+    // library so it can never crash the MethodChannel handler.
     private static native void nativeSetDirectTouch(boolean enabled);
 
     private void setDirectTouch(Boolean enabled) {
-        if (enabled != null) {
+        if (enabled == null) return;
+        try {
             nativeSetDirectTouch(enabled);
+        } catch (Throwable ignored) {
+            // UnsatisfiedLinkError: libmain.so not loaded in this process.
         }
     }
 }

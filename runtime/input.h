@@ -48,5 +48,6 @@ void input_init(void);
 /* F65: direct touch */
 void input_set_direct_touch(int on);
 int input_get_direct_touch(void);
+void input_load_direct_touch(void);
 
 #endif /* INPUT_H */

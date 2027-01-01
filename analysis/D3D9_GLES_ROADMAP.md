@@ -2122,6 +2122,10 @@ All critical D3D9→GLES3 paths are implemented and passing CI:
 | F62 | ✅ | programCacheStart/preloadShaders shader cache |
 | F63 | ✅ | applyVertexAttributes attribute layout documentation |
 | F64 | ✅ | Remaining D3D9 device stubs |
+| F65 | ✅ | SKSE runtime shims (dlopen skse_1_9_32.dll, plugin Query/Load) |
+| F66 | ✅ | Direct touch device + renderer + MethodChannel + JNI |
+| F67 | ✅ | Frontend UI/UX (touch capture, direct_touch toggle, launch extra) |
+| F68 | ✅ | SKSE rewrite + input.c restore + frontend 1:1 audit (touch controls, res label, direct-touch backend, folder persistence) |
 
 ### Verification
 
@@ -2136,6 +2140,75 @@ The port is now functionally complete for 1:1 behavior vs pinned 0.60.4 referenc
 - **Renderer slot26 decode**: StretchRect ref is a DATA table (0x79ee28c → 07aee28c), not a function; blitSurface already implements GPU→GPU path
 - **Full attribute layout resolution**: Simplified mapping (attrib location = slot index) works for Skyrim's usage; ref jump table @R2 0x4a7bb0 fully decoded but not yet ported per-slot (non-critical)
 - **Shader cache binary format**: programCacheStart/preloadShaders implemented; binary format undecoded, port compiles raw sources at runtime (non-critical)
+
+---
+
+## F68 — SKSE rewrite + input.c restore + frontend 1:1 audit (2027-01-01)
+
+### 1. skse_shims.c rewritten from scratch (0.60.4 reference, no DXVK/dt)
+
+Previous skse_shims.c had accumulated direct-touch (`dt_*`) and DXVK/Vulkan
+remnants plus guest/host memory confusion. Rewritten clean:
+- Guest memory stays guest memory: all guest reads/writes via `MEM + offset`
+  (`M32`/`M8` from x86.h), stack args via `ARG(n)`, returns via `RET(v,n)`/`RETC(v)`.
+- `VERSION.dll` shims: `GetFileVersionInfoSizeA` (ret 0x100), `GetFileVersionInfoA`
+  (fills VS_FIXEDFILEINFO 1.9.32.0), `VerQueryValueA` (ret block ptr + 0x34).
+- `preload_scan()`: checks `<game>/skse_1_9_32.dll`, scans
+  `<game>/Data/SKSE/Plugins/*_preload.txt`, `dlopen`s each plugin, dispatches
+  `SKSEPlugin_Query`/`SKSEPlugin_Load` with SKSEInterface v1 (runtimeVersion
+  0x00010932). No DXVK/Vulkan graphics selector, no direct touch.
+- `skse_shims_init()` registers the three VERSION.dll shims via `rt_register_shims`.
+
+### 2. input.c missing definitions restored (linker fix)
+
+Commit 2810d24 (F66) removed the definitions of `g_pads[4]`, `g_virt`,
+`g_packet`, `g_nintendo`, `input_set_nintendo`, `input_load_padmap` from
+runtime/input.c but left their `extern` declarations in input.h → undefined
+symbols at link. Restored all definitions; converted the anonymous `g_virt`
+struct to `typedef VirtPad` in input.h to avoid a redefinition error.
+
+### 3. Frontend version display
+
+Launcher header now shows the app version `0.12.12` (was `0.60.4`), matching
+build.gradle `versionName` and pubspec `0.12.12+212`. The game version stays
+in docs/comments only.
+
+### 4. Touch controls submenu restored to 0.60.4 reference
+
+F67 had replaced the reference Touch controls submenu with a "direct touch +
+12-button mapping grid". Restored the reference rows (roadmap F47 "Touch
+controls submenu"): **Button icons** (`noicons` inv), **Contextual visibility**
+(`ctxvis2`), **Button names under icon** (`nobadge` inv), **Colour tint**
+(`tint`), **Allow camera movement on touch-button** (`nobtnlook` inv),
+**Touch icon credits** (dialog, CC BY 3.0 game-icons.net). All map to existing
+launcher.cfg fields and already propagate via ui_icons/ui_ctxvis/ui_badges/
+ui_tint/ui_btnlook launch extras. The port-only "Direct touch (mouse mode)"
+toggle is kept above them.
+
+### 5. Resolution selector shows "W x H"
+
+Base game settings Resolution row used to print `"Resolution <index>"`; now
+uses `LauncherState.getSelectorLabel('res')` which renders the computed
+"F57" resolution entry as `W x H` (reference behavior).
+
+### 6. Direct touch backend integration
+
+`ui_direct_touch` was computed and sent as a launch extra but SkyrimActivity
+never read it, and `nativeSetDirectTouch` was invoked in the launcher process
+before libmain.so loads (would throw UnsatisfiedLinkError, an Error not an
+Exception, escaping the MethodChannel handler). Fix: the runtime reads
+`direct_touch <0|1>` from `<game>/launcher.cfg` at startup
+(`input_load_direct_touch()`, called from main.c next to input_load_padmap),
+and the Java `setDirectTouch` JNI call is now guarded with `catch (Throwable)`
+so a missing library can never crash the handler.
+
+### 7. Folder persistence across restarts
+
+Reference 0.60.4 remembers the last chosen game folder (FUN_078a5730 loads a
+persistent folder global, then `<folder>/launcher.cfg`). The Flutter launcher
+previously forgot the folder every restart. Added `last_folder.txt` in the
+app-private files dir: `browserChoose()` persists the path, `initialize()`
+restores it (validated against `Data/Skyrim.esm`) before loading configs.
 
 ---
 
