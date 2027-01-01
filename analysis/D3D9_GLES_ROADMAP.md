@@ -2300,5 +2300,58 @@ re-prompting every start). The manifest already declares
 
 ---
 
+## F70 — deep-RE of mods detection FUN_078af818 + load order FUN_078adf54 (2027-01-01)
+
+Source: `analysis/decompiled/functions-53079553233.txt` (Ghidra run 53079553233,
+launcher monolith). FUN_078af818 body at line 40555 (~1700 lines).
+
+### FUN_078af818 — mods / SKSE detection
+
+- **Mod record layout**: array at `DAT_0891f424`, stride `0x17c` (380 B).
+  Per record: name (`+0x00`, 0xa0), plugin count, archive count, total size,
+  `needsSKSE` flag, SE flag, tick state. Count global `DAT_0891f344`.
+- **SKSE detection IS cached by the reference**: line 41267 logs
+  `"skse-detect: %s %s (cached)"` and reuses `DAT_08ae66fc`/`DAT_08ae6654`
+  (a `name|plugins|archives|size|skse` key cache). This validates the F69
+  per-folder SKSE cache — the reference does the same thing.
+- **Detection inputs**: scans the Scripts dir for `.pex` (SKSE scripts,
+  line ~40757 `opendir`+`readdir`+`strcasecmp ".pex"`), Data for `.bsa`
+  (line ~41092), and SKSE plugin DLLs (`DAT_0892b14d`, rendered as
+  `"SKSE plugin %s"`). Per-mod label is `"needs SKSE"` vs `"no SKSE"`.
+- **SE archives**: a mod whose archive matches SE is flagged
+  (`"Special Edition mod detected"`).
+- **Grouping**: mods are keyed by name; the exact grouping of loose files is
+  not a simple directory walk — the reference correlates plugins/archives/
+  SKSE DLLs by name prefix (line ~41320 `strncasecmp` prefix match between a
+  mod name and each SKSE DLL basename). Port approximation: group loose
+  Data-root files into one entry + list `Data/SKSE/Plugins/*.dll` separately.
+
+### Data-files dependency / auto-order (monolith handler ~line 3180)
+
+- For each plugin, for each master: if the master is missing or unticked the
+  plugin is unticked and reported — `"%s needs %s, which is unticked"` or
+  `"%s needs %s (not in Data): unticked"`.
+- `Skyrim.esm` is special-cased (never auto-unticked, always first).
+- Auto-order reports `"Auto-order: %d file(s) moved"` + `"(and more)"` when
+  >1 message. Help string: `"Tick the plugins to load. The arrows change the
+  load order; Skyrim.esm always loads first."`
+
+### Port status vs reference
+
+| Behavior | Reference | Port | Match |
+|---|---|---|---|
+| SKSE detection cached | yes (per-mod key cache) | yes (per-folder) | ~ |
+| needsSKSE per mod | yes (pex/dll/prefix) | partial (pex/dll in dir) | ~ |
+| SE archive flag | yes | yes (name contains se/special) | ~ |
+| SKSE plugin DLL list | yes (`SKSE plugin %s`) | yes (Data/SKSE/Plugins) | ~ |
+| loose-file mod grouping | name-prefix correlation | single grouped entry | simplification |
+| dependency untick + msgs | yes | not yet (Data files tick only) | gap |
+
+The dependency untick logic ("needs %s ... unticked") is the main remaining
+gap in Data files; it requires reading each plugin's master list (esp/esm
+header parse) which is a larger task.
+
+---
+
 
 
