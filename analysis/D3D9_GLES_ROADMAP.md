@@ -2909,6 +2909,51 @@ as the reference). Two follow-ups requested:
 
 ---
 
----
+## F81 — logging + touch.xml config parity vs reference 0.60.4 (2027-01-02)
 
+User request: log system and config system similar to reference 0.60.4, plus
+ability to read touch.xml (touch screen layout config).
+
+### Logging (F81a)
+Reference 0.60.4 LaunchLog.java writes to `<game>/port/log.txt` with
+`[tag + ms thread]` stamped lines, device info, previous crash reasons, and
+crash report saving. Port already had LaunchLog.java but it wasn't wired to
+Flutter or native C++ LOG.
+
+Fix:
+- Native `LOG`/`TRACE` macros (rt.h) now write to `<game>/port/log.txt` via
+  new `rt_log_write()` (runtime/rt_log.cpp), with fallback to stderr. File is
+  opened lazily on first LOG call, appending like the reference.
+- New MethodChannel `skyrim/log` → Java `log(tag, message)` appends a line to
+  `<game>/port/log.txt` with `[tag] message` format. Dart `FsService.log()`
+  exposes it.
+- Call sites: `LauncherState.initialize()` logs boot line; `_launchGame()`
+  logs launch line with folder/continue flag. Native LOG lines (rt_import_opt
+  crash, ColorFill, shader compile, etc.) now land in the same log.txt.
+
+### Config system (F81b)
+Reference config files: `launcher.cfg`, `adv.txt`, `launcher_ini.txt` (already
+modeled in port) + `touch.xml` (JSON touch screen layout at
+`<game>/port/touch.xml`, read by Java n.java). Port was missing touch.xml.
+
+Fix:
+- `runtime/touch.cpp` (GAME_SKYRIM) now reads `touch.xml` via a minimal JSON
+  subset parser (`read_touch_xml()`): `directTouch`, `ctxVis2`, `badges`,
+  `colourTint`, `btnLook`, `showFps`, `icons`. Missing/invalid file → defaults
+  (btnLook/icons on, others off).
+- touch.xml flags are exposed to the game via guest memory page `0x872B00`
+  (7 bytes: touch on/off, ctxVis2, badges, colourTint, btnLook, showFps,
+  icons). `touch.cfg` (`<save>/touch.cfg`: "<touch> <nintendo> <skip
+  cutscenes>") is still read first; touch.xml overlays where present.
+- Flutter `FsService.log()` + launcher_cfg `direct_touch` key remain the
+  cross-process touch control path.
+
+### Verification
+- Dart balance check clean on all edited files.
+- C++ syntax: rt_log.cpp is plain C++17, included via existing
+  `file(GLOB RT_CXX ${PORT}/runtime/*.cpp)` in game/CMakeLists.txt — no
+  CMakeLists change needed.
+- Full build pending CI (sequential rule).
+
+---
 

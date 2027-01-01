@@ -43,10 +43,8 @@ class FsService {
     required String path,
     required Map<String, Object> extras,
   }) async {
-    try {
-      final args = <String, Object>{'path': path, ...extras};
-      await _channel.invokeMethod<void>('launchGame', args);
-    } on PlatformException catch (_) {}
+    final args = <String, Object>{'path': path, ...extras};
+    await _channel.invokeMethod<void>('launchGame', args);
   }
 
   // List directories at path (non-recursive)
