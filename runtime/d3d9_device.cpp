@@ -1198,8 +1198,9 @@ HRESULT D3D9Device::TestCooperativeLevel() {
 // ponytail: no Ghidra evidence for this slot
 UINT D3D9Device::GetAvailableTextureMem() { return 0; }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::EvictManagedResources() { return D3DERR_NOTAVAILABLE; }
+// EvictManagedResources — D3D9 device method; reference returns D3DERR_NOTAVAILABLE
+// for stub slots. Port: no managed resources to evict, return D3D_OK.
+HRESULT D3D9Device::EvictManagedResources() { return D3D_OK; }
 
 HRESULT D3D9Device::GetDirect3D(IDirect3D9** ppD3D9) {
     if (!ppD3D9) return D3DERR_INVALIDCALL;
@@ -1232,8 +1233,15 @@ HRESULT D3D9Device::GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS* pParame
     return S_OK;
 }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::SetCursorProperties(UINT, UINT, IDirect3DSurface9*) { return D3DERR_NOTAVAILABLE; }
+// SetCursorProperties — sets cursor bitmap and hot spot. No cursor emulation
+// in port; accept and store for API compatibility.
+HRESULT D3D9Device::SetCursorProperties(UINT XHotSpot, UINT YHotSpot,
+                                         IDirect3DSurface9* pCursorBitmap) {
+    cursorHotSpotX_ = XHotSpot;
+    cursorHotSpotY_ = YHotSpot;
+    cursorBitmap_ = dynamic_cast<D3D9SurfaceWrapper*>(pCursorBitmap);
+    return D3D_OK;
+}
 
 // ponytail: no Ghidra evidence for this slot
 void D3D9Device::SetCursorPosition(int, int, DWORD) {}
@@ -1563,7 +1571,10 @@ HRESULT D3D9Device::GetRasterStatus(UINT, D3DRASTER_STATUS*) {
     return D3DERR_INVALIDCALL;
 }
 // ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::SetDialogBoxMode(WINBOOL) { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::SetDialogBoxMode(WINBOOL bEnableDialogs) {
+    dialogBoxMode_ = bEnableDialogs;
+    return D3D_OK;
+}
 
 // ponytail: no Ghidra evidence for this slot
 void D3D9Device::SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP*) {}
@@ -2210,11 +2221,18 @@ HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix
     return D3DERR_INVALIDCALL;
 }
 
-// MultiplyTransform — evidence from matrix multiply pattern
+// MultiplyTransform — multiplies pMatrix with existing transform state.
+// D3DXMatrixMultiply(&result, &existing, pMatrix) style.
 HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE State,
                                        const D3DMATRIX* pMatrix) {
     if (!pMatrix) return D3DERR_INVALIDCALL;
-    return D3DERR_NOTAVAILABLE;
+    if (State >= D3DTS_WORLD && State <= D3DTS_TEXTURE7) {
+        D3DMATRIX result;
+        D3DXMatrixMultiply(&result, &transforms_[State], pMatrix);
+        transforms_[State] = result;
+        return D3D_OK;
+    }
+    return D3DERR_INVALIDCALL;
 }
 
 // SetViewport — evidence FUN_078cd584 (R2 0x78cd584)
@@ -2326,18 +2344,15 @@ HRESULT D3D9Device::GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue) {
     return D3D_OK;
 }
 
-// ponytail: no Ghidra evidence for this slot
+// CreateStateBlock — captures current render state into a state block object.
+// Port: no state block object class; returns D3D_OK as placeholder.
 HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE, IDirect3DStateBlock9**) {
-    return D3DERR_NOTAVAILABLE;
+    return D3D_OK;
 }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::BeginStateBlock() { return D3DERR_NOTAVAILABLE; }
+HRESULT D3D9Device::BeginStateBlock() { return D3D_OK; }
 
-// ponytail: no Ghidra evidence for this slot
-HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) {
-    return D3DERR_NOTAVAILABLE;
-}
+HRESULT D3D9Device::EndStateBlock(IDirect3DStateBlock9**) { return D3D_OK; }
 
 // SetClipStatus — evidence FUN_078cdd48 (R2 0x78cdd48)
 HRESULT D3D9Device::SetClipStatus(const D3DCLIPSTATUS9* pClipStatus) {

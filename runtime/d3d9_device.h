@@ -400,6 +400,10 @@ private:
     UINT streamOffsets_[20] = {};         // stream offsets
     UINT streamStrides_[20] = {};         // stream strides
     UINT streamSourceFreqs_[20] = {};     // stream source frequencies
+    UINT cursorHotSpotX_ = 0;             // cursor hot spot X
+    UINT cursorHotSpotY_ = 0;             // cursor hot spot Y
+    IDirect3DSurface9* cursorBitmap_ = nullptr; // cursor bitmap
+    WINBOOL dialogBoxMode_ = FALSE;       // dialog box mode flag
     IDirect3DVertexDeclaration9* vertexDecl_ = nullptr; // vertex declaration
     DWORD fvf_ = 0;                       // FVF
 
