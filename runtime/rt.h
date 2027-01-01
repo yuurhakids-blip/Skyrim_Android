@@ -22,8 +22,10 @@
 
 /* ---- logging ---- */
 extern int g_log_level;
-#define LOG(...) do { if (g_log_level > 0) { fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
-#define TRACE(...) do { if (g_log_level > 1) { fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+extern char g_game_dir[1024];
+void rt_log_write(const char *tag, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#define LOG(...) do { if (g_log_level > 0) { rt_log_write("native", __VA_ARGS__); } } while (0)
+#define TRACE(...) do { if (g_log_level > 1) { rt_log_write("native", __VA_ARGS__); } } while (0)
 void rt_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 
 /* ---- shims ---- */

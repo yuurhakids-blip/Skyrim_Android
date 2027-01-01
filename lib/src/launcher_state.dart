@@ -250,6 +250,8 @@ class LauncherState extends ChangeNotifier {
     await loadPadMap();
     await loadBrowser(currentPath);
     notifyListeners();
+    // F81: boot log line (mirrors reference LaunchLog.boot).
+    await FsService.log('boot', 'initialize folder=${config.folder} version=0.12.13+213');
   }
 
   // Re-check storage access when the app resumes (e.g. the user just granted

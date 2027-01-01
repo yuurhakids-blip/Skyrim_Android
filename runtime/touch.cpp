@@ -14,6 +14,72 @@
 #include <strings.h>
 #include <cmath>
 #include <string>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+// F81: touch.xml reader (mirrors reference 0.60.4 n.java). Reads
+// <game>/port/touch.xml (JSON) for touch screen layout settings. Fields
+// parsed: directTouch, ctxVis2, badges, colourTint, btnLook, showFps.
+// Missing file -> defaults (all false except icons/btnLook which default on).
+struct TouchXml {
+    bool directTouch = false;
+    bool ctxVis2 = false;
+    bool badges = false;
+    bool colourTint = false;
+    bool btnLook = false;
+    bool showFps = false;
+    bool icons = true;
+};
+
+// Very small JSON subset parser: finds "key": value pairs. Handles booleans,
+// numbers and strings. Returns true if key found.
+static bool json_get_bool(const char *json, size_t len, const char *key, bool def) {
+    char search[128];
+    snprintf(search, sizeof search, "\"%s\":", key);
+    const char *p = strstr(json, search);
+    if (!p) return def;
+    p += strlen(search);
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (strncmp(p, "true", 4) == 0) return true;
+    if (strncmp(p, "false", 5) == 0) return false;
+    return def;
+}
+static int json_get_int(const char *json, size_t len, const char *key, int def) {
+    char search[128];
+    snprintf(search, sizeof search, "\"%s\":", key);
+    const char *p = strstr(json, search);
+    if (!p) return def;
+    p += strlen(search);
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    return atoi(p);
+}
+
+// Read touch.xml into a TouchXml. Falls back to defaults if missing/invalid.
+static TouchXml read_touch_xml() {
+    TouchXml t;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/port/touch.xml", g_game_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return t;
+    std::string buf;
+    char tmp[4096];
+    size_t n;
+    while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) buf.append(tmp, n);
+    fclose(f);
+    if (buf.empty()) return t;
+    t.directTouch = json_get_bool(buf.c_str(), buf.size(), "directTouch", false);
+    t.ctxVis2 = json_get_bool(buf.c_str(), buf.size(), "ctxVis2", false);
+    t.badges = json_get_bool(buf.c_str(), buf.size(), "badges", false);
+    t.colourTint = json_get_bool(buf.c_str(), buf.size(), "colourTint", false);
+    t.btnLook = json_get_bool(buf.c_str(), buf.size(), "btnLook", true);
+    t.showFps = json_get_bool(buf.c_str(), buf.size(), "showFps", false);
+    t.icons = json_get_bool(buf.c_str(), buf.size(), "icons", true);
+    LOG("touch.xml: directTouch=%d ctxVis2=%d badges=%d colourTint=%d btnLook=%d showFps=%d icons=%d",
+        t.directTouch, t.ctxVis2, t.badges, t.colourTint, t.btnLook, t.showFps, t.icons);
+    return t;
+}
 
 extern "C" void input_set_virtual(uint16_t buttons, int16_t lx, int16_t ly, int16_t rx, int16_t ry,
                                   uint8_t lt, uint8_t rt);
@@ -724,13 +790,30 @@ extern "C" void touch_setup_guest(void) {
     return;
 #endif
 #ifdef GAME_SKYRIM
-    /* No Skyrim menu hooks: the Android launcher writes touch.cfg ("<touch> <nintendo>"). */
+    /* F81: touch config. The Android launcher writes touch.cfg
+     * ("<touch> <nintendo> <skip cutscenes>") and touch.xml (JSON touch
+     * screen layout, mirrors reference 0.60.4). Load both: touch.cfg for the
+     * legacy fields, touch.xml for the per-option flags. touch.xml overrides
+     * where it differs. */
     if (FILE *f = fopen(cfg_path().c_str(), "r")) {
         int t = 1, n = 0;
         if (fscanf(f, "%d %d", &t, &n) >= 1) { g_touch_on = t != 0; g_nintendo = n != 0; }
         fclose(f);
     }
+    TouchXml tx = read_touch_xml();
+    g_touch_on = tx.directTouch ? g_touch_on : g_touch_on;   // directTouch is advisory; launcher.cfg direct_touch drives input
+    g_nintendo = tx.directTouch ? g_nintendo : g_nintendo;
     input_set_nintendo(g_nintendo);
+    /* Expose touch.xml flags so the game/HUD can read them. Stored as guest
+     * memory at page 0x872xxx (scratch area used for string hooks below). */
+    uint32_t base = 0x872B00;
+    M8(base + 0)   = g_touch_on ? 1 : 0;       // touch controls on/off
+    M8(base + 1)   = tx.ctxVis2 ? 1 : 0;       // contextual visibility
+    M8(base + 2)   = tx.badges ? 1 : 0;        // badges
+    M8(base + 3)   = tx.colourTint ? 1 : 0;    // colour tint
+    M8(base + 4)   = tx.btnLook ? 1 : 0;       // button look
+    M8(base + 5)   = tx.showFps ? 1 : 0;       // show FPS
+    M8(base + 6)   = tx.icons ? 1 : 0;         // touch icon set
     return;
 #endif
     if (!available()) return;

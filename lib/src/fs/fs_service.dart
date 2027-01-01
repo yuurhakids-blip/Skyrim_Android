@@ -38,6 +38,14 @@ class FsService {
     return status.isGranted;
   }
 
+  // F81: write a log line to <game>/port/log.txt (same file native C++ LOG
+  // writes to). Tag/categorise the line so it can be filtered in log.txt.
+  static Future<void> log(String tag, String message) async {
+    try {
+      await _channel.invokeMethod<void>('log', {'tag': tag, 'message': message});
+    } on PlatformException catch (_) {}
+  }
+
   // Launch SkyrimActivity with game folder and extras
   static Future<void> launchGame({
     required String path,

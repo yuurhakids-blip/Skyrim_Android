@@ -364,6 +364,7 @@ class _LauncherRootState extends State<LauncherRoot>
     }
     state.notifyListeners();
     debugPrint('launch: folder=${state.config.folder} isSkyrimFolder=${state.isSkyrimFolder} hasFileAccess=${state.hasFileAccess} continue_=$continue_');
+    await FsService.log('launcher', 'launch continue=$continue_ folder=${state.config.folder}');
     // Save configs. Reference saves before launching; if the write fails
     // (e.g. storage access revoked) surface it but still attempt the launch,
     // matching the reference's "launch regardless" behavior.
