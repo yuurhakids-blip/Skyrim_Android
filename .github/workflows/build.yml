@@ -1,4 +1,4 @@
-name: Build Bestrim Android 0.60.4
+name: build bestrim
 
 on:
   workflow_dispatch:
