@@ -48,6 +48,8 @@ public:
     void querySurfaceSize(int* outW, int* outH) override;
     bool formatIsValid(unsigned fmt, bool flag, int mode) override;
     void slot09(int target, float scale, Renderer* renderer, int a, int b) override;
+    void slot12(unsigned mask, const float* color, float z, unsigned stencil,
+                const ClearRect* rects, unsigned rectCount) override;
 
     /* ---- program/pipeline path (slots 31..54) ---- */
     void setVertexDecl(unsigned handle) override;
@@ -420,9 +422,24 @@ private:
     /* F50: explicit render-target state driven by the device via slot23/24
      * (ref: device SetRenderTarget FUN_077cccb0 -> renderer vtable 0xb8;
      * SetDepthStencilSurface FUN_077ccefc -> vtable 0xc0). GL texture names
-     * owned by device surfaces; 0 = default framebuffer / no attachment. */
+     * owned by device surfaces; 0 = default framebuffer / no attachment.
+     * Ref slot23 actually takes (rtIndex, glName, wrapperField20,
+     * wrapperField24) and coordinates a per-slot state array (+0x7c4) +
+     * texture-pool lookups; the port collapses this to the single current
+     * RT/DS name (observably identical for the device-driven flow). */
     uint32_t rtGlName_ = 0;                       /* color RT texture name */
     uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
+
+    /* F51: Clear mask state (ref +0x15c/+0x160/+0x164 = current GL caches,
+     * +0x858/+0x85d/+0x874 = desired state from SetRenderState). Port:
+     * desired defaults permissive (GL defaults) until SetRenderState
+     * wiring lands; current initialized to match. */
+    uint32_t colorMaskDesired_ = 0xf;             /* ref +0x858 */
+    uint32_t depthMaskDesired_ = 1;               /* ref +0x85d */
+    uint32_t stencilMaskDesired_ = 0xff;          /* ref +0x874 */
+    uint32_t colorMaskCurrent_ = 0xf;             /* ref +0x15c */
+    uint32_t depthMaskCurrent_ = 1;               /* ref +0x160 */
+    uint32_t stencilMaskCurrent_ = 0xff;          /* ref +0x164 */
 
     /* Port-side lifecycle state. These members are not a binary overlay of
      * the 0.60.4 renderer object; reference offsets are intentionally omitted

@@ -1217,13 +1217,45 @@ HRESULT D3D9Device::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface
     return D3DERR_INVALIDCALL;
 }
 
-// ponytail: no Ghidra evidence for full Clear body; reference slot 35 is ColorFill/Clear
-// (FUN_078cc83c) but only partial evidence available
+// Clear — ref FUN_078cd018 (device slot 43, F51; evidence:
+// functions-52699452371.txt + r2 pdf). Ref state gates (FUN_078d6ccc/
+// FUN_078d6e98) and the depth-probe telemetry path (stderr log + frame
+// counter at +0x41bc) are skipped — port has no equivalent state and the
+// telemetry is logging-only. Color ARGB -> 4 floats /255 (ref NEON byte
+// shuffle + ucvtf/fdiv 255.0). D3DRECTs convert to {left, top, w, h}.
+// z/stencil mask bits only forwarded when a DS surface is bound (ref
+// bVar7 = dsWrapper_ != 0). Always returns D3D_OK.
 HRESULT D3D9Device::Clear(DWORD rect_count, const D3DRECT* rects, DWORD flags,
                            D3DCOLOR color, float z, DWORD stencil) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-    (void)rect_count; (void)rects; (void)flags; (void)color; (void)z; (void)stencil;
-    return D3DERR_NOTAVAILABLE;
+
+    unsigned mask = flags & 1; // D3DCLEAR_TARGET
+    if (dsWrapper_ && (flags & 2)) mask |= 2; // D3DCLEAR_ZBUFFER
+    if (dsWrapper_ && (flags & 4)) mask |= 4; // D3DCLEAR_STENCIL
+    if (mask == 0) return D3D_OK; // ref: cbz w1 -> skip slot12
+
+    float c[4] = {
+        (float)((color >> 16) & 0xFF) / 255.0f,
+        (float)((color >> 8) & 0xFF) / 255.0f,
+        (float)(color & 0xFF) / 255.0f,
+        (float)((color >> 24) & 0xFF) / 255.0f,
+    };
+
+    std::vector<gfx::ClearRect> cr;
+    if (rects && rect_count > 0) {
+        cr.reserve(rect_count);
+        for (DWORD i = 0; i < rect_count; ++i) {
+            gfx::ClearRect r;
+            r.left = rects[i].x1;
+            r.top = rects[i].y1;
+            r.width = rects[i].x2 - rects[i].x1;
+            r.height = rects[i].y2 - rects[i].y1;
+            cr.push_back(r);
+        }
+    }
+    renderer_->slot12(mask, c, z, stencil,
+                      cr.empty() ? nullptr : cr.data(), (unsigned)cr.size());
+    return D3D_OK;
 }
 
 HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,
@@ -1488,8 +1520,14 @@ HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9*,
                                          IDirect3DSurface9*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::GetFrontBufferData(UINT, IDirect3DSurface9*) {
-    return D3DERR_NOTAVAILABLE;
+// GetFrontBufferData — ref slot 33 = shared stub 0x779f4fc (mov w0,wzr;
+// ret): returns D3D_OK without touching the destination surface (F51).
+// pDestSurface is a caller-created offscreen surface (CreateOffscreenPlain
+// Surface is also a stub) — the reference never reads or writes it.
+HRESULT D3D9Device::GetFrontBufferData(UINT iSwapChain,
+                                        IDirect3DSurface9* pDestSurface) {
+    (void)iSwapChain; (void)pDestSurface;
+    return D3D_OK;
 }
 HRESULT D3D9Device::StretchRect(IDirect3DSurface9*, const RECT*,
                                  IDirect3DSurface9*, const RECT*,
@@ -1505,13 +1543,17 @@ HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
     return D3DERR_NOTAVAILABLE;
 }
 
-// GetRenderTarget — ref FUN_077ccea0 (device slot 38): returns the cached
-// wrapper for the index with AddRef (standard D3D9 getter semantics).
+// GetRenderTarget — ref FUN_077ccea0 (device slot 38, F51): null ppTarget
+// -> 0x8876086c (INVALIDCALL); *pp = 0; idx < 4 && cache hit -> AddRef +
+// D3D_OK; empty slot or idx >= 4 -> 0x88760866 (D3DERR_NOTFOUND).
 HRESULT D3D9Device::GetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9** ppRenderTarget) {
     if (!ppRenderTarget) return D3DERR_INVALIDCALL;
-    if (RenderTargetIndex > 3) return D3DERR_INVALIDCALL;
+    *ppRenderTarget = nullptr;
+    if (RenderTargetIndex >= 4 || !rtCache_[RenderTargetIndex]) {
+        return D3DERR_NOTFOUND;
+    }
     *ppRenderTarget = rtCache_[RenderTargetIndex];
-    if (rtCache_[RenderTargetIndex]) rtCache_[RenderTargetIndex]->AddRef();
+    rtCache_[RenderTargetIndex]->AddRef();
     return D3D_OK;
 }
 

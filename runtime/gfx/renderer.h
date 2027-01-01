@@ -97,6 +97,12 @@ public:
     virtual void process() {}
 };
 
+/* F51: Clear rect record (ref device FUN_078cd018 converts D3DRECT
+ * {x1,y1,x2,y2} to {left, top, width, height} 16-byte records). */
+struct ClearRect {
+    int32_t left, top, width, height;
+};
+
 /* ------------------------------------------------------------------------
  * gfx::Renderer — 82 slots
  * ---------------------------------------------------------------------- */
@@ -176,9 +182,19 @@ public:
      * mask + pointer (vertex-attrib setup?). Ghidra argc=3. */
     virtual void slot11() {}
 
-    /* [?] Slot 12 (0x60): ST = 0x77ebc9c: calls 0x77f9c88, checks +0x15c
-     * != 0xf (blend/depth state?). Ghidra argc=7. */
-    virtual void slot12() {}
+    /* [V] Slot 12 (0x60): ST = 0x77ebc9c — Clear (F51, fully decoded).
+     * Calls syncFramebufferState (0x77f9c88) first, then permissive masks
+     * + glClearColor/glClearDepthf/glClearStencil + glClear(bits). Ref
+     * device caller FUN_078cd018 passes (mask, colorFloats[4], z, stencil,
+     * rects, rectCount): mask bit0=color, bit1=z, bit2=stencil (z/stencil
+     * gated by DS binding device-side). Rects are ClearRect records (ref
+     * converts D3DRECT x2/y2 to width/height). */
+    virtual void slot12(unsigned mask, const float* color, float z,
+                        unsigned stencil, const ClearRect* rects,
+                        unsigned rectCount) {
+        (void)mask; (void)color; (void)z; (void)stencil; (void)rects;
+        (void)rectCount;
+    }
 
     /* [P] Slot 13 (0x68): staged upload A. ST = 0x77ebf1c (560L):
      * glGenBuffers, glMapBufferRange, glClientWaitSync, glFinish.

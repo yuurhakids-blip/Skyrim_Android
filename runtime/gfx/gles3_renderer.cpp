@@ -719,10 +719,89 @@ void GLES3Renderer::slot22(unsigned unit, unsigned handle) {
 
 // Slot 23 (0x77ed73c): setRenderTarget(int target, int a, int b, int c).
 // Reference calls: (1,0,0,0), (2,0,0,0), (3,0,0,0), (0,-1,0,0).
-// Slot 23: set render target. Reference device caller FUN_077cccb0 passes
-// the RT surface's field04 (GL texture name; 0 = backbuffer) plus two zero
-// args. The port stores the name; FBO binding happens in
-// syncFramebufferState at draw time (ref +0x830 FBO cache).
+// Slot 12 (0x77ebc9c): Clear — ref device caller FUN_078cd018 (F51).
+// syncFramebufferState first (binds the RT FBO), then permissive masks +
+// glClearColor/glClearDepthf/glClearStencil + glClear(bits). Rect path
+// scissors per rect; full clear disables scissor around glClear. Desired
+// mask state (+0x858/+0x85d/+0x874) restored at the end.
+// Ref extras not ported: +0xdd checkerboard half-res scissor math,
+// +0x121/+0x124/+0x128 RT-scale scissor scaling, post-loop viewport
+// re-apply (0x77f9a30) — Skyrim clears are full-target or single-rect.
+void GLES3Renderer::slot12(unsigned mask, const float* color, float z,
+                           unsigned stencil, const ClearRect* rects,
+                           unsigned rectCount) {
+    syncFramebufferState();
+
+    unsigned bits = 0;
+    if (mask & 1) { // D3DCLEAR_TARGET
+        if (colorMaskCurrent_ != 0xf) {
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            colorMaskCurrent_ = 0xf;
+        }
+        if (color) glClearColor(color[0], color[1], color[2], color[3]);
+        bits |= 0x4000; // GL_COLOR_BUFFER_BIT
+    }
+    if (mask & 2) { // D3DCLEAR_ZBUFFER
+        if (depthMaskCurrent_ != 1) {
+            glDepthMask(GL_TRUE);
+            depthMaskCurrent_ = 1;
+        }
+        glClearDepthf(z);
+        bits |= 0x100; // GL_DEPTH_BUFFER_BIT
+    }
+    if (mask & 4) { // D3DCLEAR_STENCIL
+        if (stencilMaskCurrent_ != 0xff) {
+            glStencilMask(0xff);
+            stencilMaskCurrent_ = 0xff;
+        }
+        glClearStencil((GLint)stencil);
+        bits |= 0x400; // GL_STENCIL_BUFFER_BIT
+    }
+    if (bits == 0) return;
+
+    GLboolean scissorOn = GL_FALSE;
+    glGetBooleanv(GL_SCISSOR_TEST, &scissorOn);
+
+    if (rects && rectCount >= 1) {
+        glEnable(GL_SCISSOR_TEST);
+        for (unsigned i = 0; i < rectCount; ++i) {
+            const ClearRect& r = rects[i];
+            glScissor(r.left, r.top, r.width, r.height);
+            glClear(bits);
+        }
+        // Ref re-applies viewport/scissor state (0x77f9a30) after the loop;
+        // the port restores the pre-clear scissor enable instead.
+        if (!scissorOn) glDisable(GL_SCISSOR_TEST);
+    } else {
+        if (scissorOn) glDisable(GL_SCISSOR_TEST);
+        glClear(bits);
+        if (scissorOn) glEnable(GL_SCISSOR_TEST);
+    }
+
+    // Restore desired mask state (ref +0x858/+0x85d/+0x874)
+    if (colorMaskCurrent_ != (colorMaskDesired_ & 0xf)) {
+        glColorMask((colorMaskDesired_ & 1) != 0,
+                    ((colorMaskDesired_ >> 1) & 1) != 0,
+                    ((colorMaskDesired_ >> 2) & 1) != 0,
+                    ((colorMaskDesired_ >> 3) & 1) != 0);
+        colorMaskCurrent_ = colorMaskDesired_ & 0xf;
+    }
+    if (depthMaskCurrent_ != depthMaskDesired_) {
+        glDepthMask(depthMaskDesired_ != 0);
+        depthMaskCurrent_ = depthMaskDesired_;
+    }
+    if (stencilMaskCurrent_ != stencilMaskDesired_) {
+        glStencilMask((GLuint)stencilMaskDesired_);
+        stencilMaskCurrent_ = stencilMaskDesired_;
+    }
+}
+
+// Slot 23: set render target. Ref device callers pass (rtIndex, glName,
+// wrapperField20, wrapperField24) — FUN_077cccb0 (SetRenderTarget) and
+// FUN_077cc83c (ColorFill). The ref coordinates a per-slot state array
+// (+0x7c4) + texture-pool lookups; the port collapses this to the single
+// current RT name (device-driven flow makes them equivalent). FBO binding
+// happens in syncFramebufferState at draw time (ref +0x830 FBO cache).
 void GLES3Renderer::slot23(int target, int a, int b, int c) {
     (void)a; (void)b; (void)c;
     rtGlName_ = (uint32_t)target;

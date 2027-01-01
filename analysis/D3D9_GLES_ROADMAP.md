@@ -1381,3 +1381,106 @@ d3d9_bridge.cpp, d3d9_bcemu.cpp. Runtime pending game data.
 - [ ] Texture/shader wrapper vtable fixes (D3D9TextureWrapper/D3D9VertexShader/
       D3D9PixelShader — same ABI bug class, texture/shader batches)
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+
+---
+
+## F51 — Batch 1: Clear (device slot 43 + renderer slot 12) + GetFrontBufferData + GetRenderTarget error codes (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses)
+
+| Slot | Function | Ref addr | Notes |
+|------|----------|----------|-------|
+| 33 | GetFrontBufferData | 0x779f4fc | shared stub `mov w0,wzr; ret` = D3D_OK no-op |
+| 38 | GetRenderTarget | 0x77ccea0 | functions-52699452371.txt:159 |
+| 43 | Clear | 0x77cd018 | functions-52699452371.txt:2 + r2 pdf |
+| — | renderer slot12 | 0x77ebc9c | r2 pdf (Clear renderer side) |
+
+**Clear (FUN_078cd018)**: state gates FUN_078d6ccc/FUN_078d6e98 (skipped —
+port has no equivalent state); depth-probe telemetry (stderr log "depth
+probe: R32F target cleared..." + frame counter +0x41bc, gated on
+rtCache_[0]->surface+0x20 == 0x72) skipped (logging-only). Color D3DCOLOR
+ARGB → 4 floats via NEON byte-shuffle + ucvtf + fdiv 255.0 (verified
+semantic order r,g,b,a). D3DRECT {x1,y1,x2,y2} → {left, top, x2-x1, y2-y1}
+16-byte records. Mask: `flags&1 | (dsBound ? flags&2) | (dsBound ? flags&4)`
+— z/stencil bits only forwarded when dsWrapper_ bound (ref bVar7). Calls
+renderer slot12(mask, color*, z@s0, stencil@w3, rects, count) when mask!=0.
+**Always returns D3D_OK.**
+
+Note: Clear's z is the FLOAT param (s0) and stencil the 6th int (w5) —
+Ghidra mislabeled param_6 as z; r2 register trace at the call site
+(0x77cd254-0x77cd278: `fmov s0,s8; mov w3,w21`) confirms slot12 receives
+(mask w1, color x2, z s0, stencil w3, rects x4, count x5).
+
+**Renderer slot12 (0x77ebc9c)**: syncFramebufferState() first; then per
+mask bit: color → glColorMask(1,1,1,1) if cache(+0x15c)!=0xf,
+glClearColor(color[0..3]); z → glDepthMask(1) if +0x160!=1,
+glClearDepthf(z); stencil → glStencilMask(0xff) if +0x164!=0xff,
+glClearStencil(stencil). bits accumulated (0x4000/0x100/0x400).
+Rect path (rects && count>=1): glEnable(GL_SCISSOR_TEST), per-rect
+glScissor(l,t,w,h)+glClear(bits); post-loop ref re-applies viewport state
+(0x77f9a30). Full path: disable scissor if +0x4714 set, glClear, re-enable.
+Tail: restore masks from desired state +0x858 (colorMask: r=bit0,g=bit1,
+b=bit2,a=bit3) / +0x85d (depth) / +0x874 (stencil) into caches +0x15c/
++0x160/+0x164.
+
+Ref extras NOT ported (documented): +0xdd checkerboard half-res scissor
+math; +0x121/+0x124/+0x128 RT-scale scissor scaling; viewport re-apply
+after rect loop (port restores pre-clear scissor enable instead).
+
+**GetRenderTarget (FUN_078ccea0)**: null pp → 0x8876086c (INVALIDCALL);
+*pp=0; idx<4 && rtCache_[idx] → AddRef + D3D_OK; **empty slot or idx>=4 →
+0x88760866 = D3DERR_NOTFOUND** (MAKE_D3DHRESULT(2150), d3d9.h:94). Port
+previously returned D3D_OK+nullptr — fixed.
+
+**GetFrontBufferData**: shared stub returns D3D_OK untouched. Signature is
+`GetFrontBufferData(UINT iSwapChain, IDirect3DSurface9* pDestSurface)`
+(caller-created surface, NOT an out-param). Port: return D3D_OK, ignore.
+
+### slot23 argument mapping correction
+
+New evidence (ColorFill 0x77cc83c call site): ref slot23 takes
+**(rtIndex, glName, wrapperField20, wrapperField24)** — SetRenderTarget
+passes (index, field04, w20, w24), ColorFill passes (0, field04, w20).
+Ref slot23 (0x77ed73c) coordinates a per-slot 12-byte state array at
++0x7c4 (indexed by arg2) + texture-pool (0x2c entries) lookups for depth
+handles (+0x7a1/+0x7a4) + dirty flag +0x800 — a full RT state machine,
+not a simple bind. Port collapses to single current RT name (rtGlName_)
+driving syncFramebufferState; observably identical for the device-driven
+flow. Code comments updated in gles3_renderer.cpp.
+
+### Implementation
+
+- `gfx::ClearRect {left, top, width, height}` at namespace scope
+  (renderer.h); slot12 real signature on the interface.
+- GLES3Renderer: mask state members (desired +0x858/85d/874 equivalents,
+  current caches +0x15c/160/164 equivalents, initialized permissive =
+  GL defaults); slot12 full implementation (scissor query via
+  glGetBooleanv(GL_SCISSOR_TEST) instead of ref +0x4714 flag).
+- D3D9Device::Clear: full ref flow (mask gating, ARGB→float/255, rect
+  conversion, slot12 call, always D3D_OK).
+- GetFrontBufferData → D3D_OK no-op; GetRenderTarget → NOTFOUND codes.
+
+### SDK note
+
+Port SDK `D3DRECT` = `{LONG x1, y1, x2, y2}` (x2/y2 = right/bottom,
+standard semantics) — Clear converts to w/h like the ref.
+
+### Verification
+
+NDK clang++ syntax-check clean: d3d9_device.cpp, gles3_renderer.cpp,
+d3d9_bridge.cpp, d3d9_bcemu.cpp, d3d9_shader.cpp. Runtime pending game
+data.
+
+### Remaining Batch 1 items
+
+- [ ] ColorFill (0x77cc83c, 932B NEON packing — analysis started,
+      colorfill.txt saved; binds RT via slot23(0, field04, w20) first)
+- [ ] StretchRect (0x77cc6f8)
+- [ ] UpdateSurface (0x77cbe88 — CPU row blit / GPU path FUN_078d53a8)
+- [ ] UpdateTexture (0x77cc1c4 — hash cache + GPU upload)
+- [ ] GetRenderTargetData (0x77cc52c)
+- [ ] Texture/shader wrapper vtable fixes (D3D9TextureWrapper/
+      D3D9VertexShader/D3D9PixelShader — ABI bug class, texture/shader
+      batches)
+- [ ] SetRenderState → renderer mask desired-state wiring (+0x858 etc.)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
