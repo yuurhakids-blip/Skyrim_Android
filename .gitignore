@@ -29,6 +29,10 @@ GAME/
 # Build outputs (APKs go on GitHub Releases as assets, not in git)
 *.apk
 /build/
+/.dart_tool/
+/.flutter-plugins
+/.flutter-plugins-dependencies
+/.packages
 android/.gradle/
 android/build/
 android/app/build/

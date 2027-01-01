@@ -117,18 +117,41 @@ jobs:
           path: gen/
           key: gen-v1-${{ runner.os }}
 
-      - name: Build APK with Gradle
+      - name: Setup Flutter (launcher UI, F47)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.22.2'
+          cache: true
+
+      - name: Cache Gradle (Flutter engine artifacts + deps)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-flutter-3.22.2-${{ hashFiles('android/**/*.gradle', 'pubspec.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-flutter-3.22.2-
+
+      - name: Build APK (standalone Flutter app)
         run: |
           cd "${{ github.workspace }}/android"
           chmod +x gradlew
-          LOCAL_PROPERTIES_FILE="local.properties"
-          echo "ndk.dir=${ANDROID_NDK}" > "$LOCAL_PROPERTIES_FILE"
-          ./gradlew assembleRelease \
-            -Dorg.gradle.jvmargs="-Xmx4g"
+          # Standalone Flutter project: local.properties lives in android/ next to
+          # settings.gradle (flutter.sdk) and app/build.gradle (sdk/ndk).
+          {
+            echo "sdk.dir=${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+            echo "ndk.dir=${ANDROID_NDK}"
+            echo "flutter.sdk=${FLUTTER_ROOT}"
+          } > local.properties
+          cd "${{ github.workspace }}"
+          flutter pub get
+          flutter build apk --release --target-platform android-arm64
 
       - name: Sign APK
         run: |
-          APK=$(find "${{ github.workspace }}/android/app/build/outputs" -name "*-release-unsigned.apk" -o -name "*-release.apk" | head -1)
+          APK=$(find "${{ github.workspace }}/build/app/outputs" "${{ github.workspace }}/android/app/build/outputs" \
+            \( -name "*-release-unsigned.apk" -o -name "*-release.apk" \) 2>/dev/null | head -1)
           if [ -n "$APK" ]; then
             echo "APK found: $APK"
             # Create debug keystore for signing

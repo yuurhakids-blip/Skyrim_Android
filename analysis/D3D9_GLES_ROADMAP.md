@@ -670,3 +670,39 @@ a Java menu instead (deviation, documented):
   game files: TESV.exe + DLLs + Data/Skyrim.esm — user-side, deferred).
 When the native launcher UI is ported, this Java menu reverts to the
 reference-identical NativeActivity.
+
+### F46 — Clean restart: standalone Flutter app (NOT add-to-app)
+User directive: keep Flutter, but no add-to-app and start clean (CI had failed
+on the old add-to-app / module attempts). Branch `flutter-btch` reset to
+`56d48b1` (last pre-Flutter commit) and rebuilt as a standard standalone
+Flutter project:
+- Root `pubspec.yaml` + `lib/main.dart` (name bestrim_launcher; UI browser
+  /storage/emulated/0, "Choose the Skyrim folder", Data/Skyrim.esm check,
+  "Cannot read this folder (grant full file access).", launch via channel).
+- `android/settings.gradle` uses the standard Flutter plugin loader
+  (`dev.flutter.flutter-plugin-loader` + includeBuild flutter_tools/gradle,
+  reading flutter.sdk from `android/local.properties`).
+- `android/build.gradle` standard Flutter template (rootProject.buildDir =
+  ../build, app outputs under `<repo>/build/app`).
+- `android/app/build.gradle` uses declarative `plugins { com.android.application;
+  dev.flutter.flutter-gradle-plugin }` and `flutter { source "../.." }`;
+  keeps namespace/applicationId com.bestrim.skyrim, compileSdk 34, minSdk 29,
+  targetSdk 29, versionCode 191/0.60.4, externalNativeBuild jni/CMakeLists.txt,
+  shrinkResources false (Flutter release plugin requests it with
+  minifyEnabled false).
+- `android/gradle.properties`: android.useAndroidX=true, jvmargs -Xmx4g.
+- Root project publishes no Flutter assets manually: the Flutter Gradle plugin
+  bundles lib/main.dart + flutter_assets during assembleRelease.
+- `LauncherFlutterActivity` restored as the FlutterActivity host (MethodChannel
+  skyrim/launcher); manifest alias android.app.NativeActivity targets it.
+  LauncherActivity.java (F45 Java menu) remains unused as fallback.
+- CI: subosito/flutter-action 3.22.2, cache key fixed to 3.22.2, writes
+  android/local.properties (sdk.dir/ndk.dir/flutter.sdk), then runs
+  `flutter pub get` + `flutter build apk --release --target-platform
+  android-arm64`; Sign step searches `<repo>/build/app/outputs` and
+  `android/app/build/outputs`.
+- Local Termux build uses flutter-termux (BUILDING_APPS.md): local.properties
+  with sdk.dir/flutter.sdk/cmake.dir/ndk.dir and aapt2FromMavenOverride; no
+  add-to-app module, so `flutter build apk` works directly.
+Known deferred: launcher.cfg persistence (F41), native 0.60.4 launcher UI
+(F45), game data (user-side).

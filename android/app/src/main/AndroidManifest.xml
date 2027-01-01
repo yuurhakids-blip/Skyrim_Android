@@ -43,10 +43,16 @@
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
             <meta-data android:name="android.app.lib_name" android:value="main"/>
         </activity>
+        <activity android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:name="com.bestrim.skyrim.LauncherFlutterActivity"
+            android:screenOrientation="fullSensor"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"/>
         <activity-alias android:exported="true"
             android:label="@string/app_name"
             android:name="android.app.NativeActivity"
-            android:targetActivity="com.bestrim.skyrim.LauncherActivity">
+            android:targetActivity="com.bestrim.skyrim.LauncherFlutterActivity">
             <meta-data android:name="android.app.lib_name" android:value="main"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

@@ -1,9 +1,16 @@
-apply plugin: 'com.android.application'
+plugins {
+    id "com.android.application"
+    id "dev.flutter.flutter-gradle-plugin"
+}
 
 android {
     namespace "com.bestrim.skyrim"
     compileSdkVersion 34
     ndkVersion project.hasProperty('ndkVersion') ? project.property('ndkVersion') : null
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
     defaultConfig {
         applicationId "com.bestrim.skyrim"
         resValue "string", "app_name", "Bestrim"
@@ -27,6 +34,7 @@ android {
         }
         release {
             minifyEnabled false
+            shrinkResources false
             signingConfig signingConfigs.debug
         }
     }
@@ -41,6 +49,11 @@ android {
     }
     lint { abortOnError false }
     buildFeatures { buildConfig true }
+}
+
+flutter {
+    // pubspec.yaml / lib/ live at the repository root (standalone Flutter app).
+    source "../.."
 }
 
 dependencies {
