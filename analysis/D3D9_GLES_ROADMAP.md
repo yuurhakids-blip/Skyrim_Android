@@ -1827,3 +1827,60 @@ Chain (all links verified in code/binary):
       Texture9_* shims call host virtuals)
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
 - [ ] renderer slot26 decode (StretchRect ref internals)
+
+---
+
+## F56 — Cube textures (2027-01-01)
+
+### Context
+
+`CreateCubeTexture` was a NOTAVAILABLE stub while the bridge has full
+`B_IDirect3DCubeTexture9_*` shims calling host virtuals
+(t->GetCubeMapSurface / t->LockRect(face, level, ...) / t->UnlockRect(face,
+level) / t->GetLevelDesc) — same ABI bug class as F49/F50/F53. Ref behavior
+not decoded (device slot 25 function not analyzed); implemented with D3D9
+semantics + the port's texture ownership model (F53/F55).
+
+### Implementation
+
+- `D3D9CubeTexture : IDirect3DCubeTexture9` — full 22-method vtable:
+  - GetLevelDesc: edgeLength>>Level, D3DRTYPE_CUBETEXTURE.
+  - GetCubeMapSurface(face, level): face surface sharing the GL name
+    (glShared) carrying `face`/`level` for the surface cube paths.
+  - LockRect(face, level): RGBA readback via glFramebufferTextureLayer
+    (layer = face, GLES3 cube-face FBO attachment) into the texture mirror.
+  - UnlockRect(face, level): uploadMirror with
+    GL_TEXTURE_CUBE_MAP_POSITIVE_X + face.
+  - GenerateMipSubLevels: glGenerateMipmap(GL_TEXTURE_CUBE_MAP).
+  - Dtor: unregisterTexture + glDeleteTextures (F55 pool model).
+- `CreateCubeTexture`: GL cube map (6 faces x levels, rtFormatToGL),
+  LINEAR/CLAMP_TO_EDGE samplers, renderer pool registration
+  (target = GL_TEXTURE_CUBE_MAP — flushTextureState binds it like 2D).
+- D3D9Surface: `face` + `glCube` fields; surface LockRect/UnlockRect
+  cube paths (glFramebufferTextureLayer readback / POSITIVE_X+face upload).
+- `uploadMirror()` helper extracted — shared by D3D9Texture::UnlockRect
+  (2D) and D3D9CubeTexture::UnlockRect (cube face); format-exact packing
+  565/5551/4444, direct RGBA/UBYTE otherwise.
+- rtFormatToGL/dsFormatToGL forward-declared before CreateCubeTexture
+  (definitions stay next to CreateRenderTarget).
+
+### Non-critical differences
+
+1. Ref CreateCubeTexture internals undecoded — D3D9-semantics port.
+2. Cube face LockRect reads/writes RGBA8; 16-bit formats packed on upload
+   (same policy as 2D textures).
+3. Multisample ignored (like CreateTexture/CreateRenderTarget).
+
+### Verification
+
+NDK clang++ syntax-check clean: d3d9_device.cpp, d3d9_bridge.cpp,
+d3d9_bcemu.cpp. Runtime pending game data.
+
+### Remaining
+
+- [ ] UpdateSurface (0x77cbe88) / UpdateTexture (0x77cc1c4) — need the
+      ref internal-texture CPU level-data model decoded first (the port
+      has no persistent CPU copies; mirrors are lock-scoped)
+- [ ] SetTextureStageState/SetSamplerState -> renderer slot21 wiring
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+- [ ] renderer slot26 decode (StretchRect ref internals)

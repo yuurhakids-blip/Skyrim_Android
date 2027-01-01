@@ -42,10 +42,12 @@ struct D3D9Surface {
     uint32_t format = 0;          // D3DFORMAT
     uint32_t type = 0;            // 1 = color/RT, 2 = depth-stencil (ref field40)
     uint32_t level = 0;           // F53: mip level (GetSurfaceLevel surfaces)
+    uint32_t face = 0;            // F56: cube face (0-5, glCube surfaces)
     bool isBackbuffer = false;    // device-owned (bb/ds); wrapper never deletes
     bool deviceOwned = false;     // true: device dtor frees via releaseSurface
     bool glShared = false;        // F53: GL name owned elsewhere (texture levels)
     bool cpuOnly = false;         // F53: offscreen plain surface (no GPU data)
+    bool glCube = false;          // F56: GL_TEXTURE_CUBE_MAP (face/level used)
     // LockRect CPU mirror
     uint8_t* mirror = nullptr;
     uint32_t mirrorPitch = 0;
@@ -966,6 +968,140 @@ private:
     D3DTEXTUREFILTERTYPE autoGenFilter_ = D3DTEXF_NONE;
     RECT lastDirty_ = {};
     uint8_t* mirror_ = nullptr;   // single mirror, resized per locked level
+    uint32_t mirrorPitch_ = 0;
+    bool locked_ = false;
+    ULONG refCount_ = 1;
+    DWORD priority_ = 0;
+};
+
+// ===========================================================================
+// F56: cube texture — real IDirect3DCubeTexture9 vtable (22 methods).
+// Bridge shims call host virtuals: t->GetCubeMapSurface / t->LockRect(face,
+// level, ...) / t->UnlockRect(face, level) / t->GetLevelDesc + generated
+// resource/base-texture shims. GL cube map owned by this object; face
+// surfaces share it via glShared (face/level carried on the surface).
+// ===========================================================================
+class D3D9CubeTexture : public IDirect3DCubeTexture9 {
+public:
+    D3D9CubeTexture(D3D9Device* device, unsigned glTexture, unsigned edgeLength,
+                    unsigned levels, unsigned usage, uint32_t format,
+                    unsigned pool, void* renderer, uint32_t internalFmt,
+                    unsigned uploadFmt, unsigned uploadType)
+        : device_(device), glTexture_(glTexture), edgeLength_(edgeLength),
+          levels_(levels ? levels : 1), usage_(usage), format_(format),
+          pool_(pool), renderer_(renderer), internalFmt_(internalFmt),
+          uploadFmt_(uploadFmt), uploadType_(uploadType) {}
+    ~D3D9CubeTexture();
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(SetPrivateData)(THIS_ REFGUID guid, const void* data,
+                              DWORD data_size, DWORD flags) override {
+        (void)guid; (void)data; (void)data_size; (void)flags;
+        return D3D_OK;
+    }
+    STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData,
+                              DWORD* pSizeOfData) override {
+        (void)refguid; (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTFOUND;
+    }
+    STDMETHOD(FreePrivateData)(THIS_ REFGUID refguid) override {
+        (void)refguid;
+        return D3D_OK;
+    }
+    STDMETHOD_(DWORD, SetPriority)(THIS_ DWORD PriorityNew) override {
+        DWORD old = priority_;
+        priority_ = PriorityNew;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetPriority)(THIS) override { return priority_; }
+    STDMETHOD_(void, PreLoad)(THIS) override {}
+    STDMETHOD_(D3DRESOURCETYPE, GetType)(THIS) override {
+        return D3DRTYPE_CUBETEXTURE;
+    }
+    STDMETHOD_(DWORD, SetLOD)(THIS_ DWORD LODNew) override {
+        DWORD old;
+        memcpy(&old, &lod_, sizeof(old));
+        float f;
+        memcpy(&f, &LODNew, sizeof(f));
+        lod_ = f;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetLOD)(THIS) override {
+        DWORD bits;
+        memcpy(&bits, &lod_, sizeof(bits));
+        return bits;
+    }
+    STDMETHOD_(DWORD, GetLevelCount)(THIS) override { return levels_; }
+    STDMETHOD(SetAutoGenFilterType)(THIS_ D3DTEXTUREFILTERTYPE FilterType) override {
+        autoGenFilter_ = FilterType;
+        return D3D_OK;
+    }
+    STDMETHOD_(D3DTEXTUREFILTERTYPE, GetAutoGenFilterType)(THIS) override {
+        return autoGenFilter_;
+    }
+    STDMETHOD_(void, GenerateMipSubLevels)(THIS) override {
+        if (!glTexture_) return;
+        glBindTexture(GL_TEXTURE_CUBE_MAP, glTexture_);
+        glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    }
+    STDMETHOD(GetLevelDesc)(THIS_ UINT Level,
+                            D3DSURFACE_DESC* pDesc) override;
+    STDMETHOD(GetCubeMapSurface)(THIS_ D3DCUBEMAP_FACES FaceType, UINT Level,
+                                 IDirect3DSurface9** ppCubeMapSurface) override;
+    STDMETHOD(LockRect)(THIS_ D3DCUBEMAP_FACES face, UINT Level,
+                        D3DLOCKED_RECT* locked_rect, const RECT* rect,
+                        DWORD Flags) override;
+    STDMETHOD(UnlockRect)(THIS_ D3DCUBEMAP_FACES FaceType,
+                          UINT Level) override;
+    STDMETHOD(AddDirtyRect)(THIS_ D3DCUBEMAP_FACES face,
+                            const RECT* dirty_rect) override {
+        (void)face;
+        if (dirty_rect) lastDirty_ = *dirty_rect;
+        return D3D_OK;
+    }
+
+    unsigned glTexture() const { return glTexture_; }
+    unsigned poolHandle() const { return poolHandle_; }
+    void setPoolHandle(unsigned h) { poolHandle_ = h; }
+
+private:
+    D3D9Device* device_;
+    unsigned glTexture_;
+    unsigned edgeLength_;
+    unsigned levels_;
+    unsigned usage_;
+    uint32_t format_;
+    unsigned pool_;
+    void* renderer_;
+    uint32_t internalFmt_;
+    unsigned uploadFmt_;
+    unsigned uploadType_;
+    unsigned poolHandle_ = 0;
+    float lod_ = 0.0f;
+    D3DTEXTUREFILTERTYPE autoGenFilter_ = D3DTEXF_NONE;
+    RECT lastDirty_ = {};
+    uint8_t* mirror_ = nullptr;
     uint32_t mirrorPitch_ = 0;
     bool locked_ = false;
     ULONG refCount_ = 1;

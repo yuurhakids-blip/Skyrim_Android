@@ -275,6 +275,20 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
                          (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
                          surface_->mirror);
             glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        } else if (surface_->glCube) {
+            // F56: cube face readback — glFramebufferTextureLayer with
+            // layer = face index (GLES3 cube-face attachment).
+            GLuint fbo = 0;
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                      surface_->glTexture, (GLint)surface_->face,
+                                      (GLint)surface_->level);
+            glReadPixels(0, 0, (GLsizei)surface_->width,
+                         (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                         surface_->mirror);
+            glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+            glDeleteFramebuffers(1, &fbo);
         } else {
             GLuint fbo = 0;
             glGenFramebuffers(1, &fbo);
@@ -312,11 +326,22 @@ HRESULT D3D9SurfaceWrapper::UnlockRect() {
         surface_->mirror && surface_->mirrorValid) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-        glBindTexture(GL_TEXTURE_2D, surface_->glTexture);
-        glTexSubImage2D(GL_TEXTURE_2D, (GLint)surface_->level, 0, 0,
-                        (GLsizei)surface_->width, (GLsizei)surface_->height,
-                        GL_RGBA, GL_UNSIGNED_BYTE, surface_->mirror);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        if (surface_->glCube) {
+            // F56: cube face upload (faces are sequential from POSITIVE_X)
+            glBindTexture(GL_TEXTURE_CUBE_MAP, surface_->glTexture);
+            glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + surface_->face,
+                            (GLint)surface_->level, 0, 0,
+                            (GLsizei)surface_->width,
+                            (GLsizei)surface_->height, GL_RGBA,
+                            GL_UNSIGNED_BYTE, surface_->mirror);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, surface_->glTexture);
+            glTexSubImage2D(GL_TEXTURE_2D, (GLint)surface_->level, 0, 0,
+                            (GLsizei)surface_->width, (GLsizei)surface_->height,
+                            GL_RGBA, GL_UNSIGNED_BYTE, surface_->mirror);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
     }
     surface_->locked = false;
@@ -381,6 +406,66 @@ HRESULT D3D9Texture::GetSurfaceLevel(UINT Level,
     return D3D_OK;
 }
 
+// F56: upload an RGBA mirror with format-exact packing. Shared by
+// D3D9Texture::UnlockRect (2D) and D3D9CubeTexture::UnlockRect (cube face:
+// subTarget = GL_TEXTURE_CUBE_MAP_POSITIVE_X + face). bindTarget is the
+// texture target for bind/unbind around the upload.
+static void uploadMirror(unsigned glName, const uint8_t* mirror,
+                         uint32_t mirrorPitch, unsigned w, unsigned h,
+                         GLenum bindTarget, GLenum subTarget, GLint level,
+                         unsigned uploadFmt, unsigned uploadType) {
+    glBindTexture(bindTarget, glName);
+    if (uploadFmt == GL_RGB565 && uploadType == GL_UNSIGNED_SHORT_5_6_5) {
+        std::vector<uint16_t> packed((size_t)w * h);
+        for (unsigned y = 0; y < h; ++y) {
+            const uint8_t* row = mirror + (size_t)y * mirrorPitch;
+            uint16_t* out = packed.data() + (size_t)y * w;
+            for (unsigned x = 0; x < w; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2];
+                out[x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            }
+        }
+        glTexSubImage2D(subTarget, level, 0, 0, (GLsizei)w, (GLsizei)h,
+                        GL_RGB, GL_UNSIGNED_SHORT_5_6_5, packed.data());
+    } else if (uploadFmt == GL_RGB5_A1 &&
+               uploadType == GL_UNSIGNED_SHORT_5_5_5_1) {
+        std::vector<uint16_t> packed((size_t)w * h);
+        for (unsigned y = 0; y < h; ++y) {
+            const uint8_t* row = mirror + (size_t)y * mirrorPitch;
+            uint16_t* out = packed.data() + (size_t)y * w;
+            for (unsigned x = 0; x < w; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
+                        a = row[x * 4 + 3];
+                out[x] = (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) |
+                                    ((b >> 3)) | ((a >> 3) << 15));
+            }
+        }
+        // GLES3 has no GL_BGRA: GL_RGBA + USHORT_5_5_5_1 reads r,g,b,a
+        // from the packed 16-bit values.
+        glTexSubImage2D(subTarget, level, 0, 0, (GLsizei)w, (GLsizei)h,
+                        GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, packed.data());
+    } else if (uploadFmt == GL_RGBA4 &&
+               uploadType == GL_UNSIGNED_SHORT_4_4_4_4) {
+        std::vector<uint16_t> packed((size_t)w * h);
+        for (unsigned y = 0; y < h; ++y) {
+            const uint8_t* row = mirror + (size_t)y * mirrorPitch;
+            uint16_t* out = packed.data() + (size_t)y * w;
+            for (unsigned x = 0; x < w; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
+                        a = row[x * 4 + 3];
+                out[x] = (uint16_t)(((r >> 4) << 12) | ((g >> 4) << 8) |
+                                    ((b >> 4) << 4) | (a >> 4));
+            }
+        }
+        glTexSubImage2D(subTarget, level, 0, 0, (GLsizei)w, (GLsizei)h,
+                        GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, packed.data());
+    } else {
+        glTexSubImage2D(subTarget, level, 0, 0, (GLsizei)w, (GLsizei)h,
+                        GL_RGBA, GL_UNSIGNED_BYTE, mirror);
+    }
+    glBindTexture(bindTarget, 0);
+}
+
 // LockRect: RGBA readback of the level into the texture mirror via a temp
 // FBO (glFramebufferTexture2D takes the level). Always reads back (the
 // mirror may be stale after GPU writes); the bridge's lock_rect_common
@@ -431,68 +516,127 @@ HRESULT D3D9Texture::LockRect(UINT Level, D3DLOCKED_RECT* locked_rect,
     return D3D_OK;
 }
 
-// UnlockRect: upload the RGBA mirror to the level. Format-exact packing
-// for 16-bit targets (565/5551/4444); other formats attempt a direct
-// RGBA/UBYTE upload (approximate — documented non-critical difference).
+// UnlockRect: upload the RGBA mirror to the level (format-exact packing
+// via uploadMirror; other formats attempt direct RGBA/UBYTE — approximate,
+// documented non-critical difference).
 HRESULT D3D9Texture::UnlockRect(UINT Level) {
     if (Level >= levels_) return D3DERR_INVALIDCALL;
     if (!locked_) return D3DERR_INVALIDCALL;
     unsigned lw = width_ > Level ? (width_ >> Level) : 1;
     unsigned lh = height_ > Level ? (height_ >> Level) : 1;
+    uploadMirror(glTexture_, mirror_, mirrorPitch_, lw, lh, GL_TEXTURE_2D,
+                 GL_TEXTURE_2D, (GLint)Level, uploadFmt_, uploadType_);
+    locked_ = false;
+    return D3D_OK;
+}
 
-    glBindTexture(GL_TEXTURE_2D, glTexture_);
-    if (uploadFmt_ == GL_RGB565 && uploadType_ == GL_UNSIGNED_SHORT_5_6_5) {
-        std::vector<uint16_t> packed((size_t)lw * lh);
-        for (unsigned y = 0; y < lh; ++y) {
-            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
-            uint16_t* out = packed.data() + (size_t)y * lw;
-            for (unsigned x = 0; x < lw; ++x) {
-                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2];
-                out[x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-            }
-        }
-        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
-                        (GLsizei)lh, GL_RGB, GL_UNSIGNED_SHORT_5_6_5,
-                        packed.data());
-    } else if (uploadFmt_ == GL_RGB5_A1 &&
-               uploadType_ == GL_UNSIGNED_SHORT_5_5_5_1) {
-        std::vector<uint16_t> packed((size_t)lw * lh);
-        for (unsigned y = 0; y < lh; ++y) {
-            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
-            uint16_t* out = packed.data() + (size_t)y * lw;
-            for (unsigned x = 0; x < lw; ++x) {
-                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
-                        a = row[x * 4 + 3];
-                out[x] = (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) |
-                                    ((b >> 3)) | ((a >> 3) << 15));
-            }
-        }
-        // GLES3 has no GL_BGRA: GL_RGBA + USHORT_5_5_5_1 reads r,g,b,a
-        // from the packed 16-bit values.
-        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
-                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1,
-                        packed.data());
-    } else if (uploadFmt_ == GL_RGBA4 &&
-               uploadType_ == GL_UNSIGNED_SHORT_4_4_4_4) {
-        std::vector<uint16_t> packed((size_t)lw * lh);
-        for (unsigned y = 0; y < lh; ++y) {
-            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
-            uint16_t* out = packed.data() + (size_t)y * lw;
-            for (unsigned x = 0; x < lw; ++x) {
-                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
-                        a = row[x * 4 + 3];
-                out[x] = (uint16_t)(((r >> 4) << 12) | ((g >> 4) << 8) |
-                                    ((b >> 4) << 4) | (a >> 4));
-            }
-        }
-        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
-                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4,
-                        packed.data());
-    } else {
-        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
-                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_BYTE, mirror_);
+// ---------------------------------------------------------------------------
+// F56: cube texture (D3D9CubeTexture class in d3d9_device.h)
+// ---------------------------------------------------------------------------
+
+D3D9CubeTexture::~D3D9CubeTexture() {
+    if (renderer_ && poolHandle_) {
+        static_cast<gfx::Renderer*>(renderer_)->unregisterTexture(poolHandle_);
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    if (glTexture_) {
+        GLuint name = glTexture_;
+        glDeleteTextures(1, &name);
+    }
+    free(mirror_);
+}
+
+HRESULT D3D9CubeTexture::GetLevelDesc(UINT Level, D3DSURFACE_DESC* pDesc) {
+    if (!pDesc) return D3DERR_INVALIDCALL;
+    if (Level >= levels_) return D3DERR_INVALIDCALL;
+    unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
+    pDesc->Width = d;
+    pDesc->Height = d;
+    pDesc->Format = (D3DFORMAT)format_;
+    pDesc->Type = D3DRTYPE_CUBETEXTURE;
+    pDesc->Usage = usage_;
+    pDesc->Pool = (D3DPOOL)pool_;
+    pDesc->MultiSampleType = D3DMULTISAMPLE_NONE;
+    pDesc->MultiSampleQuality = 0;
+    return D3D_OK;
+}
+
+// Face surfaces SHARE the GL name (glShared) and carry face/level for the
+// surface LockRect/UnlockRect cube paths (glFramebufferTextureLayer /
+// GL_TEXTURE_CUBE_MAP_POSITIVE_X + face).
+HRESULT D3D9CubeTexture::GetCubeMapSurface(D3DCUBEMAP_FACES FaceType,
+                                            UINT Level,
+                                            IDirect3DSurface9** ppCubeMapSurface) {
+    if (!ppCubeMapSurface) return D3DERR_INVALIDCALL;
+    *ppCubeMapSurface = nullptr;
+    if (Level >= levels_ || (unsigned)FaceType > 5) return D3DERR_INVALIDCALL;
+    unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
+    D3D9Surface* surf = new D3D9Surface();
+    surf->refCount = 0; // wrapper ctor bumps to 1
+    surf->glTexture = glTexture_;
+    surf->glShared = true;
+    surf->glCube = true;
+    surf->face = (uint32_t)FaceType;
+    surf->renderer = renderer_;
+    surf->width = d;
+    surf->height = d;
+    surf->format = format_;
+    surf->type = 1;
+    surf->level = Level;
+    *ppCubeMapSurface = new D3D9SurfaceWrapper(device_, surf);
+    return D3D_OK;
+}
+
+HRESULT D3D9CubeTexture::LockRect(D3DCUBEMAP_FACES face, UINT Level,
+                                   D3DLOCKED_RECT* locked_rect,
+                                   const RECT* rect, DWORD Flags) {
+    (void)Flags;
+    if (!locked_rect) return D3DERR_INVALIDCALL;
+    if (locked_) return D3DERR_INVALIDCALL;
+    if (Level >= levels_ || (unsigned)face > 5) return D3DERR_INVALIDCALL;
+
+    unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
+    uint32_t pitch = d * 4; // RGBA mirror
+    if (!mirror_ || mirrorPitch_ != pitch) {
+        free(mirror_);
+        mirror_ = (uint8_t*)malloc((size_t)pitch * d);
+        if (!mirror_) return D3DERR_OUTOFVIDEOMEMORY;
+        mirrorPitch_ = pitch;
+    }
+
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, glTexture_,
+                              (GLint)face, (GLint)Level);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glReadPixels(0, 0, (GLsizei)d, (GLsizei)d, GL_RGBA, GL_UNSIGNED_BYTE,
+                     mirror_);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    glDeleteFramebuffers(1, &fbo);
+
+    uint32_t left = 0, top = 0;
+    if (rect) {
+        left = (uint32_t)rect->left;
+        top = (uint32_t)rect->top;
+        if (left >= d) left = d ? d - 1 : 0;
+        if (top >= d) top = d ? d - 1 : 0;
+    }
+    locked_rect->Pitch = (int)pitch;
+    locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    locked_ = true;
+    return D3D_OK;
+}
+
+HRESULT D3D9CubeTexture::UnlockRect(D3DCUBEMAP_FACES FaceType, UINT Level) {
+    if (Level >= levels_ || (unsigned)FaceType > 5) return D3DERR_INVALIDCALL;
+    if (!locked_) return D3DERR_INVALIDCALL;
+    unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
+    uploadMirror(glTexture_, mirror_, mirrorPitch_, d, d, GL_TEXTURE_CUBE_MAP,
+                 GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)FaceType,
+                 (GLint)Level, uploadFmt_, uploadType_);
     locked_ = false;
     return D3D_OK;
 }
@@ -1429,9 +1573,62 @@ HRESULT D3D9Device::CreateVolumeTexture(UINT, UINT, UINT, UINT, DWORD, D3DFORMAT
                                          D3DPOOL, IDirect3DVolumeTexture9**, HANDLE*) {
     return D3DERR_NOTAVAILABLE;
 }
-HRESULT D3D9Device::CreateCubeTexture(UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
-                                       IDirect3DCubeTexture9**, HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+// F50/F56: format helpers defined further down (next to CreateRenderTarget)
+static bool rtFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
+                         GLenum* type);
+static bool dsFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
+                         GLenum* type);
+
+// CreateCubeTexture — F56: GL cube map (6 faces x levels) + real
+// IDirect3DCubeTexture9 wrapper + renderer pool registration. Ref
+// behavior not decoded (stub era); D3D9 semantics + the port's texture
+// ownership model (F53/F55) apply. Multisample ignored (like CreateTexture).
+HRESULT D3D9Device::CreateCubeTexture(UINT EdgeLength, UINT Levels, DWORD Usage,
+                                       D3DFORMAT Format, D3DPOOL Pool,
+                                       IDirect3DCubeTexture9** ppCubeTexture,
+                                       HANDLE* pSharedHandle) {
+    (void)pSharedHandle;
+    if (!ppCubeTexture) return D3DERR_INVALIDCALL;
+    *ppCubeTexture = nullptr;
+    if (!renderer_ || EdgeLength == 0) return D3DERR_INVALIDCALL;
+    if (Pool != D3DPOOL_DEFAULT && Pool != D3DPOOL_MANAGED) return D3DERR_INVALIDCALL;
+
+    GLenum internal = 0, fmt = 0, type = 0;
+    if (!rtFormatToGL((uint32_t)Format, &internal, &fmt, &type)) {
+        return D3DERR_INVALIDCALL;
+    }
+
+    GLuint glTexture = 0;
+    glGenTextures(1, &glTexture);
+    if (!glTexture) return D3DERR_OUTOFVIDEOMEMORY;
+    glBindTexture(GL_TEXTURE_CUBE_MAP, glTexture);
+    uint32_t levels = Levels > 0 ? Levels : 1;
+    for (UINT level = 0; level < levels; ++level) {
+        uint32_t d = EdgeLength > level ? (EdgeLength >> level) : 1;
+        if (d == 0) d = 1;
+        for (UINT face = 0; face < 6; ++face) {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, (GLint)level,
+                         (GLint)internal, (GLsizei)d, (GLsizei)d, 0, fmt, type,
+                         nullptr);
+        }
+    }
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
+                    levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+    D3D9CubeTexture* cube = new D3D9CubeTexture(this, glTexture, EdgeLength,
+                                                 levels, Usage, Format, Pool,
+                                                 renderer_, internal, fmt,
+                                                 type);
+    cube->setPoolHandle(renderer_->registerTexture(
+        glTexture, GL_TEXTURE_CUBE_MAP, internal, EdgeLength, EdgeLength,
+        levels));
+    *ppCubeTexture = cube;
+    return D3D_OK;
 }
 
 // CreateVertexBuffer — ref FUN_077cb9d0 (device slot 26): validates, allocs
