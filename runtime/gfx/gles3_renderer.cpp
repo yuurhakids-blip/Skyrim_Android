@@ -1785,9 +1785,12 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
         decl = &declPoolRegular_[handle - 1];
     }
 
-    // Resolve attribute layout via helper (ref 0x7901ea4)
-    // For now, simplified: assumes attrib location matches slot index
-    // TODO: implement full attribute layout resolution
+    // Resolve attribute layout via helper (ref 0x7901ea4):
+    //   declAttr[0] = bufferIdx
+    //   declAttr[2:3] = offset (u16 LE)
+    //   declAttr[4] = formatCode
+    //   declAttr[5] = usage, declAttr[6] = usageIndex
+    //   e.attribs[N*3] = attribIndex (attr[0]), slot (attr[2] & 0xf)
     
     uint32_t enableMask = 0;
     uint32_t enableMaskHigh = 0;
