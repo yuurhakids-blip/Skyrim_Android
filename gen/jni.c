@@ -93,8 +93,9 @@ static int g_pad_state_a4 = 0;
 static int g_pad_state_b1 = 0;
 static int g_pad_state_b2 = 0;
 
-/* Pad key states (0x81d57e0, 512 entries) */
-int g_pad_keys[512];
+/* Pad key states (0x81d57e0, 512 entries) — defined in runtime/input.c,
+ * declared extern below. */
+extern int g_pad_keys[512];
 static int g_pad_key_flag_a = 0;
 static int g_pad_key_flag_b = 0;
 static int g_pad_key_flag_c = 0;

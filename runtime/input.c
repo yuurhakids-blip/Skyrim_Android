@@ -3,10 +3,14 @@
 #include "rt.h"
 #include <SDL2/SDL.h>
 
-/* F55: simple accessor for the pad key states written by Pad_nKey
- * (gen/jni.c writes to g_pad_keys[512], ref global 0x81d57e0). */
+/* F55: pad key states (0x81d57e0, 512 entries) — defined here (not in
+ * gen/jni.c) so both lbgen OBJECT library and main SHARED library can see
+ * the symbol. gen/jni.c declares it extern for Pad_nKey writes. */
+int g_pad_keys[512];
+
+/* Simple accessor for the pad key states written by Pad_nKey
+ * (ref global 0x81d57e0). */
 static inline int pad_key_state(int keycode) {
-    extern int g_pad_keys[512];
     unsigned k = (unsigned)keycode;
     if (k >= 512u) return 0;
     return g_pad_keys[k];
