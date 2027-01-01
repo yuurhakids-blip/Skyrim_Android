@@ -171,27 +171,45 @@ class LauncherRoot extends StatelessWidget {
       final proceed = await _showModifiedCopyDialog(context);
       if (!proceed) return;
     }
-    // Storage access — request if missing, but do not block launch
-    // (reference 0.60.4 launches regardless; the game handles missing access)
-    if (!state.hasFileAccess) {
-      await FsService.requestFileAccess();
-      state.hasFileAccess = await FsService.hasFileAccess();
-      state.notifyListeners();
+    // Storage access: re-check, but do NOT interrupt the launch with the
+    // settings page (reference 0.60.4 launches regardless). Granting access is
+    // handled by the first-launch prompt and the folder browser's button.
+    state.hasFileAccess = await FsService.hasFileAccess();
+    // Save configs. Reference saves before launching; if the write fails
+    // (e.g. storage access revoked) surface it but still attempt the launch,
+    // matching the reference's "launch regardless" behavior.
+    try {
+      await state.saveConfigs();
+      // Write touch.cfg, display.cfg, Plugins.txt, loadorder.txt
+      await _writeRuntimeConfigs(state);
+    } catch (e) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Tokens.bg,
+            title: Text('Could not save settings', style: cinzel(size: 18, color: Tokens.gold)),
+            content: Text('$e\n\nGrant full file access and try again, or continue anyway.', style: jost()),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('OK', style: jost(color: Tokens.gold)),
+              ),
+            ],
+          ),
+        );
+      }
     }
-    // Save configs
-    await state.saveConfigs();
-    // Write touch.cfg, display.cfg, Plugins.txt, loadorder.txt
-    await _writeRuntimeConfigs(state);
-    // Language check
+    // Language check (reference FUN_078b6340). Both dialog choices proceed:
+    // "Use English" falls back to the English files, "OK" continues anyway.
     if (!await state.checkLanguageFiles(state.config.lang)) {
       if (context.mounted) {
         final useEnglish = await _showLanguageMissingDialog(context, state);
         if (useEnglish) {
           state.config.lang = 0; // English
           state.config.uilang = 0;
-        } else {
-          return; // User chose to proceed anyway
         }
+        // Either way, continue to launch.
       }
     }
     // Launch

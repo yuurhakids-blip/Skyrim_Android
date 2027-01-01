@@ -45,6 +45,10 @@ class LauncherState extends ChangeNotifier {
   // SKSE status
   String skseStatus = 'unknown'; // 'not_installed', 'missing_dll', 'missing_scripts', 'installed'
   String skseStatusDetail = '';
+  // Reference behavior: detect SKSE once per game folder and keep the result
+  // until the folder changes or the user re-installs (force). Avoids re-running
+  // the check (and the slow Data scan) on every screen open.
+  String? _skseCacheFolder;
 
   // ---- F54: controller mapping (padmap.cfg) ----
   // Ref FUN_077b8aa8: <game>/port/save/padmap.cfg, lines "<action> <keycode>"
@@ -156,6 +160,15 @@ class LauncherState extends ChangeNotifier {
     FsService.registerPadKeyHandler();
     FsService.onPadKeyDown = onPadKey;
     hasFileAccess = await FsService.hasFileAccess();
+    // Android 11+ (and especially 14+): ask for all-files access once on the
+    // first launch so the game folder is reachable. The reference carries
+    // MANAGE_EXTERNAL_STORAGE and ensures access before doing file work. A
+    // marker file keeps this from reopening the settings page on every start;
+    // the folder browser and the launch path can still re-prompt afterwards.
+    if (!hasFileAccess) {
+      await _promptStorageAccessOnce();
+      hasFileAccess = await FsService.hasFileAccess();
+    }
     await _loadPrimaryStorageRoot();
     final ss = await FsService.getScreenSize();
     screenW = ss[0];
@@ -172,6 +185,27 @@ class LauncherState extends ChangeNotifier {
 
   Future<void> _loadPrimaryStorageRoot() async {
     currentPath = await FsService.getPrimaryStorageRoot();
+  }
+
+  // ---- Storage access prompt (once per install) ----
+  static const String _kStoragePromptedFile = '.storage_prompted';
+
+  Future<void> _promptStorageAccessOnce() async {
+    String? dir;
+    try {
+      dir = await FsService.getAppFilesDir();
+    } catch (_) {}
+    if (dir == null || dir.isEmpty) {
+      // No marker available: still prompt, but don't loop forever.
+      await FsService.requestFileAccess();
+      return;
+    }
+    final marker = File('$dir/$_kStoragePromptedFile');
+    try {
+      if (await marker.exists()) return; // already asked once on this install
+      await marker.writeAsString('1');
+    } catch (_) {}
+    await FsService.requestFileAccess();
   }
 
   // ---- Folder persistence (reference: launcher remembers the folder) ----
@@ -288,12 +322,22 @@ class LauncherState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final folderChanged = config.folder != currentPath;
     config.folder = currentPath;
     config.lastpreset = config.preset;
     // Remember the folder across restarts (reference behavior).
     _persistFolder(currentPath);
+    if (folderChanged) {
+      // Invalidate per-folder caches so the new folder is rescanned.
+      pluginsLoaded = false;
+      modsLoaded = false;
+      _skseCacheFolder = null;
+    }
     saveConfigs().then((_) => loadConfigs());
     statusText = 'Skyrim folder saved:\n$currentPath';
+    // Reference: after choosing, return to the main menu (not stay in the
+    // browser). Pop the folder-browser submenu.
+    popSubmenu();
     notifyListeners();
     loadPadMap(); // controller mappings live under the chosen folder
   }
@@ -332,12 +376,37 @@ class LauncherState extends ChangeNotifier {
                        f.path.toLowerCase().endsWith('.esm') ||
                        f.path.toLowerCase().endsWith('.esl'))
         .toList();
-    plugins = files.map((f) => PluginInfo.fromFile(f)).toList()
+    // Reference: plugins are enabled by default. If a Plugins.txt already
+    // exists (saved load order), respect it — a plugin is enabled iff it is
+    // listed there. Skyrim.esm is always enabled.
+    final pluginsTxt = File(
+        '${config.folder}/port/save/AppData/Local/Skyrim/Plugins.txt');
+    Set<String>? enabledSet;
+    if (await pluginsTxt.exists()) {
+      enabledSet = <String>{};
+      for (final line in await pluginsTxt.readAsLines()) {
+        final t = line.trim();
+        if (t.isNotEmpty && !t.startsWith('#')) enabledSet.add(t);
+      }
+    }
+    plugins = files.map((f) {
+      final p = PluginInfo.fromFile(f);
+      if (enabledSet == null) {
+        p.enabled = true; // first run: everything on
+      } else {
+        p.enabled = enabledSet.contains(p.filename) ||
+            p.filename.toLowerCase() == 'skyrim.esm';
+      }
+      return p;
+    }).toList()
       ..sort((a, b) {
         // ESM/ESL first, then by load order
         if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
         return a.name.compareTo(b.name);
       });
+    for (int i = 0; i < plugins.length; i++) {
+      plugins[i].loadOrder = i;
+    }
     pluginsLoaded = true;
     notifyListeners();
   }
@@ -375,33 +444,98 @@ class LauncherState extends ChangeNotifier {
   }
 
   // Mods
+  // Reference FUN_078af818 scans <game>/Data for .esp/.esm/.esl/.bsa and
+  // builds the mod list (Needs SKSE from .pex scripts / SKSE plugin DLLs,
+  // SE-archive detection). The previous version only looked at subdirectories,
+  // so loose-file mods (.esp directly in Data) and SKSE plugin .dll files were
+  // never shown. Now it surfaces: mod folders, loose Data-root files, and
+  // Data/SKSE/Plugins DLLs.
   Future<void> loadMods() async {
     if (config.folder.isEmpty) return;
     final dataDir = Directory('${config.folder}/Data');
+    mods = <ModInfo>[];
     if (!await dataDir.exists()) {
-      mods = <ModInfo>[];
       modsLoaded = true;
       detectSKSE();
       notifyListeners();
       return;
     }
-    // Find mod directories (subdirectories in Data that contain plugins/archives)
-    // Simplified: each subdir with .esp/.bsa is a mod
-    final subdirs = dataDir.listSync().whereType<Directory>().toList();
-    mods = <ModInfo>[];
-    for (final dir in subdirs) {
-      final mod = await ModInfo.fromDirectory(dir);
-      if (mod != null) mods.add(mod);
+    final entries = dataDir.listSync();
+
+    // 1) Mod folders (subdirectories containing plugins/archives/scripts).
+    for (final e in entries) {
+      if (e is Directory) {
+        final mod = await ModInfo.fromDirectory(e);
+        if (mod != null) mods.add(mod);
+      }
     }
+
+    // 2) Loose files directly in Data: plugins, archives, SKSE plugin DLLs.
+    final loosePlugins = <String>[];
+    final looseArchives = <String>[];
+    final looseSkse = <String>[];
+    for (final e in entries) {
+      if (e is! File) continue;
+      final lower = e.path.toLowerCase();
+      final name = e.path.split('/').last;
+      if (lower.endsWith('.esp') || lower.endsWith('.esm') ||
+          lower.endsWith('.esl')) {
+        loosePlugins.add(name);
+      } else if (lower.endsWith('.bsa')) {
+        looseArchives.add(name);
+      } else if (lower.endsWith('.dll')) {
+        looseSkse.add(name);
+      }
+    }
+    if (loosePlugins.isNotEmpty || looseArchives.isNotEmpty ||
+        looseSkse.isNotEmpty) {
+      mods.add(ModInfo(
+        name: 'Loose files in Data',
+        path: dataDir.path,
+        plugins: loosePlugins,
+        archives: looseArchives,
+        needsSKSE: looseSkse.isNotEmpty,
+        hasSKSEPlugin: looseSkse.isNotEmpty,
+        isSEArchive: looseArchives.any((a) =>
+            a.toLowerCase().contains('se') ||
+            a.toLowerCase().contains('special')),
+      ));
+    }
+
+    // 3) SKSE plugin DLLs in Data/SKSE/Plugins (each is a SKSE mod).
+    final sksePluginsDir = Directory('${config.folder}/Data/SKSE/Plugins');
+    if (await sksePluginsDir.exists()) {
+      for (final e in sksePluginsDir.listSync().whereType<File>()) {
+        if (!e.path.toLowerCase().endsWith('.dll')) continue;
+        final name = e.path.split('/').last;
+        mods.add(ModInfo(
+          name: name,
+          path: sksePluginsDir.path,
+          plugins: const <String>[],
+          archives: const <String>[],
+          needsSKSE: true,
+          hasSKSEPlugin: true,
+          isSEArchive: false,
+        ));
+      }
+    }
+
     modsLoaded = true;
     detectSKSE();
     notifyListeners();
   }
 
-  Future<void> detectSKSE() async {
+  // [force] re-checks even when the folder is unchanged (used after a SKSE
+  // download/install). Without force the result is cached per folder.
+  Future<void> detectSKSE({bool force = false}) async {
     if (config.folder.isEmpty) {
       skseStatus = 'not_installed';
+      skseStatusDetail = '';
+      _skseCacheFolder = null;
       return;
+    }
+    if (!force && _skseCacheFolder == config.folder && skseStatus != 'unknown') {
+      return; // cached for this folder
     }
     final dll = File('${config.folder}/skse_1_9_32.dll');
     final scripts = File('${config.folder}/Data/Scripts/skse.pex');
@@ -417,6 +551,7 @@ class LauncherState extends ChangeNotifier {
       skseStatus = 'installed';
       skseStatusDetail = 'SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder.';
     }
+    _skseCacheFolder = config.folder;
   }
 
   // Languages
@@ -740,7 +875,7 @@ class PluginInfo {
     required this.filename,
     required this.name,
     required this.isMaster,
-    this.enabled = false,
+    this.enabled = true,
     this.loadOrder = 0,
     this.masters = const [],
   });
@@ -771,7 +906,7 @@ class ModInfo {
     required this.needsSKSE,
     required this.hasSKSEPlugin,
     required this.isSEArchive,
-    this.enabled = false,
+    this.enabled = true,
   });
 
   static Future<ModInfo?> fromDirectory(Directory dir) async {

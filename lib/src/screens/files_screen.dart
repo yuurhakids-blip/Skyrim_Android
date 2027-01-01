@@ -350,14 +350,17 @@ class ModsScreen extends StatelessWidget {
                   itemCount: state.mods.length,
                   itemBuilder: (_, i) {
                     final m = state.mods[i];
-                    final skseOff = state.config.skseoff == 1 || state.config.modoff == 1;
-                    final disabledBySKSE = skseOff && m.needsSKSE;
+                    // Reference: skseoff switches EVERY mod off; modoff switches
+                    // off only the mods that need SKSE. A switched-off mod is
+                    // shown unticked and cannot be re-ticked.
+                    final offBySkse = state.config.skseoff == 1 ||
+                        (state.config.modoff == 1 && m.needsSKSE);
                     return Column(
                       children: <Widget>[
                         NordicCheckRow(
                           label: m.name,
-                          value: m.enabled,
-                          onChanged: disabledBySKSE ? null : (v) {
+                          value: offBySkse ? false : m.enabled,
+                          onChanged: offBySkse ? null : (v) {
                             m.enabled = v;
                             state.notifyListeners();
                           },
@@ -766,7 +769,7 @@ class SKSEScreen extends StatelessWidget {
                               final zip = File(zipPath);
                               if (await zip.exists()) await zip.delete();
                             }
-                            state.detectSKSE();
+                            await state.detectSKSE(force: true);
                             state.notifyListeners();
                           },
                     style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),

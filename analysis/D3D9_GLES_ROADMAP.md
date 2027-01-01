@@ -2248,5 +2248,57 @@ refreshes in place.
 
 ---
 
+## F69 — user-reported launcher fixes (2027-01-01)
+
+User test feedback; each traced to the 0.60.4 reference and fixed.
+
+### 1. Data files + Mods default to enabled (can be disabled)
+
+- `PluginInfo` and `ModInfo` now default `enabled = true`.
+- `loadPlugins`: every `.esp/.esm/.esl` is ticked by default. If a
+  `Plugins.txt` already exists (a saved load order) it is respected — a plugin
+  is enabled iff listed there — and `Skyrim.esm` is always enabled. `loadOrder`
+  is assigned on load.
+- `loadMods` now surfaces loose-file mods the old subdirectory-only scan missed
+  (reference FUN_078af818 scans `<game>/Data` for `.esp/.esm/.esl/.bsa`):
+  mod folders, loose Data-root files (grouped "Loose files in Data" entry with
+  plugin/archive/SKSE-DLL counts), and `Data/SKSE/Plugins/*.dll` (each a SKSE
+  mod). All enabled by default.
+- ModsScreen disable logic corrected to the reference: `skseoff` switches EVERY
+  mod off; `modoff` switches off only mods that need SKSE. A switched-off mod
+  renders unticked and is not re-tickable.
+
+### 2. SKSE detection cached
+
+`detectSKSE({force})` caches the result per game folder (`_skseCacheFolder`);
+re-opening screens no longer re-runs it. The folder cache is invalidated on
+folder change and the SKSE download passes `force: true`.
+
+### 3. Play / Continue launch hardened
+
+- Language dialog logic was inverted: "OK (proceed anyway)" returned without
+  launching. Now BOTH choices proceed ("Use English" just re-points to English
+  files), matching reference FUN_078b6340.
+- Config saving is wrapped in try/catch with a "Could not save settings"
+  dialog; a write failure no longer aborts the launch silently.
+- Launch no longer opens the storage-settings page mid-launch (reference
+  launches regardless); access granting lives in the first-launch prompt and
+  the folder browser.
+
+### 4. Folder browser returns to the main menu
+
+`browserChoose` now calls `popSubmenu()` after saving, so choosing a folder
+returns to the main menu (reference behavior) instead of leaving the user in
+the browser. Folder change also invalidates the plugin/mod/SKSE caches.
+
+### 5. Storage access requested on first install (Android 11+/14+)
+
+`initialize` now requests all-files access once on the first launch when it is
+not granted (marker file `.storage_prompted` in the app files dir prevents
+re-prompting every start). The manifest already declares
+`MANAGE_EXTERNAL_STORAGE` + `requestLegacyExternalStorage`.
+
+---
+
 
 
