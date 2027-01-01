@@ -30,12 +30,19 @@ class LauncherIni {
   int skseOff = 0;
   int stockaudio = 0;
   int continue_ = 0;
+  // Reference 0.60.4 launcher_ini.txt keys (FUN_078b4714):
+  int prof = 0;          // port\tprof\t%d — sampling profiler
+  int fastcores = 0;     // port\tfastcores\t%d
+  int allcores = 0;      // port\tallcores\t%d
+  int singlecore = 0;    // port\tsinglecore\t%d
+  String gpuVendor = ''; // port\tgpu_vendor\t%s
 
   static const List<String> _portKeys = [
     'display', 'touch', 'potato', 'flat', 'simplify', 'cull_px',
     'water_depth', 'cube_every', 'lod', 'light_lod', 'trilinear',
     'fp16', 'nativeui', 'teofis', 'fps_cap', 'framegen', 'cpu_mode',
     'async', 'checkerboard', 'skse', 'skse_off', 'stockaudio', 'continue',
+    'prof', 'fastcores', 'allcores', 'singlecore', 'gpu_vendor',
   ];
 
   // Load from launcher_ini.txt
@@ -81,6 +88,11 @@ class LauncherIni {
       case 'skse_off': skseOff = int.tryParse(value) ?? 0; break;
       case 'stockaudio': stockaudio = int.tryParse(value) ?? 0; break;
       case 'continue': continue_ = int.tryParse(value) ?? 0; break;
+      case 'prof': prof = int.tryParse(value) ?? 0; break;
+      case 'fastcores': fastcores = int.tryParse(value) ?? 0; break;
+      case 'allcores': allcores = int.tryParse(value) ?? 0; break;
+      case 'singlecore': singlecore = int.tryParse(value) ?? 0; break;
+      case 'gpu_vendor': gpuVendor = value; break;
       default: break;
     }
   }
@@ -120,6 +132,11 @@ class LauncherIni {
       case 'skse_off': return skseOff.toString();
       case 'stockaudio': return stockaudio.toString();
       case 'continue': return continue_.toString();
+      case 'prof': return prof.toString();
+      case 'fastcores': return fastcores.toString();
+      case 'allcores': return allcores.toString();
+      case 'singlecore': return singlecore.toString();
+      case 'gpu_vendor': return gpuVendor;
       default: return '';
     }
   }
@@ -150,5 +167,11 @@ class LauncherIni {
     skse = config.skse;
     skseOff = config.skseoff;
     stockaudio = config.stockaudio;
+    // Reference 0.60.4: prof/fastcores/allcores/singlecore/gpu_vendor
+    prof = 0; // profiler off by default (set via Advanced tab if needed)
+    fastcores = config.cpumode == 1 ? 1 : 0;
+    allcores = config.cpumode == 2 ? 1 : 0;
+    singlecore = config.cpumode == 3 ? 1 : 0;
+    gpuVendor = ''; // set by runtime if detected
   }
 }
