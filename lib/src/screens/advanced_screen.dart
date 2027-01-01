@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
 import '../launcher_state.dart';
+import '../config/launcher_config.dart';
+import '../config/adv_config.dart';
 
 class AdvancedScreen extends StatelessWidget {
   const AdvancedScreen({super.key});

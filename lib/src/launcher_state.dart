@@ -51,7 +51,7 @@ class LauncherState extends ChangeNotifier {
     hasFileAccess = await FsService.hasFileAccess();
     await _loadPrimaryStorageRoot();
     await loadConfigs();
-    await _loadBrowser(currentPath);
+    await loadBrowser(currentPath);
     notifyListeners();
   }
 
@@ -98,7 +98,7 @@ class LauncherState extends ChangeNotifier {
   }
 
   // Folder browser
-  Future<void> _loadBrowser(String path) async {
+  Future<void> loadBrowser(String path) async {
     try {
       final dirs = await FsService.listDir(path);
       final isSkyrim = await FsService.fileExists('$path/Data/Skyrim.esm');
@@ -122,11 +122,11 @@ class LauncherState extends ChangeNotifier {
     if (currentPath == '/storage/emulated/0') return;
     final cut = currentPath.lastIndexOf('/');
     final parent = cut > 0 ? currentPath.substring(0, cut) : '/storage/emulated/0';
-    _loadBrowser(parent);
+    loadBrowser(parent);
   }
 
   void browserEnter(String folderName) {
-    _loadBrowser('$currentPath/$folderName');
+    loadBrowser('$currentPath/$folderName');
   }
 
   void browserChoose() {
@@ -233,7 +233,7 @@ class LauncherState extends ChangeNotifier {
     if (!await dataDir.exists()) {
       mods = <ModInfo>[];
       modsLoaded = true;
-      _detectSKSE();
+      detectSKSE();
       notifyListeners();
       return;
     }
@@ -246,11 +246,11 @@ class LauncherState extends ChangeNotifier {
       if (mod != null) mods.add(mod);
     }
     modsLoaded = true;
-    _detectSKSE();
+    detectSKSE();
     notifyListeners();
   }
 
-  Future<void> _detectSKSE() async {
+  Future<void> detectSKSE() async {
     if (config.folder.isEmpty) {
       skseStatus = 'not_installed';
       return;

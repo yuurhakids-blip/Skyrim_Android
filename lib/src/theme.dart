@@ -21,12 +21,13 @@ class Tokens {
   static const Color playText = Color(0xFF14120D);
 }
 
+// NOTE: TextStyle has no textAlign in Flutter 3.22 — alignment belongs on the
+// Text widget itself, so these helpers deliberately omit it.
 TextStyle cinzel({
   double size = 13,
   Color color = Tokens.text,
   double letterSpacing = 0,
   double height = 1.15,
-  TextAlign? textAlign,
 }) {
   return TextStyle(
     fontFamily: 'Cinzel',
@@ -36,7 +37,6 @@ TextStyle cinzel({
     color: color,
     fontWeight: FontWeight.w600,
     fontVariations: const <FontVariation>[FontVariation('wght', 600)],
-    textAlign: textAlign,
   );
 }
 
@@ -46,7 +46,6 @@ TextStyle jost({
   Color color = Tokens.text,
   double height = 1.25,
   TextDecoration? decoration,
-  TextAlign? textAlign,
 }) {
   return TextStyle(
     fontFamily: 'Jost',
@@ -56,7 +55,6 @@ TextStyle jost({
     fontWeight: weight >= 500 ? FontWeight.w500 : FontWeight.w400,
     fontVariations: <FontVariation>[FontVariation('wght', weight.toDouble())],
     decoration: decoration,
-    textAlign: textAlign,
   );
 }
 

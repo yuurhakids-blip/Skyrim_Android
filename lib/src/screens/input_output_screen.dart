@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
 import '../launcher_state.dart';
+import '../config/launcher_config.dart';
 
 class InputOutputScreen extends StatelessWidget {
   const InputOutputScreen({super.key});

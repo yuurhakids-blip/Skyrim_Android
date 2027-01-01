@@ -72,6 +72,7 @@ class LauncherConfig {
   int preset = 0;       // 0 Extra low .. 5 Custom
   int aspect = 0;       // 0=16:9, 1=16:10, 2=4:3, 3=21:9, 4=Screen
   int res = 0;          // resolution index
+  int particles = 1;    // 0 Off .. 3 High (parse fallback 1, FUN_078a5730)
   int aniso = 2;        // 0 Off .. 4 16x (default 2=4x)
   int texq = 1;         // 0 Low, 1 Medium, 2 High
   int shadow = 2;       // 0 Low .. 3 Ultra

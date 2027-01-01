@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'src/theme.dart';
 import 'src/launcher_state.dart';
+import 'src/fs/fs_service.dart';
 import 'src/screens/files_screen.dart';
 import 'src/screens/graphics_screen.dart';
 import 'src/screens/input_output_screen.dart';

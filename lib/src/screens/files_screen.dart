@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
 import '../launcher_state.dart';
+import '../config/launcher_config.dart';
+import '../fs/fs_service.dart';
 
 class FilesScreen extends StatelessWidget {
   const FilesScreen({super.key});
@@ -141,7 +143,7 @@ class FolderBrowserScreen extends StatelessWidget {
                             onPressed: () async {
                               await FsService.requestFileAccess();
                               state.hasFileAccess = await FsService.hasFileAccess();
-                              state._loadBrowser(state.currentPath);
+                              state.loadBrowser(state.currentPath);
                             },
                             style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
                             child: Text('Allow storage access', style: cinzel(color: Tokens.playText)),
@@ -149,7 +151,7 @@ class FolderBrowserScreen extends StatelessWidget {
                         ),
                       const SizedBox(height: 8),
                       TextButton(
-                        onPressed: () => state._loadBrowser(state.currentPath),
+                        onPressed: () => state.loadBrowser(state.currentPath),
                         child: Text('Retry', style: jost(color: Tokens.gold)),
                       ),
                     ],
@@ -198,6 +200,7 @@ class FolderBrowserScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
             ],
           ),
         );
@@ -273,6 +276,7 @@ class _DataFilesScreenState extends State<DataFilesScreen> {
                   style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
                   child: Text('Save load order', style: cinzel(color: Tokens.playText)),
                 ),
+              ),
             ],
           ),
         );
@@ -693,7 +697,7 @@ class SKSEScreen extends StatelessWidget {
                         '${state.config.folder}/skse_1_9_32.zip',
                       );
                       // TODO: extract
-                      state._detectSKSE();
+                      state.detectSKSE();
                     },
                     style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
                     child: Text('Download SKSE', style: cinzel(color: Tokens.playText)),

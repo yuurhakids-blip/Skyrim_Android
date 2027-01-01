@@ -188,11 +188,22 @@ class FsService {
       return result?.cast<String, Object>();
     } on PlatformException catch (_) {
       try {
-        final entity = await FileSystemEntity.stat(path);
+        final dir = Directory(path);
+        if (await dir.exists()) {
+          final st = await dir.stat();
+          return {
+            'size': st.size,
+            'mtime': st.modified.millisecondsSinceEpoch,
+            'isDir': true,
+          };
+        }
+        final f = File(path);
+        if (!await f.exists()) return null;
+        final st = await f.stat();
         return {
-          'size': entity.size,
-          'mtime': entity.modified.millisecondsSinceEpoch,
-          'isDir': entity.type == FileSystemEntityType.directory,
+          'size': st.size,
+          'mtime': st.modified.millisecondsSinceEpoch,
+          'isDir': false,
         };
       } catch (_) {
         return null;
