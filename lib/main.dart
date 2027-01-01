@@ -178,7 +178,7 @@ class _LauncherRootState extends State<LauncherRoot>
           decoration: BoxDecoration(border: Border.all(color: Tokens.gold, width: 1)),
           child: Row(
             children: <Widget>[
-              const Icon(Icons(folder_open, color: Tokens.gold, size: 18), size: 18),
+              const Icon(Icons.folder_open, color: Tokens.gold, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

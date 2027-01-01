@@ -600,7 +600,7 @@ class LauncherState extends ChangeNotifier {
           .where((f) => f.path.toLowerCase().endsWith('.dll'))
           .map((f) => f.path.split('/').last)
           .toList()
-        ..sort(String.CASE_INSENSITIVE_ORDER);
+        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       sksePlugins.addAll(names);
     }
 
