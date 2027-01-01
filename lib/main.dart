@@ -59,7 +59,7 @@ class LauncherRoot extends StatelessWidget {
             children: <Widget>[
               // Header
               NordicHeader(
-                version: '0.60.4',
+                version: '0.12.12',
                 langCode: state.languages.isNotEmpty
                     ? state.languages[state.config.uilang.clamp(0, state.languages.length - 1)].code.toUpperCase()
                     : 'EN',
