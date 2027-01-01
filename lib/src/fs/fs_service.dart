@@ -1,0 +1,264 @@
+// Filesystem & launcher bridge service via MethodChannel "skyrim/launcher".
+// Extends the reference LauncherFlutterActivity Java with all needed ops.
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart';
+
+class FsService {
+  static const MethodChannel _channel = MethodChannel('skyrim/launcher');
+
+  // Check if app has full file access (API 30+)
+  static Future<bool> hasFileAccess() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasFileAccess') ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
+  // Request full file access permission
+  static Future<void> requestFileAccess() async {
+    try {
+      await _channel.invokeMethod<void>('requestFileAccess');
+    } on PlatformException catch (_) {}
+  }
+
+  // Launch SkyrimActivity with game folder and extras
+  static Future<void> launchGame({
+    required String path,
+    required Map<String, Object> extras,
+  }) async {
+    try {
+      final args = <String, Object>{'path': path, ...extras};
+      await _channel.invokeMethod<void>('launchGame', args);
+    } on PlatformException catch (_) {}
+  }
+
+  // List directories at path (non-recursive)
+  static Future<List<String>> listDir(String path) async {
+    try {
+      final result = await _channel.invokeMethod<List<dynamic>>('listDir', {'path': path});
+      return result?.cast<String>() ?? <String>[];
+    } on PlatformException catch (_) {
+      // Fallback to local Dart IO (works if permission granted)
+      try {
+        final dir = Directory(path);
+        if (!await dir.exists()) return <String>[];
+        return dir.listSync()
+            .whereType<Directory>()
+            .map((d) => d.path.split('/').last)
+            .where((n) => !n.startsWith('.'))
+            .toList()
+          ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+      } catch (_) {
+        return <String>[];
+      }
+    }
+  }
+
+  // Check if path exists and is directory
+  static Future<bool> isDirectory(String path) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('isDirectory', {'path': path});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        return await Directory(path).exists();
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Check if file exists
+  static Future<bool> fileExists(String path) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('fileExists', {'path': path});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        return await File(path).exists();
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Read file as string
+  static Future<String?> readFile(String path) async {
+    try {
+      final result = await _channel.invokeMethod<String>('readFile', {'path': path});
+      return result;
+    } on PlatformException catch (_) {
+      try {
+        return await File(path).readAsString();
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  // Read file as bytes
+  static Future<Uint8List?> readFileBytes(String path) async {
+    try {
+      final result = await _channel.invokeMethod<Uint8List>('readFileBytes', {'path': path});
+      return result;
+    } on PlatformException catch (_) {
+      try {
+        return await File(path).readAsBytes();
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  // Write string to file
+  static Future<bool> writeFile(String path, String content) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('writeFile', {'path': path, 'content': content});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        await File(path).writeAsString(content);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Write bytes to file
+  static Future<bool> writeFileBytes(String path, Uint8List bytes) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('writeFileBytes', {
+        'path': path,
+        'bytes': bytes,
+      });
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        await File(path).writeAsBytes(bytes);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Delete file or directory
+  static Future<bool> delete(String path, {bool recursive = false}) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('delete', {'path': path, 'recursive': recursive});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        final entity = FileSystemEntity.typeSync(path);
+        if (entity == FileSystemEntityType.notFound) return true;
+        if (entity == FileSystemEntityType.directory) {
+          await Directory(path).delete(recursive: recursive);
+        } else {
+          await File(path).delete();
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Create directory (with parents)
+  static Future<bool> mkdir(String path, {bool recursive = true}) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('mkdir', {'path': path, 'recursive': recursive});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        await Directory(path).create(recursive: recursive);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Stat file/directory (size, mtime, isDir)
+  static Future<Map<String, Object>?> stat(String path) async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('stat', {'path': path});
+      return result?.cast<String, Object>();
+    } on PlatformException catch (_) {
+      try {
+        final entity = await FileSystemEntity.stat(path);
+        return {
+          'size': entity.size,
+          'mtime': entity.modified.millisecondsSinceEpoch,
+          'isDir': entity.type == FileSystemEntityType.directory,
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  // Set file modification time (for load order mtime touching)
+  static Future<bool> setMtime(String path, int mtimeMs) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('setMtime', {'path': path, 'mtime': mtimeMs});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      try {
+        await File(path).setLastModified(DateTime.fromMillisecondsSinceEpoch(mtimeMs));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  // Download file from URL to path
+  static Future<bool> download(String url, String destPath) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('download', {'url': url, 'path': destPath});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      // Not implemented in Dart fallback; requires Java
+      return false;
+    }
+  }
+
+  // Open URL in system browser
+  static Future<void> openUrl(String url) async {
+    try {
+      await _channel.invokeMethod<void>('openUrl', {'url': url});
+    } on PlatformException catch (_) {}
+  }
+
+  // Check APK signing certificate (author's key vs modified)
+  static Future<bool> checkSignature() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('checkSignature');
+      return result ?? true; // Default to true (official) on error
+    } on PlatformException catch (_) {
+      return true;
+    }
+  }
+
+  // Get app-specific external files dir (for fallback logs)
+  static Future<String?> getAppFilesDir() async {
+    try {
+      return await _channel.invokeMethod<String>('getAppFilesDir');
+    } on PlatformException catch (_) {
+      return null;
+    }
+  }
+
+  // Get primary external storage root (/storage/emulated/0)
+  static Future<String> getPrimaryStorageRoot() async {
+    try {
+      final result = await _channel.invokeMethod<String>('getPrimaryStorageRoot');
+      return result ?? '/storage/emulated/0';
+    } on PlatformException catch (_) {
+      return '/storage/emulated/0';
+    }
+  }
+}

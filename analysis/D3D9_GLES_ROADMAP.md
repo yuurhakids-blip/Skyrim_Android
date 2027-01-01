@@ -706,3 +706,434 @@ Flutter project:
   add-to-app module, so `flutter build apk` works directly.
 Known deferred: launcher.cfg persistence (F41), native 0.60.4 launcher UI
 (F45), game data (user-side).
+
+### F47 — 0.60.4 launcher menus/functions decoded (Ghidra run 53079553233)
+Evidence: `analysis/decompiled/functions-53079553233.txt` (zip deleted), `.rodata`
+strings/pointer tables in `analysis/raw/0604/lib/arm64-v8a/libmain.so`.
+Goal: port every 0.60.4 launcher menu/function to the standalone Flutter
+frontend (Nordic mockup look, 0.60.4 behavior/config formats).
+Decoded reference functions:
+- `0x77539a4 input_load_launcher_cfg`: reads `touch.cfg` (`%d %d %d`), sets
+  nintendo/no-analog mode (clamped >2 -> 0), logs `touch: Nintendo layout %d,
+  no-analog mode %d`.
+- `FUN_078a5730` launcher init: loads `launcher.cfg` (`%47s %1099[^\n]`),
+  reads env/options (`log_effect_lights`, `show_depth`, `no_bloom`, `no_post`,
+  `filelog`, `gpu_timing`, `fp16`, `fp16_post`, `no_pass_hints`, `hdr_r11`,
+  `no_target_clear`, `shader_preload`), reads `<game>/port/touch.xml` flags
+  `ctxVis2`, `badges`, `colourTint`, `icons`, `btnLook`; checks APK signing
+  cert for modified-copy screen; logs `launcher init: files=%s storage=%s
+  folder=%s`.
+- `FUN_078a7438` monolithic launcher UI/control handler (all tabs, rows,
+  submenus, folder browser, Data files/load order, Mods/SKSE, Base game
+  settings, Controller mapping, Touch controls/credits, Language, Advanced,
+  footer Continue/Play, language dialog, storage/folder checks, modified-copy
+  screen).
+- `FUN_078ad5f8` saves `<game>/launcher.cfg` keys in order: folder, driver,
+  skse, skseoff, modoff, modsinit, skseforce, seforce, lastpreset, preset,
+  aspect, res, aa, aniso, texq, shadow, decals, blur, fade, fxaa, dof, fpscap,
+  fps, touch, nintendo, nativeui, noshadow, notrees, nograss, noweather,
+  particles, async, checkerboard, eofis, dualmap, stickshow, gyro, nostick,
+  ctxvis2, nobadge, tint, noicons, nobtnlook, vtxopt, meshlod, devicelock,
+  stockaudio, initbarrier, framegen, cpumode, uilang, lang, cfgv 9, lxwater,
+  potato, flat, simp, cullpx, wdepth, cube, lod, lightlod, bilinear, fp16,
+  plus custom extras.
+- `FUN_078ad96c` + `FUN_078b38f0`: read/write `<game>/port/save/adv.txt`
+  (header `# Advanced options (launcher Advanced tab). Delete this file to
+  hide the tab and switch them all off.`; `port\tprof|fastcores|allcores|
+  singlecore|gpu_vendor`; compat keys `compat_gfx`, `old_core_placement`,
+  `no_d3d_thread`, `more_task_threads`, `more_physics_threads`, `join_help`,
+  `no_gl_errors`, `no_shader_cache`, `vsync`, `gpu_timing`, `no_post`,
+  `full_precision_post`, `hdr_r11`, `hdr_rgba16f`, `no_gl_thread`,
+  `no_invariant`, `bilinear`, `lod`, `light_lod`, `mesh simplify`,
+  `shader_preload`, `stockaudio`, `framegen`, `checkerboard`, `potato`,
+  `fps_cap`, `no_bloom`, `cube_every`, `no_target_clear`; preserves unknown
+  lines under `# other options (typed by hand)`).
+- `FUN_078adf54` writes `<save>/AppData/Local/Skyrim/Plugins.txt` and
+  `loadorder.txt` (`# written by the Skyrim launcher\r\n`), creates dirs,
+  dependency/SE rules, touches mod mtimes in 60 s steps; messages `Load order
+  saved.` / `Saved; %d file dates unchanged (allow full access)` / `Could not
+  write Plugins.txt`.
+- `FUN_078af818` mods/SKSE requirement detection (`Needs SKSE`, `needs SKSE:`,
+  `no SKSE`, `.pex`, `.bsa`, SKSE plugins, masters, SE archives).
+- `FUN_078b4714` launcher entry/config prep: creates `<save>/Documents/My
+  Games/Skyrim`, writes `SkyrimPrefs.ini`, reads/writes
+  `<game>/port/save/launcher_ini.txt` (tab-separated triples), seeds
+  `Skyrim.ini` from `<game>/Skyrim_default.ini`, writes port keys
+  `display touch potato flat simplify cull_px water_depth cube_every lod
+  light_lod trilinear fp16 nativeui teofis fps_cap framegen cpu_mode async
+  checkerboard skse skse_off stockaudio continue`, deletes legacy files in
+  save dir (`display.cfg`, `touch.cfg`, `nativeui.txt`, `teofis.txt`,
+  `fps_cap.txt`, `framegen.txt`, `prof.txt`, `fastcores.txt`,
+  `allcores.txt`, `singlecore.txt`, `stockaudio.txt`, `continue.txt`, compat
+  `.txt`, `gpu_vendor.txt`, `vtxopt.txt`, `meshlod.txt`, `devicelock.txt`,
+  `noinitbarrier.txt`, `async_shaders.txt`, `sync_shaders.txt`,
+  `serial_shaders.txt`, `no_shader_preload.txt`, `low_defaults_done`,
+  `dxvk.conf`, `*.dxvk-cache`).
+- `FUN_078b5fa4` Play/Continue launch path: signing cert check, storage
+  check, config saves, logs, language check, starts `SkyrimActivity` with
+  extras `game`, `bbW`, `bbH`, `ui_native`, `ui_lookmode`, `ui_gyro`,
+  `ui_fps`, `ui_ctxvis`, `ui_badges`, `ui_tint`, `ui_icons`, `ui_btnlook`.
+- `FUN_078b6340` language-files check; `FUN_078c2c64` SKSE installed check
+  (`skse_1_9_32.dll` + `Data/Scripts/skse.pex`); `FUN_078c3540` SKSE
+  download status formatter.
+Reference extras/types match `SkyrimActivity.java` reads. Launcher transitions
+to `SkyrimActivity` and finishes.
+
+### F47 detail — 0.60.4 launcher config I/O spec (from decompiled 0x77539a4, FUN_078a5730, FUN_078ad5f8, FUN_078ad96c, FUN_078b38f0, FUN_078b4714)
+
+#### launcher.cfg format (exact key order from FUN_078ad5f8 save)
+Keys written in this sequence (FUN_078ad5f8, DAT_07af3c08.. pointers):
+```
+folder <path>                    ; selected game folder
+driver <str>                     ; "dxvk" or "opengl" (legacy, ignored now)
+skse <0|1>                       ; SKSE on/off
+skseoff <0|1>                    ; SKSE off mode: all mods off
+modoff <0|1>                     ; SKSE off: only SKSE-needing mods off
+modsinit <0|1>                   ; mods initialised flag
+skseforce <0|1>                  ; force SKSE even if missing
+seforce <0|1>                    ; force SE archives load
+lastpreset <int>                 ; preset index at last save (0-based)
+preset <int>                     ; current preset (0 Extra low .. 5 Custom)
+aspect <int>                     ; 0=16:9, 1=16:10, 2=4:3, 3=21:9, 4=Screen
+res <int>                        ; resolution index (mode list position)
+aa <0|1>                         ; FXAA
+aniso <int>                      ; 0 Off .. 4 16x (ptr table at 0x7af3c98)
+texq <int>                       ; 0 Low, 1 Medium, 2 High (0x7af3c60)
+shadow <int>                     ; 0 Low .. 3 Ultra (0x7af3c78)
+decals <int>                     ; 0 Very low .. 3 High (0x7af3cc0)
+blur <int>                       ; 0 Low .. 2 High (0x7af3ce0)
+fade <int>                       ; 0 Very short .. 4 Long (0x7af3cf8)
+fxaa <0|1>                       ; alias of aa? kept
+dof <0|1>                        ; depth of field
+fpscap <int>                     ; 0 Uncapped, 1 30, 2 40, 3 45, 4 50, 5 60 (0x7af3630)
+fps <int>                        ; 0 Disabled, 1 On, 2 Native (0x7af3660)
+touch <0|1>                      ; touch controls
+nintendo <0|1>                   ; Nintendo A/B layout
+nativeui <0|1>                   ; native UI (launcher vs Flutter)
+noshadow <0|1>                   ; disable shadows (compat)
+notrees <0|1>                    ; disable tree animations
+nograss <0|1>                    ; disable grass
+noweather <0|1>                  ; disable weather effects
+particles <int>                  ; 0 Off .. 3 High (0x7af3610)
+async <0|1>                      ; asynchronous rendering
+checkerboard <0|1>               ; checkerboard rendering
+eofis <0|1>                      ; disable end-of-frame image space (post)
+dualmap <0|1>                    ; dual map (unused?)
+stickshow <0|1>                  ; show sticks
+gyro <0|1>                       ; gyro aiming
+nostick <0|1>                    ; no-analog controls (0..2, clamped)
+ctxvis2 <0|1>                    ; contextual visibility
+nobadge <0|1>                    ; badges off
+tint <0|1>                       ; colour tint
+noicons <0|1>                    ; hide icons
+nobtnlook <0|1>                  ; no button-look
+vtxopt <0|1>                     ; vertex optimisation
+meshlod <0|1>                    ; mesh LOD
+devicelock <0|1>                 ; device lock
+stockaudio <0|1>                 ; use SDL default audio
+initbarrier <0|1>                ; init barrier
+framegen <0|1>                   ; frame generation (0/2)
+cpumode <int>                    ; 0 default, 1 fast cores, 2 all cores, 3 single core
+uilang <int>                     ; UI language index
+lang <int>                       ; game language index
+cfgv 9                           ; config version (hardcoded 9)
+lxwater <0|1>                    ; LX water (legacy)
+potato <0|1>                     ; potato textures
+flat <0|1>                       ; flat shading
+simp <0|1>                       ; mesh simplification
+cullpx <0|1>                     ; skip tiny objects
+wdepth <0|1>                     ; water depth
+cube <0|1>                       ; cube every
+lod <0|1>                        ; shorter terrain distance
+lightlod <0|1>                   ; shorter light distance
+bilinear <0|1>                   ; bilinear filtering
+fp16 <0|1>                       ; FP16 shader maths
+; plus custom blocks from FUN_08c12cbc, FUN_078ad96c
+```
+Loading (FUN_078a5730): `fscanf("%47s %1099[^\n]")` per line; unknown keys ignored; defaults from globals/DAT_* constants when file absent. `folder` empty string means no folder chosen.
+
+#### adv.txt format (FUN_078ad96c write, FUN_078b38f0 parse)
+```
+# Advanced options (launcher Advanced tab). Delete this file to hide the tab and switch them all off.
+port	prof <0|1>                  ; performance profiler
+port	fastcores <0|1>             ; All game threads on the fast cores
+port	allcores <0|1>              ; All threads on all cores
+port	singlecore <0|1>            ; Pin everything to one fastest core
+port	gpu_vendor <keep|intel|nvidia|amd>
+compat	<key> <0|1>                 ; for each compat key below
+# other options (typed by hand)
+<unknown lines preserved verbatim>
+```
+Compat keys (40 pairs at 0x7af2a40, 16-byte stride key|desc):
+`compat_gfx` `old_core_placement` `no_d3d_thread` `more_task_threads`
+`more_physics_threads` `join_help` `no_gl_errors` `no_shader_cache`
+`vsync` `gpu_timing` `no_post` `full_precision_post` `hdr_r11`
+`hdr_rgba16f` `no_gl_thread` `no_invariant` `bilinear` `lod`
+`light_lod` `mesh simplify` `shader_preload` `stockaudio` `framegen`
+`checkerboard` `potato` `fps_cap` `no_bloom` `cube_every`
+`no_target_clear` `fp16` `fp16_post` `no_pass_hints` `hdr_r11` (dup)
+`shader_preload` (dup) `show_depth` `filelog` `log_effect_lights`
+(pointer table includes description strings for UI tooltips)
+
+Parsing: tab-separated `port\tkey\tvalue` or `compat\tkey\tvalue`; unknown lines kept under `# other options`. If file missing/empty -> Advanced tab hidden, all flags default off.
+
+#### launcher_ini.txt format (FUN_078b4714 read/write)
+Tab-separated triples: `section\tkey\tvalue` (e.g. `port\tdisplay\t16:9`). Written keys (order from code):
+```
+port	display <aspect string>       ; "16:9" etc.
+port	touch <0|1> <nintendo> <noanalog>  ; 3 ints
+port	potato <0|1>
+port	flat <0|1>
+port	simplify <0|1>
+port	cull_px <float>
+port	water_depth <0|1>
+port	cube_every <int>
+port	lod <0|1>
+port	light_lod <0|1>
+port	trilinear <0|1>
+port	fp16 <0|1>
+port	nativeui <0|1>
+port	teofis <0|1>                  ; eofis
+port	fps_cap <int>
+port	framegen <0|1|2>
+port	cpu_mode <0..3>
+port	async <0|1>
+port	checkerboard <0|1>
+port	skse <0|1>
+port	skse_off <0|1>
+port	stockaudio <0|1>
+port	continue <0|1>                ; Continue button enabled
+```
+Runtime reads these via `port_opt`/`port_flag` at startup (runtime/main.c -> skyrim_shims.c init). Also reads `gpu_vendor.txt` if present (legacy).
+
+#### SkyrimPrefs.ini seeding (skyrim_seed_prefs in skyrim_shims.c:422)
+First run copies `<game>/low.ini` preset into `<save>/Documents/My Games/Skyrim/SkyrimPrefs.ini`, then overrides:
+```
+[Display] iSize W=<w> iSize H=<h> bFull Screen=1 iPresentInterval=1
+[MAIN] bGamepadEnable=1
+```
+Launcher writes chosen resolution/aspect/AA/quality via INI APIs at Play/Continue (FUN_078b5fa4 path).
+
+#### Skyrim.ini seeding
+Copied from `<game>/Skyrim_default.ini` on first run; language/grass/weather/trees/water/particles settings written from launcher state (FUN_078b4714).
+
+#### Legacy files deleted in save dir (FUN_078b4714 cleanup)
+`display.cfg`, `touch.cfg`, `nativeui.txt`, `teofis.txt`, `fps_cap.txt`, `framegen.txt`, `prof.txt`, `fastcores.txt`, `allcores.txt`, `singlecore.txt`, `stockaudio.txt`, `continue.txt`, `compat_*.txt`, `gpu_vendor.txt`, `vtxopt.txt`, `meshlod.txt`, `devicelock.txt`, `noinitbarrier.txt`, `async_shaders.txt`, `sync_shaders.txt`, `serial_shaders.txt`, `no_shader_preload.txt`, `low_defaults_done`, `dxvk.conf`, `*.dxvk-cache`.
+
+### F47 detail — load order / SKSE / language / launch extras spec (FUN_078adf54, FUN_078af818, FUN_078b6340, FUN_078c2c64, FUN_078c3540, FUN_078b5fa4)
+
+#### Plugins.txt / loadorder.txt (FUN_078adf54)
+Written to `<save>/AppData/Local/Skyrim/Plugins.txt` and `loadorder.txt` (dirs created). `loadorder.txt` header: `# written by the Skyrim launcher\r\n`. Logic:
+- Enabled plugins (ticked in Data files screen) + dependencies (masters) + SE archive rules.
+- Auto-order: moves `.esm`/`.esl` before `.esp`; sorts by dependencies.
+- Messages: `Load order saved.` / `Saved; %d file dates unchanged (allow full access)` / `Could not write Plugins.txt`.
+- Touches mod file mtimes in 60-second increments to force load-order recognition by game.
+
+#### Mods / SKSE detection (FUN_078af818)
+Scans `<game>/Data` for `.esp`, `.esm`, `.esl`, `.bsa`. Builds mod list with:
+- `Needs SKSE` if any `.pex` scripts, SKSE plugin DLLs, or master deps on SKSE.
+- `Special Edition mod detected` if SE-format BSA/archives.
+- `Requires %s, which is not in Data` for missing masters.
+- SKSE status strings: `SKSE off`, `SKSE on`, `SKSE not installed`, `skse_1_9_32.dll is missing`, `SKSE's scripts (Data/Scripts/skse.pex) are missing.`, `Download SKSE`, `Installed: SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder`.
+
+#### Language files check (FUN_078b6340)
+Scans `Data/Strings` and archives for language files (`.dlstrings`, `.ilstrings`, `.strings`). On launch (Continue/Play), if game language (`uilang`/`lang`) files missing:
+- Dialog: `Language files missing`, `Without them the game crashes while loading. Copy the %s files into Data/Strings, or choose the language your files are for.`, `The game language is %s, but these files are not in Data/Strings or in any archive:`.
+- Buttons: `Use English` (falls back to English files), `OK` (proceed anyway; crashes if files truly absent).
+
+#### SKSE install check (FUN_078c2c64)
+Requires both `<game>/skse_1_9_32.dll` AND `<game>/Data/Scripts/skse.pex`. Download status formatter (FUN_078c3540): `Downloading SKSE... %ld KB`, `%s` (error), URLs point to `skse.silverlock.org`.
+
+#### Play/Continue launch path (FUN_078b5fa4)
+Sequence:
+1. Signing certificate check: compares APK cert SHA-256 to author's key; mismatch -> modified-copy screen: `This copy has been modified`, `This APK was changed or re-signed by someone other than the author.`, `Download the official version from https://%s/`, `Your saves and game files are not touched.`, `Previously this was only checked when the game started, which caused black screens on boot.`
+2. Storage access: ensures full file access granted.
+3. Writes config: `launcher.cfg` (FUN_078ad5f8), `adv.txt` (FUN_078ad96c), `Plugins.txt`/`loadorder.txt` (FUN_078adf54), `touch.cfg` (`port\ttouch\t0 %d %d`), `display.cfg`, `launcher_ini.txt`.
+4. Logs render/UI/FPS/gyro/Nintendo values.
+5. Language check (FUN_078b6340).
+6. Starts `SkyrimActivity` with extras (exact keys/types from SkyrimActivity.java):
+   - `game` (String): game folder path
+   - `bbW` (int): back buffer width (from resolution)
+   - `bbH` (int): back buffer height
+   - `ui_native` (int, default 0): 0=default, 1=1.5x, 2=2x, 3=full
+   - `ui_lookmode` (int, -1=unset): 0/1/2 look mode
+   - `ui_gyro` (int, -1=unset): 0=off, 1=on, 2=relative
+   - `ui_fps` (int, -1=unset): 0=off, 1=on, 2=native
+   - `ui_ctxvis` (int, -1=unset): contextual visibility (bit 0)
+   - `ui_badges` (int, -1=unset): badges (bit 1)
+   - `ui_tint` (int, -1=unset): colour tint (bit 2)
+   - `ui_icons` (int, default 1): icons (bit 3)
+   - `ui_btnlook` (int, default 1): button look (bit 4)
+7. Launcher Activity finishes.
+
+#### touch.cfg (input_load_launcher_cfg 0x77539a4)
+Format: `<touch> <nintendo> <noanalog>` (three ints). Read by `port_opt("touch","touch.cfg",...)`. `noanalog` clamped: >2 -> 0. Writes log: `touch: Nintendo layout %d, no-analog mode %d`. Launcher writes `port\ttouch\t0 <nintendo> <noanalog>` to launcher_ini.txt.
+
+### F47 detail — UI behavior spec (FUN_078a7438 monolithic handler, strings from .rodata)
+
+#### Tabs (top-level, exactly 4; Advanced conditional)
+1. **Files** (always) — "Files"
+2. **Graphics** (always) — "Graphics"
+3. **Input/Output** (always) — "Input/Output"
+4. **Advanced** — ONLY when `<save>/adv.txt` exists (header string: `Advanced`)
+
+#### Files tab rows (in order)
+- `Skyrim folder` — submenu: folder browser (see below)
+- `Data files` — submenu: `Load order` (enabled plugins + arrows for order)
+- `Mods` — submenu: Mods list with SKSE statuses (`SKSE off`, `SKSE on`, `SKSE not installed`)
+- `CPU cores` — selector: `Automatic`, `All cores`, `Fast cores`, `Single core` (maps to cpumode)
+- `Language` — selector: language codes with display names (from ptr table 0x7af35a8 / 0x7af2d18)
+- Note: `  Must have language's files in game directory`
+
+#### Folder browser (Files → Skyrim folder)
+- Title: `Choose the Skyrim folder`, subtitle: `  Choose the Skyrim folder`
+- Root: `/storage/emulated/0` (internal storage)
+- Rows: `Up a level`, `Use this folder`, `No sub-folders here`, `Go to internal storage`, `Internal storage`
+- Errors: `Cannot read this folder (grant full file access).`
+- Status: `Skyrim found here`, `Pick a valid Skyrim folder to enable Play.`
+- Display: `Skyrim folder`, `Current:`, `%s/releases`
+
+#### Data files submenu
+- Title: `Data files`
+- `Auto-order` button
+- Plugin rows: tickbox + arrows (up/down) + name
+- `.esm`/`.esl` always first; `Skyrim.esm` always loads first
+- Dependency messages: `%s needs %s, which is unticked`, `%s needs %s (not in Data): unticked`
+- `Auto-order: %d file(s) moved`, `(and more)`
+- Help: `Tick the plugins to load. The arrows change the load order; Skyrim.esm always loads first.`
+- Errors: `No .esm or .esp files found in Data.`, `Needs %s, which is not in Data`, `Needs %s, which can't load`, `Special Edition mod detected`
+
+#### Mods submenu
+- Title: `Mods in Data`
+- `skse_off_all_mods`: `SKSE is off: every mod is switched off (Advanced tab).`
+- Per-mod: tick (enabled), `Needs SKSE`, `SKSE plugins`, `No SKSE`
+- Loose files note: `Loose files in Data stay active. Switching a mod off unticks its plugins in Data files.`
+- `Requires SKSE`, `Requires %s, which is not in Data`
+- Advanced toggles: `Advanced: SKSE off switches off every mod`, `Don't load Special Edition archives of mods ticked to load anyway`
+- SE archive note: `%s: Special Edition archive, not loaded (Advanced: Don't load Special Edition archives)`
+- Counts: `1 plugin`/`%d plugins`, `1 archive`/`%d archives`
+
+#### Graphics tab rows (in order, with exact selector value tables from pointer arrays)
+
+**Base game settings** (submenu header `  Base game settings`):
+- `Reapply preset` (button)
+- `Detail preset` — selector: `Extra low`, `Low`, `Medium`, `High`, `Ultra`, `Custom` (0x7af3c08)
+- `Resolution` — selector: mode list (from display.cfg/aspect)
+- `Aspect ratio` — selector: `16:9`, `16:10`, `4:3`, `21:9`, `Screen` (0x7af3c38)
+- `Texture quality` — selector: `Low`, `Medium`, `High`, `Ultra` (0x7af3c60)
+- `Shadow detail` — selector: `Low`, `Medium`, `High`, `Ultra` (0x7af3c78)
+- `Anisotropic filtering` — selector: `Off`, `2x`, `4x`, `8x`, `16x` (0x7af3c98)
+- `Decal quantity` — selector: `Very low`, `Low`, `Medium`, `High` (0x7af3cc0)
+- `Radial blur quality` — selector: `Low`, `Medium`, `High` (0x7af3ce0)
+- `Object fade distance` — selector: `Very short`, `Short`, `Medium`, `Long`, `Very long` (0x7af3cf8)
+
+**Main graphics rows**:
+- `Particles` — selector: `Off`, `Low`, `Medium`, `High` (0x7af3610)
+- `Asynchronous rendering` — checkbox (`async`)
+- `Disable end-of-frame image space (post-processing)` — checkbox (`eofis`)
+- `Frame rate cap` — selector: `Uncapped`, `30 fps`, `40 fps`, `45 fps`, `50 fps`, `60 fps` (0x7af3630)
+- `FPS counter` — selector: `Disabled`, `On`, `Native` (0x7af3660)
+- `Graphics API` — selector: `OpenGL` (only option now; Vulkan removed)
+- `Modified UI resolution` — selector: `Disabled`, `1.5x`, `2x`, `Full` (ui_native)
+- `Frame generation` — selector: `Off`, `2x` (0x7af3698, framegen 0/2)
+- `Checkerboard rendering` — checkbox
+
+**Experimental speed-ups** (header `  Experimental speed-ups:`):
+- `Potato textures` — checkbox (`potato`)
+- `Flat shading` — checkbox (`flat`)
+- `Mesh simplification` — selector: `Off`, `25%`, `50%`, `75%` (0x7af36b0, `simp`)
+- `Skip tiny objects` — checkbox (`cullpx`)
+- `Shorter terrain and tree distance` — checkbox (`lod`)
+- `Shorter light and shine distance` — checkbox (`lightlod`)
+- `Bilinear texture filtering` — checkbox (`bilinear`)
+- `16-bit shader maths` — checkbox (`fp16`)
+
+#### Input/Output tab rows
+- `Controller mapping` — submenu: `Clear all`, `Select an action, then press that button on your controller.`, `press a button...`, `Key %d`, `D-Down`, `D-Left`, `D-Right`, `D-Center`, `Start`, `Select`, then action list
+- `Touch controls` — submenu (see below)
+- `Gyro aiming` — checkbox (`gyro`)
+- `Nintendo A/B layout` — checkbox (`nintendo`)
+- `No-analog controls` — selector: `Off`, `Mode 1`, `Mode 2` (0x7af36d0, values 0/1/2)
+- `Audio:` header
+- `Use SDL's default audio backend` — checkbox (`stockaudio`)
+
+#### Touch controls submenu
+- Title: `Touch controls`
+- `Button icons` — checkbox (`noicons` inverted)
+- `Contextual visibility` — checkbox (`ctxvis2`)
+- `Button names under icon` — checkbox (`nobadge` inverted)
+- `Colour tint` — checkbox (`tint`)
+- `Allow camera movement on touch-button` — checkbox (`nobtnlook` inverted)
+- `Touch icon credits` — button -> dialog with text:
+  `The touch button icons are from game-icons.net, licensed under Creative Commons BY 3.0 (creativecommons.org/licenses/by/3.0).`
+
+#### Controller mapping submenu
+- Title: `Controller mapping`
+- `Clear all` button
+- Instruction: `Select an action, then press that button on your controller.`
+- Waiting: `press a button...`
+- Key display: `Key %d`
+- Actions include: `D-Down`, `D-Left`, `D-Right`, `D-Center`, `Start`, `Select`, plus base game actions
+
+#### Language submenu
+- Title: `Language`
+- Selector with language codes/display names (from ptr tables)
+- Note: `  Must have language's files in game directory`
+- On launch, missing files -> dialog (see above)
+
+#### Advanced tab (only when adv.txt exists)
+- Header: `  Performance profiler (writes timings to log.txt)` — checkbox (`prof`)
+- Header: `  CPU core placement (pick at most one):`
+  - `All game threads on the fast cores` — radio (`fastcores`)
+  - `All threads on all cores` — radio (`allcores`)
+  - `Pin everything to one fastest core` — radio (`singlecore`)
+- Header: `  Renderer and logging (diagnostics; off unless asked for):`
+  - `GPU vendor reported to the game` — selector: `Keep (default)`, `Intel`, `NVIDIA`, `AMD` (0x7af36e8)
+- Note: `  These options are saved in adv.txt. Delete that file to hide this tab and reset them all to off.`
+- Saved-in-adv.txt note at bottom.
+
+#### Footer (always)
+- `CONTINUE` button (flex 2, outlined frost) — enabled when save exists
+- `PLAY` button (flex 3, filled gold) — enabled when valid Skyrim folder chosen
+- Developer credit: `Developed by Toby Tomkinson`
+- Source notice: `Only from github.com/ttom795/Skyrim_Android. A copy from any other source is unauthorised.`
+
+#### Modified-copy screen (signing cert mismatch)
+- Full-screen dialog, not dismissible except via Download/OK
+- Text as in FUN_078b5fa4 (see above)
+- Buttons: `Download` (opens URL), `OK` (proceeds anyway? unclear)
+
+#### SKSE screen
+- `SKSE (script extender)`
+- States: `Not installed` + `SKSE is not installed in the game folder.`, `skse_1_9_32.dll is missing...`, `SKSE's scripts (Data/Scripts/skse.pex) are missing.`
+- `Download SKSE` button
+- `Installed` + `SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder`
+
+#### Storage access flow
+- On folder read failure: `Cannot read this folder (grant full file access).`
+- Button: `Allow storage access` -> `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
+- Root/internal storage labels: `Go to internal storage`, `Internal storage`
+
+### F47 implementation checklist (Flutter)
+- [ ] Config model: `LauncherConfig` with all keys, defaults, load/save matching exact formats
+- [ ] `AdvConfig` for adv.txt with compat table, preservation of unknown lines
+- [ ] `LauncherIni` for launcher_ini.txt tab-separated triples
+- [ ] Filesystem service via MethodChannel: list/read/write/delete/mkdir/stat/utime/download/openURL
+- [ ] Folder browser screen (recursive, rooted at /storage/emulated/0, Data/Skyrim.esm validation)
+- [ ] Data files screen (Plugins.txt/loadorder.txt read/write, auto-order, dependencies, tick+arrows)
+- [ ] Mods screen (scan Data, SKSE detection, SE archives, enable/disable, Advanced toggles)
+- [ ] Graphics screen (all selectors/checkboxes per tables, preset→defaults mapping)
+- [ ] Input/Output screen (Controller mapping, Touch controls, Gyro, Nintendo, No-analog, Audio)
+- [ ] Language screen (selector, missing-files dialog)
+- [ ] Advanced screen (conditional on adv.txt existence, compat table with descriptions)
+- [ ] SKSE screen (status, download button, install check)
+- [ ] Base game settings submenu (preset, resolution, aspect, quality sliders)
+- [ ] Controller mapping submenu
+- [ ] Touch controls submenu + credits dialog
+- [ ] Signing-cert check at launch, modified-copy screen
+- [ ] Storage access request flow
+- [ ] Launch extras computation (bbW/bbH from resolution, ui_* from config, cpumode, gpu_vendor)
+- [ ] MethodChannel extensions: hasFileAccess, requestFileAccess, launchGame, listDir, readFile, writeFile, deleteFile, mkdir, stat, utime, download, openUrl, checkSignature
+- [ ] Nordic theme: all widgets from `lib/src/theme.dart` match mockup tokens/layout
+- [ ] Fonts: bundled Cinzel (wght 600) + Jost (wght 400/500) variable TTFs
+

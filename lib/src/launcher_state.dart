@@ -1,0 +1,624 @@
+// Main launcher state holder — coordinates all configs, folder browser, UI state.
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'config/launcher_config.dart';
+import 'config/adv_config.dart';
+import 'config/launcher_ini.dart';
+import 'fs/fs_service.dart';
+
+class LauncherState extends ChangeNotifier {
+  // Configs
+  LauncherConfig config = LauncherConfig();
+  AdvConfig advConfig = AdvConfig();
+  LauncherIni launcherIni = LauncherIni();
+
+  // Folder browser state
+  String currentPath = '/storage/emulated/0';
+  List<String> folders = <String>[];
+  String? browserError;
+  bool isSkyrimFolder = false;
+  String statusText = 'Choose the Skyrim folder\n(the folder that contains Data/Skyrim.esm)';
+
+  // UI state
+  int currentTab = 0; // 0=Files, 1=Graphics, 2=Input/Output, 3=Advanced
+  bool hasFileAccess = true;
+  bool busy = false;
+  String? lastError;
+  bool showAdvancedTab = false;
+
+  // Submenu navigation stack
+  final List<String> _submenuStack = <String>[];
+  String get currentSubmenu => _submenuStack.isEmpty ? '' : _submenuStack.last;
+
+  // Mod list cache
+  List<ModInfo> mods = <ModInfo>[];
+  bool modsLoaded = false;
+
+  // Plugin list cache (Data files)
+  List<PluginInfo> plugins = <PluginInfo>[];
+  bool pluginsLoaded = false;
+
+  // Language list
+  List<LanguageInfo> languages = <LanguageInfo>[];
+  bool languagesLoaded = false;
+
+  // SKSE status
+  String skseStatus = 'unknown'; // 'not_installed', 'missing_dll', 'missing_scripts', 'installed'
+  String skseStatusDetail = '';
+
+  // Initialization
+  Future<void> initialize() async {
+    hasFileAccess = await FsService.hasFileAccess();
+    await _loadPrimaryStorageRoot();
+    await loadConfigs();
+    await _loadBrowser(currentPath);
+    notifyListeners();
+  }
+
+  Future<void> _loadPrimaryStorageRoot() async {
+    currentPath = await FsService.getPrimaryStorageRoot();
+  }
+
+  // Load all config files from the selected game folder
+  Future<void> loadConfigs() async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save');
+    final gameDir = Directory(config.folder);
+
+    // launcher.cfg
+    final launcherCfgFile = File('${gameDir.path}/launcher.cfg');
+    config = await LauncherConfig.load(launcherCfgFile);
+
+    // adv.txt
+    final advFile = File('${saveDir.path}/adv.txt');
+    advConfig = await AdvConfig.load(advFile);
+    showAdvancedTab = advConfig.hasContent;
+
+    // launcher_ini.txt
+    final launcherIniFile = File('${saveDir.path}/launcher_ini.txt');
+    launcherIni = await LauncherIni.load(launcherIniFile);
+
+    // Sync launcherIni from config (for new keys)
+    launcherIni.syncFromConfig(config);
+
+    notifyListeners();
+  }
+
+  // Save all configs
+  Future<void> saveConfigs() async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save');
+    final gameDir = Directory(config.folder);
+
+    await saveDir.create(recursive: true);
+    await File('${gameDir.path}/launcher.cfg').writeAsString('');
+    await config.save(File('${gameDir.path}/launcher.cfg'));
+    await advConfig.save(File('${saveDir.path}/adv.txt'));
+    await launcherIni.save(File('${saveDir.path}/launcher_ini.txt'));
+  }
+
+  // Folder browser
+  Future<void> _loadBrowser(String path) async {
+    try {
+      final dirs = await FsService.listDir(path);
+      final isSkyrim = await FsService.fileExists('$path/Data/Skyrim.esm');
+      folders = dirs;
+      isSkyrimFolder = isSkyrim;
+      currentPath = path;
+      browserError = null;
+      statusText = isSkyrim
+          ? 'Skyrim folder detected (Data/Skyrim.esm) —\npress "Choose the Skyrim folder" to start'
+          : 'Choose the Skyrim folder\n(the folder that contains Data/Skyrim.esm)';
+    } catch (e) {
+      folders = <String>[];
+      isSkyrimFolder = false;
+      browserError = 'Cannot read this folder (grant full file access).\n($e)';
+      statusText = browserError!;
+    }
+    notifyListeners();
+  }
+
+  void browserUp() {
+    if (currentPath == '/storage/emulated/0') return;
+    final cut = currentPath.lastIndexOf('/');
+    final parent = cut > 0 ? currentPath.substring(0, cut) : '/storage/emulated/0';
+    _loadBrowser(parent);
+  }
+
+  void browserEnter(String folderName) {
+    _loadBrowser('$currentPath/$folderName');
+  }
+
+  void browserChoose() {
+    if (!isSkyrimFolder) {
+      statusText = 'Not a Skyrim folder (Data/Skyrim.esm missing):\n$currentPath';
+      notifyListeners();
+      return;
+    }
+    config.folder = currentPath;
+    config.lastpreset = config.preset;
+    saveConfigs().then((_) => loadConfigs());
+    statusText = 'Starting Skyrim...\n$currentPath';
+    busy = true;
+    notifyListeners();
+
+    // Launch game with computed extras
+    final extras = config.computeLaunchExtras();
+    FsService.launchGame(path: currentPath, extras: extras).then((_) {
+      busy = false;
+      notifyListeners();
+    });
+  }
+
+  // Submenu navigation
+  void pushSubmenu(String name) {
+    _submenuStack.add(name);
+    notifyListeners();
+  }
+
+  void popSubmenu() {
+    if (_submenuStack.isNotEmpty) {
+      _submenuStack.removeLast();
+      notifyListeners();
+    }
+  }
+
+  void clearSubmenus() {
+    _submenuStack.clear();
+    notifyListeners();
+  }
+
+  // Data files / Plugins
+  Future<void> loadPlugins() async {
+    if (config.folder.isEmpty) return;
+    final dataDir = Directory('${config.folder}/Data');
+    if (!await dataDir.exists()) {
+      plugins = <PluginInfo>[];
+      pluginsLoaded = true;
+      notifyListeners();
+      return;
+    }
+    final files = dataDir.listSync()
+        .whereType<File>()
+        .where((f) => f.path.toLowerCase().endsWith('.esp') ||
+                       f.path.toLowerCase().endsWith('.esm') ||
+                       f.path.toLowerCase().endsWith('.esl'))
+        .toList();
+    plugins = files.map((f) => PluginInfo.fromFile(f)).toList()
+      ..sort((a, b) {
+        // ESM/ESL first, then by load order
+        if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
+        return a.name.compareTo(b.name);
+      });
+    pluginsLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> saveLoadOrder() async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
+    await saveDir.create(recursive: true);
+
+    final pluginsTxt = File('${saveDir.path}/Plugins.txt');
+    final loadorderTxt = File('${saveDir.path}/loadorder.txt');
+
+    final enabled = plugins.where((p) => p.enabled).toList()
+      ..sort((a, b) => a.loadOrder.compareTo(b.loadOrder));
+
+    final buffer = StringBuffer();
+    for (final p in enabled) {
+      buffer.writeln(p.filename);
+    }
+    await pluginsTxt.writeAsString(buffer.toString());
+
+    final loBuffer = StringBuffer();
+    loBuffer.writeln('# written by the Skyrim launcher');
+    for (final p in enabled) {
+      loBuffer.writeln(p.filename);
+    }
+    await loadorderTxt.writeAsString(loBuffer.toString());
+
+    // Touch mtimes in 60s increments
+    int mtime = DateTime.now().millisecondsSinceEpoch;
+    for (final p in enabled) {
+      await FsService.setMtime('${config.folder}/Data/${p.filename}', mtime);
+      mtime += 60000;
+    }
+  }
+
+  // Mods
+  Future<void> loadMods() async {
+    if (config.folder.isEmpty) return;
+    final dataDir = Directory('${config.folder}/Data');
+    if (!await dataDir.exists()) {
+      mods = <ModInfo>[];
+      modsLoaded = true;
+      _detectSKSE();
+      notifyListeners();
+      return;
+    }
+    // Find mod directories (subdirectories in Data that contain plugins/archives)
+    // Simplified: each subdir with .esp/.bsa is a mod
+    final subdirs = dataDir.listSync().whereType<Directory>().toList();
+    mods = <ModInfo>[];
+    for (final dir in subdirs) {
+      final mod = await ModInfo.fromDirectory(dir);
+      if (mod != null) mods.add(mod);
+    }
+    modsLoaded = true;
+    _detectSKSE();
+    notifyListeners();
+  }
+
+  Future<void> _detectSKSE() async {
+    if (config.folder.isEmpty) {
+      skseStatus = 'not_installed';
+      return;
+    }
+    final dll = File('${config.folder}/skse_1_9_32.dll');
+    final scripts = File('${config.folder}/Data/Scripts/skse.pex');
+    final hasDll = await dll.exists();
+    final hasScripts = await scripts.exists();
+    if (!hasDll) {
+      skseStatus = 'missing_dll';
+      skseStatusDetail = 'skse_1_9_32.dll is missing from the game folder.';
+    } else if (!hasScripts) {
+      skseStatus = 'missing_scripts';
+      skseStatusDetail = 'SKSE\'s scripts (Data/Scripts/skse.pex) are missing.';
+    } else {
+      skseStatus = 'installed';
+      skseStatusDetail = 'SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder.';
+    }
+  }
+
+  // Languages
+  Future<void> loadLanguages() async {
+    // From pointer table 0x7af35a8 / 0x7af2d18 in libmain.so
+    languages = [
+      LanguageInfo('en', 'English'),
+      LanguageInfo('de', 'Deutsch'),
+      LanguageInfo('fr', 'Français'),
+      LanguageInfo('es', 'Español'),
+      LanguageInfo('it', 'Italiano'),
+      LanguageInfo('pl', 'Polski'),
+      LanguageInfo('ru', 'Русский'),
+      LanguageInfo('ja', '日本語'),
+      LanguageInfo('zh', '简体中文'),
+      LanguageInfo('pt', 'Português'),
+      LanguageInfo('tr', 'Türkçe'),
+      LanguageInfo('nl', 'Nederlands'),
+      LanguageInfo('sv', 'Svenska'),
+      LanguageInfo('no', 'Norsk'),
+      LanguageInfo('fi', 'Suomi'),
+      LanguageInfo('da', 'Dansk'),
+      LanguageInfo('cs', 'Čeština'),
+      LanguageInfo('hu', 'Magyar'),
+      LanguageInfo('ro', 'Română'),
+      LanguageInfo('uk', 'Українська'),
+    ];
+    languagesLoaded = true;
+    notifyListeners();
+  }
+
+  // Check language files exist for selected language
+  Future<bool> checkLanguageFiles(int langIndex) async {
+    if (config.folder.isEmpty || langIndex >= languages.length) return false;
+    final langCode = languages[langIndex].code;
+    // Check Data/Strings and archives for .dlstrings, .ilstrings, .strings
+    // Simplified: check if Data/Strings/<lang> exists
+    final stringsDir = Directory('${config.folder}/Data/Strings/$langCode');
+    return await stringsDir.exists();
+  }
+
+  // Apply preset and notify
+  void applyPreset(int p) {
+    config.applyPreset(p);
+    notifyListeners();
+  }
+
+  // Toggle boolean config
+  void toggleBool(String key) {
+    bool? current;
+    void set(bool v) {
+      switch (key) {
+        case 'skse': config.skse = v ? 1 : 0; break;
+        case 'skseoff': config.skseoff = v ? 1 : 0; break;
+        case 'modoff': config.modoff = v ? 1 : 0; break;
+        case 'modsinit': config.modsinit = v ? 1 : 0; break;
+        case 'skseforce': config.skseforce = v ? 1 : 0; break;
+        case 'seforce': config.seforce = v ? 1 : 0; break;
+        case 'aa': config.aa = v ? 1 : 0; break;
+        case 'fxaa': config.fxaa = v ? 1 : 0; break;
+        case 'dof': config.dof = v ? 1 : 0; break;
+        case 'touch': config.touch = v ? 1 : 0; break;
+        case 'nintendo': config.nintendo = v ? 1 : 0; break;
+        case 'nativeui': config.nativeui = v ? 1 : 0; break;
+        case 'noshadow': config.noshadow = v ? 1 : 0; break;
+        case 'notrees': config.notrees = v ? 1 : 0; break;
+        case 'nograss': config.nograss = v ? 1 : 0; break;
+        case 'noweather': config.noweather = v ? 1 : 0; break;
+        case 'async': config.async = v ? 1 : 0; break;
+        case 'checkerboard': config.checkerboard = v ? 1 : 0; break;
+        case 'eofis': config.eofis = v ? 1 : 0; break;
+        case 'dualmap': config.dualmap = v ? 1 : 0; break;
+        case 'stickshow': config.stickshow = v ? 1 : 0; break;
+        case 'gyro': config.gyro = v ? 1 : 0; break;
+        case 'ctxvis2': config.ctxvis2 = v ? 1 : 0; break;
+        case 'nobadge': config.nobadge = v ? 1 : 0; break;
+        case 'tint': config.tint = v ? 1 : 0; break;
+        case 'noicons': config.noicons = v ? 1 : 0; break;
+        case 'nobtnlook': config.nobtnlook = v ? 1 : 0; break;
+        case 'vtxopt': config.vtxopt = v ? 1 : 0; break;
+        case 'meshlod': config.meshlod = v ? 1 : 0; break;
+        case 'devicelock': config.devicelock = v ? 1 : 0; break;
+        case 'stockaudio': config.stockaudio = v ? 1 : 0; break;
+        case 'initbarrier': config.initbarrier = v ? 1 : 0; break;
+        case 'lxwater': config.lxwater = v ? 1 : 0; break;
+        case 'potato': config.potato = v ? 1 : 0; break;
+        case 'flat': config.flat = v ? 1 : 0; break;
+        case 'simp': config.simp = v ? 1 : 0; break;
+        case 'cullpx': config.cullpx = v ? 1 : 0; break;
+        case 'wdepth': config.wdepth = v ? 1 : 0; break;
+        case 'cube': config.cube = v ? 1 : 0; break;
+        case 'lod': config.lod = v ? 1 : 0; break;
+        case 'lightlod': config.lightlod = v ? 1 : 0; break;
+        case 'bilinear': config.bilinear = v ? 1 : 0; break;
+        case 'fp16': config.fp16 = v ? 1 : 0; break;
+        default: return;
+      }
+    }
+    // Get current value
+    switch (key) {
+      case 'skse': current = config.skse != 0; break;
+      case 'skseoff': current = config.skseoff != 0; break;
+      case 'modoff': current = config.modoff != 0; break;
+      case 'modsinit': current = config.modsinit != 0; break;
+      case 'skseforce': current = config.skseforce != 0; break;
+      case 'seforce': current = config.seforce != 0; break;
+      case 'aa': current = config.aa != 0; break;
+      case 'fxaa': current = config.fxaa != 0; break;
+      case 'dof': current = config.dof != 0; break;
+      case 'touch': current = config.touch != 0; break;
+      case 'nintendo': current = config.nintendo != 0; break;
+      case 'nativeui': current = config.nativeui != 0; break;
+      case 'noshadow': current = config.noshadow != 0; break;
+      case 'notrees': current = config.notrees != 0; break;
+      case 'nograss': current = config.nograss != 0; break;
+      case 'noweather': current = config.noweather != 0; break;
+      case 'async': current = config.async != 0; break;
+      case 'checkerboard': current = config.checkerboard != 0; break;
+      case 'eofis': current = config.eofis != 0; break;
+      case 'dualmap': current = config.dualmap != 0; break;
+      case 'stickshow': current = config.stickshow != 0; break;
+      case 'gyro': current = config.gyro != 0; break;
+      case 'ctxvis2': current = config.ctxvis2 != 0; break;
+      case 'nobadge': current = config.nobadge != 0; break;
+      case 'tint': current = config.tint != 0; break;
+      case 'noicons': current = config.noicons != 0; break;
+      case 'nobtnlook': current = config.nobtnlook != 0; break;
+      case 'vtxopt': current = config.vtxopt != 0; break;
+      case 'meshlod': current = config.meshlod != 0; break;
+      case 'devicelock': current = config.devicelock != 0; break;
+      case 'stockaudio': current = config.stockaudio != 0; break;
+      case 'initbarrier': current = config.initbarrier != 0; break;
+      case 'lxwater': current = config.lxwater != 0; break;
+      case 'potato': current = config.potato != 0; break;
+      case 'flat': current = config.flat != 0; break;
+      case 'simp': current = config.simp != 0; break;
+      case 'cullpx': current = config.cullpx != 0; break;
+      case 'wdepth': current = config.wdepth != 0; break;
+      case 'cube': current = config.cube != 0; break;
+      case 'lod': current = config.lod != 0; break;
+      case 'lightlod': current = config.lightlod != 0; break;
+      case 'bilinear': current = config.bilinear != 0; break;
+      case 'fp16': current = config.fp16 != 0; break;
+      default: return;
+    }
+    set(!(current ?? false));
+    notifyListeners();
+  }
+
+  // Increment/decrement selector
+  void incSelector(String key) {
+    int maxVal = 0;
+    int current = 0;
+    void set(int v) {
+      switch (key) {
+        case 'preset': config.preset = v; break;
+        case 'aspect': config.aspect = v; break;
+        case 'res': config.res = v; break;
+        case 'aniso': config.aniso = v; break;
+        case 'texq': config.texq = v; break;
+        case 'shadow': config.shadow = v; break;
+        case 'decals': config.decals = v; break;
+        case 'blur': config.blur = v; break;
+        case 'fade': config.fade = v; break;
+        case 'fpscap': config.fpscap = v; break;
+        case 'fps': config.fps = v; break;
+        case 'particles': config.particles = v; break;
+        case 'nostick': config.nostick = v.clamp(0, 2); break;
+        case 'framegen': config.framegen = v == 1 ? 2 : (v == 2 ? 0 : 0); break;
+        case 'cpumode': config.cpumode = v; break;
+        case 'uilang': config.uilang = v; break;
+        case 'lang': config.lang = v; break;
+      }
+    }
+    switch (key) {
+      case 'preset': maxVal = 5; current = config.preset; break;
+      case 'aspect': maxVal = 4; current = config.aspect; break;
+      case 'res': maxVal = 14; current = config.res; break; // 0-14
+      case 'aniso': maxVal = 4; current = config.aniso; break;
+      case 'texq': maxVal = 2; current = config.texq; break;
+      case 'shadow': maxVal = 3; current = config.shadow; break;
+      case 'decals': maxVal = 3; current = config.decals; break;
+      case 'blur': maxVal = 2; current = config.blur; break;
+      case 'fade': maxVal = 4; current = config.fade; break;
+      case 'fpscap': maxVal = 5; current = config.fpscap; break;
+      case 'fps': maxVal = 2; current = config.fps; break;
+      case 'particles': maxVal = 3; current = config.particles; break;
+      case 'nostick': maxVal = 2; current = config.nostick; break;
+      case 'framegen': maxVal = 1; current = config.framegen == 2 ? 1 : 0; break;
+      case 'cpumode': maxVal = 3; current = config.cpumode; break;
+      case 'uilang': maxVal = languages.length - 1; current = config.uilang; break;
+      case 'lang': maxVal = languages.length - 1; current = config.lang; break;
+      default: return;
+    }
+    set((current + 1) % (maxVal + 1));
+    notifyListeners();
+  }
+
+  void decSelector(String key) {
+    int maxVal = 0;
+    int current = 0;
+    void set(int v) {
+      switch (key) {
+        case 'preset': config.preset = v; break;
+        case 'aspect': config.aspect = v; break;
+        case 'res': config.res = v; break;
+        case 'aniso': config.aniso = v; break;
+        case 'texq': config.texq = v; break;
+        case 'shadow': config.shadow = v; break;
+        case 'decals': config.decals = v; break;
+        case 'blur': config.blur = v; break;
+        case 'fade': config.fade = v; break;
+        case 'fpscap': config.fpscap = v; break;
+        case 'fps': config.fps = v; break;
+        case 'particles': config.particles = v; break;
+        case 'nostick': config.nostick = v.clamp(0, 2); break;
+        case 'framegen': config.framegen = v == 1 ? 2 : (v == 2 ? 0 : 0); break;
+        case 'cpumode': config.cpumode = v; break;
+        case 'uilang': config.uilang = v; break;
+        case 'lang': config.lang = v; break;
+      }
+    }
+    switch (key) {
+      case 'preset': maxVal = 5; current = config.preset; break;
+      case 'aspect': maxVal = 4; current = config.aspect; break;
+      case 'res': maxVal = 14; current = config.res; break;
+      case 'aniso': maxVal = 4; current = config.aniso; break;
+      case 'texq': maxVal = 2; current = config.texq; break;
+      case 'shadow': maxVal = 3; current = config.shadow; break;
+      case 'decals': maxVal = 3; current = config.decals; break;
+      case 'blur': maxVal = 2; current = config.blur; break;
+      case 'fade': maxVal = 4; current = config.fade; break;
+      case 'fpscap': maxVal = 5; current = config.fpscap; break;
+      case 'fps': maxVal = 2; current = config.fps; break;
+      case 'particles': maxVal = 3; current = config.particles; break;
+      case 'nostick': maxVal = 2; current = config.nostick; break;
+      case 'framegen': maxVal = 1; current = config.framegen == 2 ? 1 : 0; break;
+      case 'cpumode': maxVal = 3; current = config.cpumode; break;
+      case 'uilang': maxVal = languages.length - 1; current = config.uilang; break;
+      case 'lang': maxVal = languages.length - 1; current = config.lang; break;
+      default: return;
+    }
+    set((current - 1 + maxVal + 1) % (maxVal + 1));
+    notifyListeners();
+  }
+
+  String getSelectorLabel(String key) {
+    switch (key) {
+      case 'preset': return LauncherConfig.presetLabels[config.preset.clamp(0, 5)];
+      case 'aspect': return LauncherConfig.aspectLabels[config.aspect.clamp(0, 4)];
+      case 'res': return 'Resolution ${config.res}';
+      case 'aniso': return LauncherConfig.anisoLabels[config.aniso.clamp(0, 4)];
+      case 'texq': return LauncherConfig.texqLabels[config.texq.clamp(0, 2)];
+      case 'shadow': return LauncherConfig.shadowLabels[config.shadow.clamp(0, 3)];
+      case 'decals': return LauncherConfig.decalsLabels[config.decals.clamp(0, 3)];
+      case 'blur': return LauncherConfig.blurLabels[config.blur.clamp(0, 2)];
+      case 'fade': return LauncherConfig.fadeLabels[config.fade.clamp(0, 4)];
+      case 'fpscap': return LauncherConfig.fpscapLabels[config.fpscap.clamp(0, 5)];
+      case 'fps': return LauncherConfig.fpsLabels[config.fps.clamp(0, 2)];
+      case 'particles': return LauncherConfig.particlesLabels[config.particles.clamp(0, 3)];
+      case 'nostick': return LauncherConfig.noanalogLabels[config.nostick.clamp(0, 2)];
+      case 'framegen': return LauncherConfig.framegenLabels[config.framegen == 2 ? 1 : 0];
+      case 'cpumode': return LauncherConfig.cpuCoreLabels[config.cpumode.clamp(0, 3)];
+      case 'uilang': return config.uilang < languages.length ? languages[config.uilang].name : 'English';
+      case 'lang': return config.lang < languages.length ? languages[config.lang].name : 'English';
+      default: return '';
+    }
+  }
+}
+
+// Data structures
+class PluginInfo {
+  final String filename;
+  final String name;
+  final bool isMaster; // .esm/.esl
+  bool enabled;
+  int loadOrder;
+  final List<String> masters;
+
+  PluginInfo({
+    required this.filename,
+    required this.name,
+    required this.isMaster,
+    this.enabled = false,
+    this.loadOrder = 0,
+    this.masters = const [],
+  });
+
+  static PluginInfo fromFile(File file) {
+    final name = file.path.split('/').last;
+    final lower = name.toLowerCase();
+    final isMaster = lower.endsWith('.esm') || lower.endsWith('.esl');
+    return PluginInfo(filename: name, name: name, isMaster: isMaster);
+  }
+}
+
+class ModInfo {
+  final String name;
+  final String path;
+  final List<String> plugins;
+  final List<String> archives;
+  final bool needsSKSE;
+  final bool hasSKSEPlugin;
+  final bool isSEArchive;
+  bool enabled;
+
+  ModInfo({
+    required this.name,
+    required this.path,
+    required this.plugins,
+    required this.archives,
+    required this.needsSKSE,
+    required this.hasSKSEPlugin,
+    required this.isSEArchive,
+    this.enabled = false,
+  });
+
+  static Future<ModInfo?> fromDirectory(Directory dir) async {
+    final files = dir.listSync(recursive: true).whereType<File>().toList();
+    final plugins = files.where((f) => f.path.toLowerCase().endsWith('.esp') ||
+                                        f.path.toLowerCase().endsWith('.esm') ||
+                                        f.path.toLowerCase().endsWith('.esl'))
+        .map((f) => f.path.split('/').last).toList();
+    final archives = files.where((f) => f.path.toLowerCase().endsWith('.bsa'))
+        .map((f) => f.path.split('/').last).toList();
+    final scripts = files.where((f) => f.path.toLowerCase().endsWith('.pex')).toList();
+    final sksePlugins = files.where((f) => f.path.toLowerCase().contains('skse') &&
+                                            f.path.toLowerCase().endsWith('.dll')).toList();
+
+    if (plugins.isEmpty && archives.isEmpty) return null;
+
+    final needsSKSE = scripts.isNotEmpty || sksePlugins.isNotEmpty;
+    final hasSKSEPlugin = sksePlugins.isNotEmpty;
+    final isSEArchive = archives.any((a) => a.toLowerCase().contains('se') ||
+                                             a.toLowerCase().contains('special'));
+
+    return ModInfo(
+      name: dir.path.split('/').last,
+      path: dir.path,
+      plugins: plugins,
+      archives: archives,
+      needsSKSE: needsSKSE,
+      hasSKSEPlugin: hasSKSEPlugin,
+      isSEArchive: isSEArchive,
+    );
+  }
+}
+
+class LanguageInfo {
+  final String code;
+  final String name;
+  LanguageInfo(this.code, this.name);
+}

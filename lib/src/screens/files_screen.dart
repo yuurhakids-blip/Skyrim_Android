@@ -1,0 +1,708 @@
+// Files tab screen — Skyrim folder browser, Data files, Mods, CPU cores, Language.
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../theme.dart';
+import '../launcher_state.dart';
+
+class FilesScreen extends StatelessWidget {
+  const FilesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              // Skyrim folder row
+              NordicSubmenuRow(
+                label: 'Skyrim folder',
+                value: state.isSkyrimFolder ? 'Ready' : '',
+                onTap: () {
+                  state.pushSubmenu('folder_browser');
+                  state.notifyListeners();
+                },
+              ),
+              if (state.isSkyrimFolder)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          state.currentPath,
+                          style: jost(size: 13, color: Tokens.ready),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (state.isSkyrimFolder)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text('◆ Ready', style: TextStyle(fontSize: 13, color: Tokens.ready)),
+                ),
+
+              // Data files
+              NordicSubmenuRow(
+                label: 'Data files',
+                value: 'Load order',
+                onTap: () {
+                  state.pushSubmenu('data_files');
+                  state.loadPlugins();
+                  state.notifyListeners();
+                },
+              ),
+
+              // Mods
+              NordicSubmenuRow(
+                label: 'Mods',
+                value: _modsStatus(state),
+                onTap: () {
+                  state.pushSubmenu('mods');
+                  state.loadMods();
+                  state.notifyListeners();
+                },
+              ),
+
+              // CPU cores
+              NordicSelectorRow(
+                label: 'CPU cores',
+                value: LauncherConfig.cpuCoreLabels[state.config.cpumode.clamp(0, 3)],
+                onPrev: () => state.decSelector('cpumode'),
+                onNext: () => state.incSelector('cpumode'),
+              ),
+
+              // Language
+              NordicSelectorRow(
+                label: 'Language',
+                value: state.languages.isNotEmpty
+                    ? state.languages[state.config.lang.clamp(0, state.languages.length - 1)].name
+                    : 'English',
+                onPrev: () => state.decSelector('lang'),
+                onNext: () => state.incSelector('lang'),
+              ),
+
+              const NordicNote('Must have language\'s files in game directory'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _modsStatus(LauncherState state) {
+    if (state.skseStatus == 'installed') return 'SKSE on';
+    if (state.skseStatus == 'not_installed') return 'SKSE not installed';
+    if (state.skseStatus == 'missing_dll') return 'SKSE missing dll';
+    if (state.skseStatus == 'missing_scripts') return 'SKSE missing scripts';
+    return 'SKSE off';
+  }
+}
+
+class FolderBrowserScreen extends StatelessWidget {
+  const FolderBrowserScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        final isRoot = state.currentPath == '/storage/emulated/0';
+        return NordicSubPage(
+          title: 'Skyrim folder',
+          child: Column(
+            children: <Widget>[
+              if (!isRoot)
+                NordicRow(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: state.browserUp,
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.arrow_upward, color: Tokens.gold, size: 20),
+                        const SizedBox(width: 12),
+                        Text('Up a level', style: jost(size: 15)),
+                      ],
+                    ),
+                  ),
+                ),
+              if (state.browserError != null)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: <Widget>[
+                      Text(state.browserError!, textAlign: TextAlign.center, style: jost(color: Tokens.note)),
+                      const SizedBox(height: 16),
+                      if (!state.hasFileAccess)
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () async {
+                              await FsService.requestFileAccess();
+                              state.hasFileAccess = await FsService.hasFileAccess();
+                              state._loadBrowser(state.currentPath);
+                            },
+                            style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
+                            child: Text('Allow storage access', style: cinzel(color: Tokens.playText)),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => state._loadBrowser(state.currentPath),
+                        child: Text('Retry', style: jost(color: Tokens.gold)),
+                      ),
+                    ],
+                  ),
+                )
+              else if (state.folders.isEmpty)
+                const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No sub-folders here', style: TextStyle(color: Tokens.note, fontSize: 15))))
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: state.folders.length,
+                  itemBuilder: (_, i) => NordicRow(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => state.browserEnter(state.folders[i]),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.folder, color: Tokens.gold, size: 22),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(state.folders[i], style: jost(size: 15))),
+                          const Icon(Icons.chevron_right, color: Tokens.frame),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              if (state.isSkyrimFolder)
+                const NordicNote('Skyrim found here'),
+              if (!state.isSkyrimFolder)
+                const NordicNote('Pick a valid Skyrim folder to enable Play.'),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: state.isSkyrimFolder ? state.browserChoose : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Tokens.gold,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: Text(
+                      state.busy ? 'Starting...' : 'Choose the Skyrim folder',
+                      style: cinzel(size: 16, color: Tokens.playText),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class DataFilesScreen extends StatefulWidget {
+  const DataFilesScreen({super.key});
+
+  @override
+  State<DataFilesScreen> createState() => _DataFilesScreenState();
+}
+
+class _DataFilesScreenState extends State<DataFilesScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Data files',
+          child: Column(
+            children: <Widget>[
+              NordicRow(
+                child: Row(
+                  children: <Widget>[
+                    Expanded(child: Text('Auto-order', style: jost(size: 15))),
+                    TextButton(
+                      onPressed: () => _autoOrder(state),
+                      child: Text('Auto-order', style: jost(size: 13, color: Tokens.gold)),
+                    ),
+                  ],
+                ),
+              ),
+              const NordicNote('Tick the plugins to load. The arrows change the load order; Skyrim.esm always loads first.'),
+              if (state.plugins.isEmpty)
+                const NordicNote('No .esm or .esp files found in Data.')
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: state.plugins.length,
+                  itemBuilder: (_, i) {
+                    final p = state.plugins[i];
+                    return NordicRow(
+                      child: Row(
+                        children: <Widget>[
+                          DiamondCheck(value: p.enabled),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(p.name, style: jost(size: 15))),
+                          IconButton(
+                            icon: const Icon(Icons.arrow_upward, color: Tokens.gold, size: 18),
+                            onPressed: p.loadOrder > 0 ? () => _movePlugin(state, i, -1) : null,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.arrow_downward, color: Tokens.gold, size: 18),
+                            onPressed: p.loadOrder < state.plugins.length - 1 ? () => _movePlugin(state, i, 1) : null,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    await state.saveLoadOrder();
+                    state.notifyListeners();
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
+                  child: Text('Save load order', style: cinzel(color: Tokens.playText)),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _autoOrder(LauncherState state) {
+    // Sort: masters first (.esm/.esl), then by dependencies
+    state.plugins.sort((a, b) {
+      if (a.isMaster != b.isMaster) return a.isMaster ? -1 : 1;
+      return a.name.compareTo(b.name);
+    });
+    for (int i = 0; i < state.plugins.length; i++) {
+      state.plugins[i].loadOrder = i;
+    }
+    state.notifyListeners();
+  }
+
+  void _movePlugin(LauncherState state, int index, int delta) {
+    final newIndex = index + delta;
+    if (newIndex < 0 || newIndex >= state.plugins.length) return;
+    final temp = state.plugins[index];
+    state.plugins[index] = state.plugins[newIndex];
+    state.plugins[newIndex] = temp;
+    state.plugins[index].loadOrder = index;
+    state.plugins[newIndex].loadOrder = newIndex;
+    state.notifyListeners();
+  }
+}
+
+class ModsScreen extends StatelessWidget {
+  const ModsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Mods in Data',
+          child: Column(
+            children: <Widget>[
+              if (state.skseStatus != 'installed' && state.config.skseoff == 1)
+                const NordicNote('SKSE is off: every mod is switched off (Advanced tab).'),
+              if (state.skseStatus != 'installed' && state.config.modoff == 1)
+                const NordicNote('SKSE is off: only the mods that need SKSE are switched off. Tick one to load it anyway.'),
+              if (state.mods.isEmpty)
+                const NordicNote('No mods in Data (only the game\'s own plugins).')
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: state.mods.length,
+                  itemBuilder: (_, i) {
+                    final m = state.mods[i];
+                    final skseOff = state.config.skseoff == 1 || state.config.modoff == 1;
+                    final disabledBySKSE = skseOff && m.needsSKSE;
+                    return Column(
+                      children: <Widget>[
+                        NordicCheckRow(
+                          label: m.name,
+                          value: m.enabled,
+                          onChanged: disabledBySKSE ? null : (v) {
+                            m.enabled = v;
+                            state.notifyListeners();
+                          },
+                          subtitle: m.needsSKSE ? 'Needs SKSE' : null,
+                        ),
+                        if (m.archives.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(40, 0, 4, 8),
+                            child: Text(
+                              '${m.archives.length} archive(s)${m.isSEArchive ? ' (Special Edition)' : ''}',
+                              style: jost(size: 12, color: Tokens.note),
+                            ),
+                          ),
+                        if (m.plugins.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(40, 0, 4, 8),
+                            child: Text(
+                              '${m.plugins.length} plugin(s): ${m.plugins.join(', ')}',
+                              style: jost(size: 12, color: Tokens.note),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              const NordicNote('Loose files in Data stay active. Switching a mod off unticks its plugins in Data files.'),
+              if (state.skseStatus != 'installed') ...[
+                const NordicNote('Requires SKSE'),
+                const NordicNote('Advanced: SKSE off switches off every mod'),
+                const NordicNote('Don\'t load Special Edition archives of mods ticked to load anyway'),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class BaseGameSettingsScreen extends StatelessWidget {
+  const BaseGameSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Base game settings',
+          child: Column(
+            children: <Widget>[
+              NordicRow(
+                child: Row(
+                  children: <Widget>[
+                    Expanded(child: Text('Reapply preset', style: jost(size: 15))),
+                    TextButton(
+                      onPressed: () => state.applyPreset(state.config.preset),
+                      child: Text('Reapply', style: jost(color: Tokens.gold)),
+                    ),
+                  ],
+                ),
+              ),
+              NordicSelectorRow(
+                label: 'Detail preset',
+                value: LauncherConfig.presetLabels[state.config.preset.clamp(0, 5)],
+                onPrev: () => state.decSelector('preset'),
+                onNext: () => state.incSelector('preset'),
+              ),
+              NordicSelectorRow(
+                label: 'Resolution',
+                value: 'Resolution ${state.config.res}',
+                onPrev: () => state.decSelector('res'),
+                onNext: () => state.incSelector('res'),
+              ),
+              NordicSelectorRow(
+                label: 'Aspect ratio',
+                value: LauncherConfig.aspectLabels[state.config.aspect.clamp(0, 4)],
+                onPrev: () => state.decSelector('aspect'),
+                onNext: () => state.incSelector('aspect'),
+              ),
+              NordicSelectorRow(
+                label: 'Texture quality',
+                value: LauncherConfig.texqLabels[state.config.texq.clamp(0, 2)],
+                onPrev: () => state.decSelector('texq'),
+                onNext: () => state.incSelector('texq'),
+              ),
+              NordicSelectorRow(
+                label: 'Shadow detail',
+                value: LauncherConfig.shadowLabels[state.config.shadow.clamp(0, 3)],
+                onPrev: () => state.decSelector('shadow'),
+                onNext: () => state.incSelector('shadow'),
+              ),
+              NordicSelectorRow(
+                label: 'Anisotropic filtering',
+                value: LauncherConfig.anisoLabels[state.config.aniso.clamp(0, 4)],
+                onPrev: () => state.decSelector('aniso'),
+                onNext: () => state.incSelector('aniso'),
+              ),
+              NordicSelectorRow(
+                label: 'Decal quantity',
+                value: LauncherConfig.decalsLabels[state.config.decals.clamp(0, 3)],
+                onPrev: () => state.decSelector('decals'),
+                onNext: () => state.incSelector('decals'),
+              ),
+              NordicSelectorRow(
+                label: 'Radial blur quality',
+                value: LauncherConfig.blurLabels[state.config.blur.clamp(0, 2)],
+                onPrev: () => state.decSelector('blur'),
+                onNext: () => state.incSelector('blur'),
+              ),
+              NordicSelectorRow(
+                label: 'Object fade distance',
+                value: LauncherConfig.fadeLabels[state.config.fade.clamp(0, 4)],
+                onPrev: () => state.decSelector('fade'),
+                onNext: () => state.incSelector('fade'),
+              ),
+              NordicSelectorRow(
+                label: 'Depth of field',
+                value: state.config.dof == 1 ? 'On' : 'Off',
+                onPrev: () => state.toggleBool('dof'),
+                onNext: () => state.toggleBool('dof'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class ControllerMappingScreen extends StatelessWidget {
+  const ControllerMappingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return NordicSubPage(
+      title: 'Controller mapping',
+      child: Column(
+        children: <Widget>[
+          NordicRow(
+            child: Row(
+              children: <Widget>[
+                Expanded(child: Text('Clear all', style: jost(size: 15))),
+                TextButton(
+                  onPressed: () {}, // TODO: implement clear all
+                  child: Text('Clear all', style: jost(color: Tokens.gold)),
+                ),
+              ],
+            ),
+          ),
+          const NordicNote('Select an action, then press that button on your controller.'),
+          // Action list would go here
+          const NordicNote('press a button...'),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: 20,
+            itemBuilder: (_, i) => NordicRow(
+              child: Row(
+                children: <Widget>[
+                  Expanded(child: Text('Action $i', style: jost(size: 15))),
+                  Text('Key $i', style: jost(size: 15, color: Tokens.value)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class TouchControlsScreen extends StatelessWidget {
+  const TouchControlsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Touch controls',
+          child: Column(
+            children: <Widget>[
+              NordicCheckRow(
+                label: 'Button icons',
+                value: state.config.noicons == 0,
+                onChanged: (v) => state.toggleBool('noicons'),
+              ),
+              NordicCheckRow(
+                label: 'Contextual visibility',
+                value: state.config.ctxvis2 == 1,
+                onChanged: (v) => state.toggleBool('ctxvis2'),
+              ),
+              NordicCheckRow(
+                label: 'Button names under icon',
+                value: state.config.nobadge == 0,
+                onChanged: (v) => state.toggleBool('nobadge'),
+              ),
+              NordicCheckRow(
+                label: 'Colour tint',
+                value: state.config.tint == 1,
+                onChanged: (v) => state.toggleBool('tint'),
+              ),
+              NordicCheckRow(
+                label: 'Allow camera movement on touch-button',
+                value: state.config.nobtnlook == 0,
+                onChanged: (v) => state.toggleBool('nobtnlook'),
+              ),
+              NordicRow(
+                child: Row(
+                  children: <Widget>[
+                    Expanded(child: Text('Touch icon credits', style: jost(size: 15))),
+                    TextButton(
+                      onPressed: () => _showCredits(context),
+                      child: Text('Credits', style: jost(color: Tokens.gold)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showCredits(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tokens.bg,
+        title: Text('Touch icon credits', style: cinzel(size: 18, color: Tokens.gold)),
+        content: Text(
+          'The touch button icons are from game-icons.net, licensed under Creative Commons BY 3.0 (creativecommons.org/licenses/by/3.0).',
+          style: jost(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('OK', style: jost(color: Tokens.gold)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class LanguageScreen extends StatelessWidget {
+  const LanguageScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Language',
+          child: Column(
+            children: <Widget>[
+              NordicSelectorRow(
+                label: 'Language',
+                value: state.languages.isNotEmpty
+                    ? state.languages[state.config.lang.clamp(0, state.languages.length - 1)].name
+                    : 'English',
+                onPrev: () => state.decSelector('lang'),
+                onNext: () => state.incSelector('lang'),
+              ),
+              const NordicNote('Must have language\'s files in game directory'),
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: state.languages.length,
+                itemBuilder: (_, i) {
+                  final lang = state.languages[i];
+                  final selected = i == state.config.lang;
+                  return NordicRow(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        state.config.lang = i;
+                        state.config.uilang = i;
+                        state.notifyListeners();
+                      },
+                      child: Row(
+                        children: <Widget>[
+                          if (selected)
+                            const DiamondCheck(value: true)
+                          else
+                            const DiamondCheck(value: false),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(lang.name, style: jost(size: 15))),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class SKSEScreen extends StatelessWidget {
+  const SKSEScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'SKSE (script extender)',
+          child: Column(
+            children: <Widget>[
+              switch (state.skseStatus) {
+                'installed' => Column(
+                  children: [
+                    const NordicNote('Installed'),
+                    const NordicNote('SKSE 1.7.3 from skse.silverlock.org, unpacked into the game folder.'),
+                  ],
+                ),
+                'missing_dll' => Column(
+                  children: [
+                    const NordicNote('Not installed'),
+                    const NordicNote('SKSE is not installed in the game folder.'),
+                    const NordicNote('skse_1_9_32.dll is missing from the game folder.'),
+                    const NordicNote('SKSE\'s scripts (Data/Scripts/skse.pex) are missing.'),
+                  ],
+                ),
+                'missing_scripts' => Column(
+                  children: [
+                    const NordicNote('Not installed'),
+                    const NordicNote('SKSE is not installed in the game folder.'),
+                    const NordicNote('skse_1_9_32.dll is missing from the game folder.'),
+                    const NordicNote('SKSE\'s scripts (Data/Scripts/skse.pex) are missing.'),
+                  ],
+                ),
+                _ => Column(
+                  children: [
+                    const NordicNote('Not installed'),
+                    const NordicNote('SKSE is not installed in the game folder.'),
+                    const NordicNote('skse_1_9_32.dll is missing from the game folder.'),
+                    const NordicNote('SKSE\'s scripts (Data/Scripts/skse.pex) are missing.'),
+                  ],
+                ),
+              },
+              if (state.skseStatus != 'installed')
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      // Download SKSE
+                      await FsService.download(
+                        'https://skse.silverlock.org/skse_1_9_32.zip',
+                        '${state.config.folder}/skse_1_9_32.zip',
+                      );
+                      // TODO: extract
+                      state._detectSKSE();
+                    },
+                    style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
+                    child: Text('Download SKSE', style: cinzel(color: Tokens.playText)),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

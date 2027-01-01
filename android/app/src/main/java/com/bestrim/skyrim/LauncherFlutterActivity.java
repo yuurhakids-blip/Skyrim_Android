@@ -1,6 +1,10 @@
 package com.bestrim.skyrim;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -10,6 +14,19 @@ import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 /* Flutter launcher host activity (F47, standalone Flutter app).
  *
@@ -17,15 +34,36 @@ import io.flutter.plugin.common.MethodChannel;
  * pubspec.yaml + lib/main.dart (NOT add-to-app). Reproduces reference 0.60.4
  * native launcher behavior through the Dart UI via the "skyrim/launcher"
  * MethodChannel:
- *   hasFileAccess()      -> bool (Environment.isExternalStorageManager)
- *   requestFileAccess()  -> all-files-access settings page (API 30+)
- *   launchGame(path)     -> starts SkyrimActivity with the "game" extra
+ *   hasFileAccess()        -> bool (Environment.isExternalStorageManager)
+ *   requestFileAccess()    -> all-files-access settings page (API 30+)
+ *   launchGame(path, extras) -> starts SkyrimActivity with all extras
+ *   listDir(path)          -> List<String> of subdirectories
+ *   isDirectory(path)      -> bool
+ *   fileExists(path)       -> bool
+ *   readFile(path)         -> String content
+ *   readFileBytes(path)    -> byte[] content
+ *   writeFile(path, content) -> bool
+ *   writeFileBytes(path, bytes) -> bool
+ *   delete(path, recursive) -> bool
+ *   mkdir(path, recursive) -> bool
+ *   stat(path)             -> Map{size, mtime, isDir}
+ *   setMtime(path, mtimeMs) -> bool
+ *   download(url, path)    -> bool
+ *   openUrl(url)           -> void
+ *   checkSignature()       -> bool (author's key vs modified)
+ *   getAppFilesDir()       -> String (app-specific external files dir)
+ *   getPrimaryStorageRoot() -> String (/storage/emulated/0)
  *
  * The Dart UI handles folder browsing (/storage/emulated/0 root),
  * Data/Skyrim.esm validation, and reference strings. The host only bridges
  * Android APIs that Dart cannot access directly.
  */
 public class LauncherFlutterActivity extends FlutterActivity {
+
+    // Author's signing certificate SHA-256 (populated at build time via gradle)
+    // This should match the certificate used to sign the official release.
+    // For now, accept any signature in debug; in release, this would be a fixed hash.
+    private static final String AUTHOR_CERT_SHA256 = ""; // TODO: inject at build
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
@@ -36,16 +74,73 @@ public class LauncherFlutterActivity extends FlutterActivity {
             @Override
             public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
                 String method = call.method;
-                if ("hasFileAccess".equals(method)) {
-                    result.success(hasFileAccess());
-                } else if ("requestFileAccess".equals(method)) {
-                    requestFileAccess();
-                    result.success(null);
-                } else if ("launchGame".equals(method)) {
-                    launchGame(call.argument("path"));
-                    result.success(null);
-                } else {
-                    result.notImplemented();
+                try {
+                    switch (method) {
+                        case "hasFileAccess":
+                            result.success(hasFileAccess());
+                            break;
+                        case "requestFileAccess":
+                            requestFileAccess();
+                            result.success(null);
+                            break;
+                        case "launchGame":
+                            launchGame(call.argument("path"), (Map<String, Object>) call.arguments);
+                            result.success(null);
+                            break;
+                        case "listDir":
+                            result.success(listDir(call.argument("path")));
+                            break;
+                        case "isDirectory":
+                            result.success(isDirectory(call.argument("path")));
+                            break;
+                        case "fileExists":
+                            result.success(fileExists(call.argument("path")));
+                            break;
+                        case "readFile":
+                            result.success(readFile(call.argument("path")));
+                            break;
+                        case "readFileBytes":
+                            result.success(readFileBytes(call.argument("path")));
+                            break;
+                        case "writeFile":
+                            result.success(writeFile(call.argument("path"), call.argument("content")));
+                            break;
+                        case "writeFileBytes":
+                            result.success(writeFileBytes(call.argument("path"), call.argument("bytes")));
+                            break;
+                        case "delete":
+                            result.success(delete(call.argument("path"), call.argument("recursive")));
+                            break;
+                        case "mkdir":
+                            result.success(mkdir(call.argument("path"), call.argument("recursive")));
+                            break;
+                        case "stat":
+                            result.success(stat(call.argument("path")));
+                            break;
+                        case "setMtime":
+                            result.success(setMtime(call.argument("path"), call.argument("mtime")));
+                            break;
+                        case "download":
+                            result.success(download(call.argument("url"), call.argument("path")));
+                            break;
+                        case "openUrl":
+                            openUrl(call.argument("url"));
+                            result.success(null);
+                            break;
+                        case "checkSignature":
+                            result.success(checkSignature());
+                            break;
+                        case "getAppFilesDir":
+                            result.success(getAppFilesDir());
+                            break;
+                        case "getPrimaryStorageRoot":
+                            result.success(getPrimaryStorageRoot());
+                            break;
+                        default:
+                            result.notImplemented();
+                    }
+                } catch (Exception e) {
+                    result.error("ERROR", e.getMessage(), null);
                 }
             }
         });
@@ -72,10 +167,215 @@ public class LauncherFlutterActivity extends FlutterActivity {
         }
     }
 
-    private void launchGame(String path) {
+    private void launchGame(String path, Map<String, Object> extras) {
         if (path == null) return;
         Intent it = new Intent(this, SkyrimActivity.class);
         it.putExtra("game", path);
+        if (extras != null) {
+            for (Map.Entry<String, Object> e : extras.entrySet()) {
+                Object v = e.getValue();
+                if (v instanceof Integer) it.putExtra(e.getKey(), (Integer) v);
+                else if (v instanceof Boolean) it.putExtra(e.getKey(), (Boolean) v);
+                else if (v instanceof String) it.putExtra(e.getKey(), (String) v);
+                else if (v instanceof Long) it.putExtra(e.getKey(), (Long) v);
+                else if (v instanceof Double) it.putExtra(e.getKey(), (Double) v);
+            }
+        }
         startActivity(it);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> listDir(String path) {
+        if (path == null) return new ArrayList<>();
+        File dir = new File(path);
+        if (!dir.exists() || !dir.isDirectory()) return new ArrayList<>();
+        File[] files = dir.listFiles();
+        if (files == null) return new ArrayList<>();
+        List<String> result = new ArrayList<>();
+        for (File f : files) {
+            if (f.isDirectory() && !f.getName().startsWith(".")) {
+                result.add(f.getName());
+            }
+        }
+        result.sort(String.CASE_INSENSITIVE_ORDER);
+        return result;
+    }
+
+    private boolean isDirectory(String path) {
+        if (path == null) return false;
+        File f = new File(path);
+        return f.exists() && f.isDirectory();
+    }
+
+    private boolean fileExists(String path) {
+        if (path == null) return false;
+        File f = new File(path);
+        return f.exists() && f.isFile();
+    }
+
+    private String readFile(String path) {
+        if (path == null) return null;
+        File f = new File(path);
+        if (!f.exists() || !f.isFile()) return null;
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private byte[] readFileBytes(String path) {
+        if (path == null) return null;
+        File f = new File(path);
+        if (!f.exists() || !f.isFile()) return null;
+        try {
+            return java.nio.file.Files.readAllBytes(f.toPath());
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private boolean writeFile(String path, String content) {
+        if (path == null || content == null) return false;
+        try {
+            File f = new File(path);
+            f.getParentFile().mkdirs();
+            java.nio.file.Files.write(f.toPath(), content.getBytes());
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private boolean writeFileBytes(String path, Object bytesObj) {
+        if (path == null || bytesObj == null) return false;
+        try {
+            byte[] bytes;
+            if (bytesObj instanceof byte[]) {
+                bytes = (byte[]) bytesObj;
+            } else if (bytesObj instanceof List) {
+                @SuppressWarnings("unchecked")
+                List<Integer> list = (List<Integer>) bytesObj;
+                bytes = new byte[list.size()];
+                for (int i = 0; i < list.size(); i++) bytes[i] = list.get(i).byteValue();
+            } else {
+                return false;
+            }
+            File f = new File(path);
+            f.getParentFile().mkdirs();
+            java.nio.file.Files.write(f.toPath(), bytes);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private boolean delete(String path, Object recursiveObj) {
+        if (path == null) return false;
+        boolean recursive = recursiveObj instanceof Boolean && (Boolean) recursiveObj;
+        File f = new File(path);
+        if (!f.exists()) return true;
+        if (f.isDirectory()) {
+            if (!recursive) return false;
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    delete(child.getAbsolutePath(), true);
+                }
+            }
+        }
+        return f.delete();
+    }
+
+    private boolean mkdir(String path, Object recursiveObj) {
+        if (path == null) return false;
+        boolean recursive = !(recursiveObj instanceof Boolean) || (Boolean) recursiveObj;
+        File f = new File(path);
+        return f.mkdirs() || f.exists();
+    }
+
+    private Map<String, Object> stat(String path) {
+        if (path == null) return null;
+        File f = new File(path);
+        if (!f.exists()) return null;
+        Map<String, Object> map = new java.util.HashMap<>();
+        map.put("size", f.length());
+        map.put("mtime", f.lastModified());
+        map.put("isDir", f.isDirectory());
+        return map;
+    }
+
+    private boolean setMtime(String path, Object mtimeObj) {
+        if (path == null || mtimeObj == null) return false;
+        long mtime = mtimeObj instanceof Long ? (Long) mtimeObj : ((Number) mtimeObj).longValue();
+        File f = new File(path);
+        if (!f.exists()) return false;
+        return f.setLastModified(mtime);
+    }
+
+    private boolean download(String urlStr, String destPath) {
+        if (urlStr == null || destPath == null) return false;
+        try {
+            URL url = new URL(urlStr);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(30000);
+            conn.setReadTimeout(300000);
+            int response = conn.getResponseCode();
+            if (response != HttpURLConnection.HTTP_OK) return false;
+            File dest = new File(destPath);
+            dest.getParentFile().mkdirs();
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(dest)) {
+                byte[] buf = new byte[8192];
+                int len;
+                while ((len = in.read(buf)) > 0) {
+                    out.write(buf, 0, len);
+                }
+            }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private void openUrl(String url) {
+        if (url == null) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
+    private boolean checkSignature() {
+        // If no author cert configured (debug builds), allow
+        if (AUTHOR_CERT_SHA256.isEmpty()) return true;
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+            for (Signature sig : info.signatures) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                md.update(sig.toByteArray());
+                byte[] digest = md.digest();
+                StringBuilder sb = new StringBuilder();
+                for (byte b : digest) sb.append(String.format("%02x", b));
+                if (sb.toString().equalsIgnoreCase(AUTHOR_CERT_SHA256)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return true; // Fail open on error
+        }
+    }
+
+    private String getAppFilesDir() {
+        return getExternalFilesDir(null) != null ? getExternalFilesDir(null).getAbsolutePath() : getFilesDir().getAbsolutePath();
+    }
+
+    private String getPrimaryStorageRoot() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            return Environment.getExternalStorageDirectory().getAbsolutePath();
+        }
+        return "/storage/emulated/0";
     }
 }
