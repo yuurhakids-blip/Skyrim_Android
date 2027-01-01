@@ -19,6 +19,7 @@ void rt_register_shims(const ShimDef *defs) {
 
 static const char *dll_base(const char *dll, char *buf, size_t n) {
     /* "C:\\x\\KERNEL32.DLL" -> "kernel32" */
+    if (!dll) { buf[0] = 0; return buf; } /* F75: NULL guard (crash fix) */
     const char *p = strrchr(dll, '\\');
     p = p ? p + 1 : dll;
     snprintf(buf, n, "%s", p);
@@ -29,6 +30,7 @@ static const char *dll_base(const char *dll, char *buf, size_t n) {
 
 static ShimFn find_shim(const char *want, const char *name) {
     char have[64];
+    if (!name || !want) return NULL; /* F75: NULL guard (crash fix) */
     for (int i = 0; i < g_ndefs; i++) {
         if (strcmp(g_defs[i]->name, name)) continue;
         if (strcasecmp(dll_base(g_defs[i]->dll, have, sizeof have), want)) continue;
@@ -51,8 +53,18 @@ void rt_register_data(const char *dll, const char *name, uint32_t addr) {
     g_addrs[g_naddrs++].addr = addr;
 }
 
-/* GetProcAddress semantics: NULL when we have no implementation. */
+/* GetProcAddress semantics: NULL when we have no implementation.
+ * F75 crash fix: the recompiled game calls GetProcAddress through the
+ * kernel32 shim with a NULL/invalid module handle or name (legal on real
+ * Windows — GetProcAddress(NULL, x) just returns NULL). The unguarded
+ * strcmp/strrchr below SIGSEGV'd on those (tombstone: rt_import_opt+264 ->
+ * __strcmp_aarch64, fault addr 0x0, captured 2027-01-02 on com.bestrim
+ * .skyrim F47-fix build). NULL now degrades to "not found" (0). */
 uint32_t rt_import_opt(const char *dll, const char *name) {
+    if (!dll || !name) {
+        LOG("rt_import_opt: NULL dll/name (GetProcAddress on invalid module)");
+        return 0;
+    }
     char want[64];
     dll_base(dll, want, sizeof want);
     char key[128];
@@ -65,6 +77,7 @@ uint32_t rt_import_opt(const char *dll, const char *name) {
 
 uint32_t rt_import(const char *dll, const char *name) {
     char want[64], have[64], key[128];
+    if (!dll || !name) return 0; /* F75: NULL guard (crash fix) */
     dll_base(dll, want, sizeof want);
     snprintf(key, sizeof key, "%s!%s", want, name);
     for (int i = 0; i < g_naddrs; i++)

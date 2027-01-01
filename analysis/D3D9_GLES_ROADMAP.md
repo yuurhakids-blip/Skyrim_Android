@@ -2633,5 +2633,60 @@ page.
 
 ---
 
+## F75 — native crash captured via adb: rt_import_opt NULL SIGSEGV (2027-01-02)
+
+User installed the F47-fix APK (run 53083228066, commit 898e43b) on the
+Xiaomi vayu (Android 13, MIUI V14) and reproduced the old "touch layout then
+crash". adb logcat (wireless debugging, PID-filtered) captured the full
+tombstone:
+
+```
+F libc: Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0
+        in tid SDLThread, pid (SDLActivity)
+#00 __strcmp_aarch64+28   (libc)
+#01 libmain.so rt_import_opt+264
+#02 libmain.so (unnamed 0x650a4a0)
+#03 libmain.so f_F5D961+412   (recompiled game code)
+#04 libmain.so f_F568A1+856   (recompiled game code)
+#05 libmain.so SDL_main+2100
+```
+
+Runtime log up to the crash (SkyrimNative tag): `main() entered, argc=2` →
+mmap 4GB OK → platform_init SDL_Init OK → SDL_CreateWindow 2400x1080 OK →
+`main(): platform_init() returned` → crash. So SkyrimActivity + libmain.so +
+SDL all worked; the crash is in native import resolution right after window
+creation.
+
+### Why the old version reached SkyrimNative but recent ones did not
+
+Two stacked issues:
+1. The F47-fix device already had storage permissions from the FIRST install
+   (Android permissions persist across updates). Clean installs (used for
+   later test builds) wiped them, and targetSdk 29 cannot be granted
+   All-files-access on Android 11+ → recent builds never reached
+   SkyrimActivity at all (launcher-side dead end, fixed by F74 targetSdk 34).
+2. The rt_import_opt NULL crash below only manifests once the game actually
+   starts — i.e. it was always there, but masked by the permission dead end.
+
+### Root cause & fix
+
+The recompiled game calls GetProcAddress (kernel32 shim → rt_import_opt)
+with a NULL/invalid module handle or name — legal on real Windows
+(GetProcAddress(NULL, x) returns NULL). shims.c had no NULL guards:
+`dll_base` (strrchr on NULL), `find_shim`/`rt_import` (strcmp on NULL name)
+SIGSEGV'd. Fix: NULL guards returning 0 ("not found", GetProcAddress
+semantics) in `rt_import_opt`, `rt_import`, `find_shim`, `dll_base`, plus a
+LOG line so the offending call is visible in logcat. Syntax-checked clean
+(clang -fsyntax-only).
+
+### Diagnostics available going forward
+
+- `adb logcat -b crash` / tombstones give exact native backtraces (this
+  session proved the workflow on-device via wireless adb).
+- Runtime SkyrimNative tag logs main() progress; LaunchLog writes
+  `<game>/port/log.txt` + app-files fallback.
+
+---
+
 
 
