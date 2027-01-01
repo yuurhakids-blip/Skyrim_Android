@@ -211,17 +211,19 @@ class LauncherState extends ChangeNotifier {
   Future<void> initialize() async {
     FsService.registerPadKeyHandler();
     FsService.onPadKeyDown = onPadKey;
-    // Ground-truth probe (lists the storage root for real) rather than
-    // isExternalStorageManager() alone: on Android 11+ the manager flag is
-    // the reliable signal, but the probe also covers legacy-view cases and
-    // never shows a false "access OK" while the browser would fail.
-    hasFileAccess = await FsService.probeStorage();
-    // F79: if access is missing, show the classic storage-permission dialog
+    // Ground truth: permission_handler reports the real permission state
+    // (READ_EXTERNAL_STORAGE = LEGACY_STORAGE view for targetSdk 29). This is
+    // more reliable than probeStorage() — on MIUI/Android 13 listFiles() can
+    // succeed even when permission hasn't been granted, which suppressed the
+    // dialog before.
+    hasFileAccess = await FsService.hasFileAccess();
+    // F79b: if access is missing, show the classic storage-permission dialog
     // automatically (no once-per-install marker — the user expects it to
-    // appear). Once granted, the probe succeeds and it never shows again.
+    // appear). Once granted, hasFileAccess becomes true and it never shows
+    // again.
     if (!hasFileAccess) {
       await _promptStorageAccess();
-      hasFileAccess = await FsService.probeStorage();
+      hasFileAccess = await FsService.hasFileAccess();
     }
     await _loadPrimaryStorageRoot();
     final ss = await FsService.getScreenSize();
@@ -249,7 +251,7 @@ class LauncherState extends ChangeNotifier {
   // and the browser would look broken until a full restart.
   Future<void> recheckFileAccess() async {
     final had = hasFileAccess;
-    hasFileAccess = await FsService.probeStorage();
+    hasFileAccess = await FsService.hasFileAccess();
     if (hasFileAccess && !had) {
       // Access just appeared: reload the browser so the user can navigate.
       await loadBrowser(currentPath);

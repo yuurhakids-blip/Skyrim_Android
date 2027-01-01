@@ -151,7 +151,7 @@ class FolderBrowserScreen extends StatelessWidget {
                           child: ElevatedButton(
                             onPressed: () async {
                               await FsService.requestFileAccess();
-                              state.hasFileAccess = await FsService.probeStorage();
+                              state.hasFileAccess = await FsService.hasFileAccess();
                               state.loadBrowser(state.currentPath);
                             },
                             style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),

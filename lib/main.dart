@@ -175,7 +175,7 @@ class _LauncherRootState extends State<LauncherRoot>
         behavior: HitTestBehavior.opaque,
         onTap: () async {
           await FsService.requestFileAccess();
-          state.hasFileAccess = await FsService.probeStorage();
+          state.hasFileAccess = await FsService.hasFileAccess();
           state.notifyListeners();
         },
         child: Container(
@@ -335,7 +335,7 @@ class _LauncherRootState extends State<LauncherRoot>
     );
     if (grant == true) {
       await FsService.requestFileAccess();
-      state.hasFileAccess = await FsService.probeStorage();
+      state.hasFileAccess = await FsService.hasFileAccess();
       state.notifyListeners();
     }
   }
@@ -357,12 +357,13 @@ class _LauncherRootState extends State<LauncherRoot>
     // Storage access: probe for real. If access is missing, offer to open
     // the system "All files access" page instead of failing silently — on
     // Android 11+ this is the only reliable way to reach the game folder.
-    state.hasFileAccess = await FsService.probeStorage();
+    state.hasFileAccess = await FsService.hasFileAccess();
     if (!state.hasFileAccess) {
       await _showStorageNeededDialog(context, state);
       return;
     }
     state.notifyListeners();
+    debugPrint('launch: folder=${state.config.folder} isSkyrimFolder=${state.isSkyrimFolder} hasFileAccess=${state.hasFileAccess} continue_=$continue_');
     // Save configs. Reference saves before launching; if the write fails
     // (e.g. storage access revoked) surface it but still attempt the launch,
     // matching the reference's "launch regardless" behavior.

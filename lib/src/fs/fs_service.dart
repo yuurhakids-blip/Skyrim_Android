@@ -3,25 +3,25 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class FsService {
   static const MethodChannel _channel = MethodChannel('skyrim/launcher');
 
-  // Check if app has full file access (API 30+)
+  // Ground truth for storage access. F79b: use permission_handler (same
+  // dialog the user suggested) as the source of truth instead of probeStorage
+  // — on MIUI/Android 13, listFiles() can succeed even when permission hasn't
+  // been granted, which made probeStorage() report false "access OK" and
+  // suppressed the dialog. permission_handler maps to the real permission
+  // state (READ_EXTERNAL_STORAGE = LEGACY_STORAGE view for targetSdk 29).
   static Future<bool> hasFileAccess() async {
-    try {
-      return await _channel.invokeMethod<bool>('hasFileAccess') ?? false;
-    } on PlatformException catch (_) {
-      return false;
-    }
+    final status = await Permission.storage.status;
+    return status.isGranted;
   }
 
   // Ground-truth storage probe: the host actually tries to list the primary
-  // external storage root. Used instead of hasFileAccess() alone because
-  // isExternalStorageManager() is not reliable across Android versions /
-  // targetSdk combinations (a targetSdk-29 app may have the legacy storage
-  // view without the manager flag). Returns false when the probe channel is
-  // unavailable.
+  // external storage root. Kept as a secondary check; not used as ground
+  // truth anymore because it can report false positives.
   static Future<bool> probeStorage() async {
     try {
       return await _channel.invokeMethod<bool>('probeStorage') ?? false;
@@ -30,16 +30,12 @@ class FsService {
     }
   }
 
-  // Request file access. F79: the host shows the classic
-  // READ/WRITE_EXTERNAL_STORAGE runtime dialog (legacy-storage model,
-  // targetSdk 29 — matches reference 0.60.4) and resolves with whether the
-  // user granted it. Callers then re-probe (probeStorage) for ground truth.
+  // Request file access. Shows the classic READ/WRITE_EXTERNAL_STORAGE
+  // runtime dialog (legacy-storage model, targetSdk 29 — matches reference
+  // 0.60.4) via permission_handler, then re-checks status.
   static Future<bool> requestFileAccess() async {
-    try {
-      return await _channel.invokeMethod<bool>('requestFileAccess') ?? false;
-    } on PlatformException catch (_) {
-      return false;
-    }
+    final status = await Permission.storage.request();
+    return status.isGranted;
   }
 
   // Launch SkyrimActivity with game folder and extras

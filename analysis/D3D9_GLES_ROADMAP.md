@@ -2886,7 +2886,7 @@ full access via adb, so the user can test the CURRENT install's folder browser
 / Play immediately. It is NOT the fix (MIUI UI can't grant it); F79's new
 build is the real, adb-free solution.
 
-### F79 follow-up (user test: dialog still didn't appear; row removed)
+### F79c (user test: dialog still didn't appear after F79b build)
 
 User installed F79 (targetSdk 29 confirmed via dumpsys) and granted
 READ/WRITE manually via Settings — appops then showed the CORRECT working
