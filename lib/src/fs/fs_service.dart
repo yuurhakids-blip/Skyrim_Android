@@ -249,6 +249,19 @@ class FsService {
     }
   }
 
+  // F57: real screen size (reference FUN_077b8e18/e24 read cached window
+  // metrics; the resolution list is computed from them). [w, h] or [0, 0].
+  static Future<List<int>> getScreenSize() async {
+    try {
+      final result = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getScreenSize');
+      if (result != null) {
+        return <int>[(result['w'] as int?) ?? 0, (result['h'] as int?) ?? 0];
+      }
+    } on PlatformException catch (_) {}
+    return <int>[0, 0];
+  }
+
   // F54: controller-mapping capture. The host activity forwards raw Android
   // key events (dispatchKeyEvent) as "padKeyDown" so Dart sees the exact
   // Android keycodes the reference padmap.cfg format uses. Set the callback

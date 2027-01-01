@@ -64,6 +64,11 @@ class LauncherState extends ChangeNotifier {
   int padMapCapture = -1; // action index awaiting a key press, -1 = none
   bool padMapLoaded = false;
 
+  // F57: real screen size (reference resolution list is computed from the
+  // window metrics; ref FUN_077b8e18/e24 read cached globals).
+  int screenW = 0;
+  int screenH = 0;
+
   static String padKeyLabel(int key) {
     switch (key) {
       case 0: return '';
@@ -152,6 +157,9 @@ class LauncherState extends ChangeNotifier {
     FsService.onPadKeyDown = onPadKey;
     hasFileAccess = await FsService.hasFileAccess();
     await _loadPrimaryStorageRoot();
+    final ss = await FsService.getScreenSize();
+    screenW = ss[0];
+    screenH = ss[1];
     await loadConfigs();
     await loadPadMap();
     await loadBrowser(currentPath);
@@ -524,7 +532,14 @@ class LauncherState extends ChangeNotifier {
     void set(int v) {
       switch (key) {
         case 'preset': config.preset = v; break;
-        case 'aspect': config.aspect = v; break;
+        case 'aspect': {
+          config.aspect = v;
+          // F57: ref clamps the resolution selection on aspect change
+          final resList = LauncherConfig.computeResolutions(
+              config.aspect, screenW, screenH);
+          config.res = LauncherConfig.clampResSelection(config.res, resList);
+          break;
+        }
         case 'res': config.res = v; break;
         case 'aniso': config.aniso = v; break;
         case 'texq': config.texq = v; break;
@@ -545,7 +560,14 @@ class LauncherState extends ChangeNotifier {
     switch (key) {
       case 'preset': maxVal = 5; current = config.preset; break;
       case 'aspect': maxVal = 4; current = config.aspect; break;
-      case 'res': maxVal = 14; current = config.res; break; // 0-14
+      case 'res': {
+        // F57: dynamic count from the reference resolution list
+        final count = LauncherConfig.computeResolutions(
+            config.aspect, screenW, screenH).length;
+        maxVal = count > 0 ? count - 1 : 0;
+        current = config.res.clamp(0, maxVal);
+        break;
+      }
       case 'aniso': maxVal = 4; current = config.aniso; break;
       case 'texq': maxVal = 2; current = config.texq; break;
       case 'shadow': maxVal = 3; current = config.shadow; break;
@@ -572,7 +594,14 @@ class LauncherState extends ChangeNotifier {
     void set(int v) {
       switch (key) {
         case 'preset': config.preset = v; break;
-        case 'aspect': config.aspect = v; break;
+        case 'aspect': {
+          config.aspect = v;
+          // F57: ref clamps the resolution selection on aspect change
+          final resList = LauncherConfig.computeResolutions(
+              config.aspect, screenW, screenH);
+          config.res = LauncherConfig.clampResSelection(config.res, resList);
+          break;
+        }
         case 'res': config.res = v; break;
         case 'aniso': config.aniso = v; break;
         case 'texq': config.texq = v; break;
@@ -593,7 +622,14 @@ class LauncherState extends ChangeNotifier {
     switch (key) {
       case 'preset': maxVal = 5; current = config.preset; break;
       case 'aspect': maxVal = 4; current = config.aspect; break;
-      case 'res': maxVal = 14; current = config.res; break;
+      case 'res': {
+        // F57: dynamic count from the reference resolution list
+        final count = LauncherConfig.computeResolutions(
+            config.aspect, screenW, screenH).length;
+        maxVal = count > 0 ? count - 1 : 0;
+        current = config.res.clamp(0, maxVal);
+        break;
+      }
       case 'aniso': maxVal = 4; current = config.aniso; break;
       case 'texq': maxVal = 2; current = config.texq; break;
       case 'shadow': maxVal = 3; current = config.shadow; break;
@@ -618,7 +654,14 @@ class LauncherState extends ChangeNotifier {
     switch (key) {
       case 'preset': return LauncherConfig.presetLabels[config.preset.clamp(0, 5)];
       case 'aspect': return LauncherConfig.aspectLabels[config.aspect.clamp(0, 4)];
-      case 'res': return 'Resolution ${config.res}';
+      case 'res': {
+        // F57: reference "W x H" label from the computed resolution list
+        final resList = LauncherConfig.computeResolutions(
+            config.aspect, screenW, screenH);
+        if (resList.isEmpty) return '—';
+        final entry = resList[config.res.clamp(0, resList.length - 1)];
+        return '${entry[0]} x ${entry[1]}';
+      }
       case 'aniso': return LauncherConfig.anisoLabels[config.aniso.clamp(0, 4)];
       case 'texq': return LauncherConfig.texqLabels[config.texq.clamp(0, 2)];
       case 'shadow': return LauncherConfig.shadowLabels[config.shadow.clamp(0, 3)];

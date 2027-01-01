@@ -311,20 +311,71 @@ class LauncherConfig {
     }
   }
 
-  // Compute launch extras for SkyrimActivity Intent
-  Map<String, Object> computeLaunchExtras() {
-    // bbW/bbH from resolution index and aspect
-    final modeHeights = [1080, 900, 720, 648, 576, 540, 480, 432, 360, 288, 270, 216, 180, 144, 108];
-    int h = modeHeights[res.clamp(0, modeHeights.length - 1)];
-    int w;
-    switch (aspect) {
-      case 0: w = (h * 16 / 9).round(); break; // 16:9
-      case 1: w = (h * 16 / 10).round(); break; // 16:10
-      case 2: w = (h * 4 / 3).round(); break; // 4:3
-      case 3: w = (h * 21 / 9).round(); break; // 21:9
-      default: w = (h * 16 / 9).round(); // Screen -> default to 16:9
+  // F57: reference resolution model (FUN_077a6fc4 @R2 0x77a6fc4 + base
+  // game settings handler). 14 height candidates @R2 0x2d2608; aspect
+  // pairs (16,9),(16,10),(4,3),(21,9) @R2 0x2d25e0; index 4 = "Screen"
+  // (native). List = [h0] + each candidate height < h0, where
+  //   h0 = min(minDim, (aspectH * maxDim) ~/ aspectW)   [C trunc division]
+  //   width = even((height * aspectW) ~/ aspectH)
+  // Labels render as "W x H"; max 40 entries.
+  static const List<int> kResHeights = [
+    1080, 900, 720, 648, 576, 540, 480, 432, 360, 288, 270, 216, 180, 144,
+  ];
+  static const List<List<int>> kAspectPairs = [
+    [16, 9], [16, 10], [4, 3], [21, 9],
+  ];
+
+  static List<List<int>> computeResolutions(int aspect, int screenW,
+                                            int screenH) {
+    if (screenW <= 0 || screenH <= 0) return <List<int>>[];
+    final int maxDim = screenW > screenH ? screenW : screenH;
+    final int minDim = screenW > screenH ? screenH : screenW;
+    int aw, ah;
+    if (aspect >= 0 && aspect < kAspectPairs.length) {
+      aw = kAspectPairs[aspect][0];
+      ah = kAspectPairs[aspect][1];
+    } else {
+      // "Screen": native dimensions (even max side)
+      aw = maxDim;
+      ah = minDim;
     }
-    w = w & ~1; // even
+    int h0 = (ah * maxDim) ~/ aw;
+    if (h0 > minDim) h0 = minDim;
+    final int w0 = ((h0 * aw) ~/ ah) & ~1;
+    final List<List<int>> result = <List<int>>[];
+    if (h0 > 0 && w0 > 0) result.add(<int>[w0, h0]);
+    for (final int h in kResHeights) {
+      if (result.length >= 40) break;
+      if (h >= h0) continue; // ref: skip candidates >= h0
+      result.add(<int>[((h * aw) ~/ ah) & ~1, h]);
+    }
+    return result;
+  }
+
+  // Ref selection clamp on aspect change: out-of-range selection ->
+  // height[0] < 541 -> 0; else first entry (scanning from index 1) with
+  // height <= 540; else count-1. Empty list -> count-1 (ref quirk).
+  static int clampResSelection(int sel, List<List<int>> resolutions) {
+    final int count = resolutions.length;
+    if (sel < count) return sel;
+    if (count < 1) return count - 1;
+    if (resolutions[0][1] < 541) return 0;
+    for (int i = 1; i < count; i++) {
+      if (resolutions[i][1] <= 540) return i;
+    }
+    return count - 1;
+  }
+
+  // Compute launch extras for SkyrimActivity Intent
+  Map<String, Object> computeLaunchExtras({int screenW = 0, int screenH = 0}) {
+    // F57: bbW/bbH = selected entry of the reference resolution list
+    final resolutions = computeResolutions(aspect, screenW, screenH);
+    int w = 1920, h = 1080; // fallback if screen size unknown
+    if (resolutions.isNotEmpty) {
+      final entry = resolutions[res.clamp(0, resolutions.length - 1)];
+      w = entry[0];
+      h = entry[1];
+    }
 
     return {
       'game': folder,

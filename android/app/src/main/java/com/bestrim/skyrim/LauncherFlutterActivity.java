@@ -145,6 +145,9 @@ public class LauncherFlutterActivity extends FlutterActivity {
                         case "unzip":
                             result.success(unzip(call.argument("zip"), call.argument("dest")));
                             break;
+                        case "getScreenSize":
+                            result.success(getScreenSize());
+                            break;
                         case "openUrl":
                             openUrl(call.argument("url"));
                             result.success(null);
@@ -358,6 +361,22 @@ public class LauncherFlutterActivity extends FlutterActivity {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    // F57: real screen size for the reference resolution-list computation
+    // (ref launcher caches window metrics; FUN_077b8e18/e24 read them).
+    private java.util.Map<String, Object> getScreenSize() {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        try {
+            android.graphics.Point p = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(p);
+            m.put("w", p.x);
+            m.put("h", p.y);
+        } catch (Exception e) {
+            m.put("w", 0);
+            m.put("h", 0);
+        }
+        return m;
     }
 
     // F54: extract a zip archive into destDir (SKSE download flow).

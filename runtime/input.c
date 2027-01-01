@@ -3,6 +3,15 @@
 #include "rt.h"
 #include <SDL2/SDL.h>
 
+/* F55: simple accessor for the pad key states written by Pad_nKey
+ * (gen/jni.c writes to g_pad_keys[512], ref global 0x81d57e0). */
+static inline int pad_key_state(int keycode) {
+    extern int g_pad_keys[512];
+    unsigned k = (unsigned)keycode;
+    if (k >= 512u) return 0;
+    return g_pad_keys[k];
+}
+
 static SDL_GameController *g_pads[4];
 static struct {
     uint16_t buttons;
@@ -66,7 +75,6 @@ static const struct { SDL_Keycode key; uint16_t bit; } k_keymap[] = {
 static int g_padmap[24];
 static int g_padmap_loaded;
 
-extern int pad_key_state(int keycode);
 extern char g_game_dir[1024];
 
 void input_load_padmap(void) {
