@@ -148,30 +148,35 @@ jobs:
           flutter pub get
           flutter build apk --release --target-platform android-arm64
 
-      - name: Sign APK
+      - name: Collect APK (gradle-signed + zipaligned)
         run: |
+          # F78: the old "Sign APK" step re-signed gradle's already correctly
+          # signed+aligned APK with jarsigner (v1-only, SHA1); jarsigner's zip
+          # rewrite broke the uncompressed+4-byte-aligned resources.arsc
+          # storage that targetSdk 30+ requires — installs failed with
+          # "Failure [-124: ... Targeting R+ (version 30 and above) requires
+          # the resources.arsc of installed APKs to be stored uncompressed and
+          # aligned on a 4-byte boundary]". (Its zipalign lookup was also
+          # broken — it searched next to the NDK, never found zipalign, and a
+          # dead ZIPALIGN=llvm-strip line sat right above it.)
+          #
+          # app/build.gradle already signs releases with signingConfigs.debug
+          # (v1+v2) and AGP 8.1.1 packages resources.arsc correctly for
+          # targetSdk 30+, so gradle's output is collected verbatim.
           APK=$(find "${{ github.workspace }}/build/app/outputs" "${{ github.workspace }}/android/app/build/outputs" \
-            \( -name "*-release-unsigned.apk" -o -name "*-release.apk" \) 2>/dev/null | head -1)
+            -name "app-release.apk" 2>/dev/null | head -1)
+          if [ -z "$APK" ]; then
+            APK=$(find "${{ github.workspace }}/build/app/outputs" "${{ github.workspace }}/android/app/build/outputs" \
+              -name "*-release.apk" 2>/dev/null | head -1)
+          fi
           if [ -n "$APK" ]; then
             echo "APK found: $APK"
-            # Create debug keystore for signing
-            keytool -genkeypair -v -keystore /tmp/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" 2>/dev/null || true
-            jarsigner -verbose -sigalg SHA1withRSA -digestalg SHA1 -keystore /tmp/debug.keystore -storepass android -keypass android "$APK" androiddebugkey 2>/dev/null || true
-            # zipalign
-            ANDROID_NDK=/tmp/android-ndk-${ANDROID_NDK_VERSION}
-            ZIPALIGN="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-            # Use zipalign from build-tools if available
-            ZA=$(find ${ANDROID_NDK}/../ -name "zipalign" 2>/dev/null | head -1)
-            if [ -n "$ZA" ]; then
-              $ZA -v 4 "$APK" "${APK%.apk}-aligned.apk" 2>/dev/null || true
-              cp "${APK%.apk}-aligned.apk" "${{ github.workspace }}/bestrim.apk" 2>/dev/null || cp "$APK" "${{ github.workspace }}/bestrim.apk"
-            else
-              cp "$APK" "${{ github.workspace }}/bestrim.apk"
-            fi
+            cp "$APK" "${{ github.workspace }}/bestrim.apk"
             ls -la "${{ github.workspace }}/bestrim.apk"
           else
             echo "No APK found!"
             find "${{ github.workspace }}/android" -name "*.apk" 2>/dev/null || true
+            exit 1
           fi
 
       - name: Upload APK artifact
