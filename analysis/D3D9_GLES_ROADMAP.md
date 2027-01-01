@@ -1656,3 +1656,90 @@ data.
 - [ ] renderer slot26 decode (StretchRect ref internals)
 - [ ] Cube texture wrappers (CreateCubeTexture stub; bridge has
       B_IDirect3DCubeTexture9_* shims calling host virtuals)
+
+---
+
+## F54 — Frontend fixes + controller mapping + SKSE extract (2027-01-01)
+
+User-reported issues + remaining frontend TODOs.
+
+### 1. "Choose the Skyrim folder" saves instead of launching
+
+`browserChoose()` (launcher_state.dart) previously saved the folder AND
+immediately launched the game. Reference behavior: the browser's choose
+action stores the location in launcher.cfg; launching happens via the
+footer PLAY/CONTINUE buttons. Fixed: save + status text + reload padmap;
+no launch.
+
+### 2. Back button dead in all submenus
+
+`NordicSubPage`'s back arrow called `Navigator.of(context).maybePop()` —
+but submenus are state-stack pages (`LauncherState._submenuStack`), not
+Navigator routes; the app has a single route, so maybePop was a no-op.
+Fixed: `Provider.of<LauncherState>(context, listen: false).popSubmenu()`.
+One fix covers every submenu (all use NordicSubPage).
+
+### 3. Footer credit + source notice removed
+
+"Developed by Toby Tomkinson" / "Only from github.com/ttom795/
+Skyrim_Android. A copy from any other source is unauthorised." removed
+from `NordicFooter` (user request; overrides the earlier "keep developer
+credit" requirement). `onSourceTap` parameter removed. The modified-copy
+signature dialog (0.60.4 launch behavior) is unchanged.
+
+### 4. ui_lookmode TODO resolved
+
+`computeLaunchExtras`: `ui_lookmode` now = `nostick` (no-analog control
+mode, same 0/1/2 domain as touch.cfg's noanalog field).
+
+### 5. Controller mapping — full implementation (evidence decoded)
+
+Reference evidence (launcher decompile + r2):
+- **Persistence**: `FUN_077b8aa8` (R2) writes `<game>/port/save/padmap.cfg`
+  (mkdir port + port/save first), lines `"%d %d"` = `<action> <keycode>`,
+  all 24 entries unconditionally (including zeros), mode "w".
+- **24 virtual actions** (row-label table, relative pointers @R2 0x2d2788):
+  B, A, Y, X, Right bumper, Left bumper, Right trigger, Left trigger, Back,
+  Start, Right stick press, Left stick press, D-Pad down, D-Pad up,
+  D-Pad right, D-Pad left, Left stick down, Left stick up, Left stick
+  right, Left stick left, Right stick down, Right stick up, Right stick
+  right, Right stick left. (XInput-order controller remapping.)
+- **Keycodes are raw Android KeyEvent codes**: 19-23 D-pad (Up/Down/Left/
+  Right/Center), 96-110 gamepad buttons (A=96, B=97, X=99, Y=100,
+  L1=102, R1=103, L2=104, R2=105, L3=106, R3=107, Start=108, Select=109,
+  Mode=110).
+- **Key display labels** (switch on mapped keycode): unbound = "" (empty
+  string @R2 0x38022), D-Up/D-Down/D-Left/D-Right/D-Center, A/B/X/Y,
+  L1/R1/L2/R2/L3/R3, Start/Select/Mode, default "Key %d".
+- **Interaction**: tap action -> selected (row shows "press a button..."),
+  next gamepad key binds + saves; "Clear all" zeroes all + saves.
+
+Implementation:
+- Java `LauncherFlutterActivity`: `dispatchKeyEvent` forwards every
+  ACTION_DOWN keycode as "padKeyDown" (Flutter's key channel does not
+  expose raw Android keycodes); `unzip` MethodChannel case added.
+- `FsService`: `unzip(zip, dest)`, `registerPadKeyHandler()` +
+  `onPadKeyDown` callback.
+- `LauncherState`: `padMap[24]`, `loadPadMap`/`savePadMap`/
+  `setPadCapture`/`onPadKey`/`clearPadMap`, `padActions` + `padKeyLabel`.
+- `ControllerMappingScreen`: 24 rows, capture flow, Clear all.
+
+Note: the ported runtime does not consume padmap.cfg yet (game-side
+remapping application is a separate port task); the launcher writes the
+file in the exact reference format regardless.
+
+Deviation: Clear all zeroes all 24 entries; the ref's clear-all store
+pattern appeared to clear 12 slots at 8-byte stride (likely Ghidra
+decompilation artifact or ref bug) — sane behavior chosen.
+
+### 6. SKSE download -> extract
+
+`SKSEScreen`: download skse_1_9_32.zip -> `FsService.unzip` into the game
+folder (Java ZipInputStream, path-traversal safe via canonical-path check
+per entry) -> delete archive -> `detectSKSE()` re-check.
+
+### Verification
+
+Paren-balance check clean on all edited Dart files; Java changes are
+mechanical (override + one method + imports). Full compile via CI build
+(user reports results). Runtime pad capture pending device test.

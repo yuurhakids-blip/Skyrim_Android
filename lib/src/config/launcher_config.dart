@@ -331,7 +331,9 @@ class LauncherConfig {
       'bbW': w,
       'bbH': h,
       'ui_native': nativeui,
-      'ui_lookmode': 0, // TODO: from touch config
+      // F54: look mode = no-analog control mode (0 Off / 1 Mode 1 / 2 Mode 2,
+      // same 0/1/2 domain as touch.cfg's noanalog field).
+      'ui_lookmode': nostick,
       'ui_gyro': gyro,
       'ui_fps': fps,
       'ui_ctxvis': ctxvis2,

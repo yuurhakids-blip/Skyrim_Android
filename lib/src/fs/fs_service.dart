@@ -237,6 +237,32 @@ class FsService {
     }
   }
 
+  // F54: extract a zip archive into destDir (SKSE download flow).
+  // Java side is path-traversal safe (canonical-path check per entry).
+  static Future<bool> unzip(String zipPath, String destDir) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+          'unzip', {'zip': zipPath, 'dest': destDir});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
+  // F54: controller-mapping capture. The host activity forwards raw Android
+  // key events (dispatchKeyEvent) as "padKeyDown" so Dart sees the exact
+  // Android keycodes the reference padmap.cfg format uses. Set the callback
+  // once at startup (LauncherState.initialize); null callback = ignore.
+  static void Function(int keyCode)? onPadKeyDown;
+
+  static void registerPadKeyHandler() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'padKeyDown' && onPadKeyDown != null) {
+        onPadKeyDown(call.arguments as int);
+      }
+    });
+  }
+
   // Open URL in system browser
   static Future<void> openUrl(String url) async {
     try {

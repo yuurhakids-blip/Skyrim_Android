@@ -46,11 +46,114 @@ class LauncherState extends ChangeNotifier {
   String skseStatus = 'unknown'; // 'not_installed', 'missing_dll', 'missing_scripts', 'installed'
   String skseStatusDetail = '';
 
+  // ---- F54: controller mapping (padmap.cfg) ----
+  // Ref FUN_077b8aa8: <game>/port/save/padmap.cfg, lines "<action> <keycode>"
+  // (raw Android key events; 24 virtual actions in XInput order, names from
+  // the ref row-label table @R2 0x2d2788). Key display labels from the ref
+  // switch on the mapped keycode (unbound = empty string).
+  static const List<String> padActions = <String>[
+    'B', 'A', 'Y', 'X', 'Right bumper', 'Left bumper', 'Right trigger',
+    'Left trigger', 'Back', 'Start', 'Right stick press', 'Left stick press',
+    'D-Pad down', 'D-Pad up', 'D-Pad right', 'D-Pad left',
+    'Left stick down', 'Left stick up', 'Left stick right', 'Left stick left',
+    'Right stick down', 'Right stick up', 'Right stick right',
+    'Right stick left',
+  ];
+
+  List<int> padMap = List<int>.filled(24, 0);
+  int padMapCapture = -1; // action index awaiting a key press, -1 = none
+  bool padMapLoaded = false;
+
+  static String padKeyLabel(int key) {
+    switch (key) {
+      case 0: return '';
+      case 19: return 'D-Up';
+      case 20: return 'D-Down';
+      case 21: return 'D-Left';
+      case 22: return 'D-Right';
+      case 23: return 'D-Center';
+      case 96: return 'A';
+      case 97: return 'B';
+      case 99: return 'X';
+      case 100: return 'Y';
+      case 102: return 'L1';
+      case 103: return 'R1';
+      case 104: return 'L2';
+      case 105: return 'R2';
+      case 106: return 'L3';
+      case 107: return 'R3';
+      case 108: return 'Start';
+      case 109: return 'Select';
+      case 110: return 'Mode';
+      default: return 'Key $key';
+    }
+  }
+
+  Future<void> loadPadMap() async {
+    padMap = List<int>.filled(24, 0);
+    padMapCapture = -1;
+    padMapLoaded = false;
+    if (config.folder.isNotEmpty) {
+      final f = File('${config.folder}/port/save/padmap.cfg');
+      if (await f.exists()) {
+        try {
+          final lines = await f.readAsLines();
+          for (final line in lines) {
+            final parts = line.trim().split(' ');
+            if (parts.length >= 2) {
+              final i = int.tryParse(parts[0]);
+              final k = int.tryParse(parts[1]);
+              if (i != null && k != null && i >= 0 && i < 24) {
+                padMap[i] = k;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    padMapLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> savePadMap() async {
+    if (config.folder.isEmpty) return;
+    final dir = Directory('${config.folder}/port/save');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final buf = StringBuffer();
+    for (int i = 0; i < 24; i++) {
+      buf.writeln('$i ${padMap[i]}');
+    }
+    await File('${dir.path}/padmap.cfg').writeAsString(buf.toString());
+  }
+
+  void setPadCapture(int action) {
+    padMapCapture = (padMapCapture == action) ? -1 : action;
+    notifyListeners();
+  }
+
+  void onPadKey(int keyCode) {
+    if (padMapCapture < 0 || padMapCapture >= 24) return;
+    padMap[padMapCapture] = keyCode;
+    padMapCapture = -1;
+    savePadMap();
+    notifyListeners();
+  }
+
+  Future<void> clearPadMap() async {
+    padMap = List<int>.filled(24, 0);
+    padMapCapture = -1;
+    await savePadMap();
+    notifyListeners();
+  }
+
   // Initialization
   Future<void> initialize() async {
+    FsService.registerPadKeyHandler();
+    FsService.onPadKeyDown = onPadKey;
     hasFileAccess = await FsService.hasFileAccess();
     await _loadPrimaryStorageRoot();
     await loadConfigs();
+    await loadPadMap();
     await loadBrowser(currentPath);
     notifyListeners();
   }
@@ -129,6 +232,9 @@ class LauncherState extends ChangeNotifier {
     loadBrowser('$currentPath/$folderName');
   }
 
+  // F54: "Choose the Skyrim folder" SAVES the location (reference behavior:
+  // the folder is stored in launcher.cfg; launching happens via PLAY/
+  // CONTINUE in the footer, not from the browser).
   void browserChoose() {
     if (!isSkyrimFolder) {
       statusText = 'Not a Skyrim folder (Data/Skyrim.esm missing):\n$currentPath';
@@ -138,16 +244,9 @@ class LauncherState extends ChangeNotifier {
     config.folder = currentPath;
     config.lastpreset = config.preset;
     saveConfigs().then((_) => loadConfigs());
-    statusText = 'Starting Skyrim...\n$currentPath';
-    busy = true;
+    statusText = 'Skyrim folder saved:\n$currentPath';
     notifyListeners();
-
-    // Launch game with computed extras
-    final extras = config.computeLaunchExtras();
-    FsService.launchGame(path: currentPath, extras: extras).then((_) {
-      busy = false;
-      notifyListeners();
-    });
+    loadPadMap(); // controller mappings live under the chosen folder
   }
 
   // Submenu navigation

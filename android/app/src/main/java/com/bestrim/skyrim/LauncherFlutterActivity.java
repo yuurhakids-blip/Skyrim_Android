@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import androidx.annotation.NonNull;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
@@ -25,6 +26,8 @@ import java.nio.channels.FileChannel;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.List;
 import java.util.Map;
 
@@ -65,11 +68,27 @@ public class LauncherFlutterActivity extends FlutterActivity {
     // For now, accept any signature in debug; in release, this would be a fixed hash.
     private static final String AUTHOR_CERT_SHA256 = ""; // TODO: inject at build
 
+    // F54: controller-mapping capture. The reference launcher (native UI)
+    // reads raw Android GameEvent keycodes for padmap.cfg (<action> <keycode>
+    // lines, FUN_077b8aa8 save). Flutter's key channel does not expose raw
+    // Android keycodes, so key downs are forwarded here verbatim and Dart
+    // decides whether one completes a pending capture.
+    private MethodChannel padChannel;
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && padChannel != null) {
+            padChannel.invokeMethod("padKeyDown", event.getKeyCode());
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
         MethodChannel channel = new MethodChannel(
                 flutterEngine.getDartExecutor().getBinaryMessenger(), "skyrim/launcher");
+        padChannel = channel;
         channel.setMethodCallHandler(new MethodChannel.MethodCallHandler() {
             @Override
             public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
@@ -122,6 +141,9 @@ public class LauncherFlutterActivity extends FlutterActivity {
                             break;
                         case "download":
                             result.success(download(call.argument("url"), call.argument("path")));
+                            break;
+                        case "unzip":
+                            result.success(unzip(call.argument("zip"), call.argument("dest")));
                             break;
                         case "openUrl":
                             openUrl(call.argument("url"));
@@ -331,6 +353,42 @@ public class LauncherFlutterActivity extends FlutterActivity {
                 while ((len = in.read(buf)) > 0) {
                     out.write(buf, 0, len);
                 }
+            }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // F54: extract a zip archive into destDir (SKSE download flow).
+    // Path-traversal safe: every entry's canonical path must stay under
+    // destDir; entries escaping it are skipped.
+    private boolean unzip(String zipPath, String destDir) {
+        if (zipPath == null || destDir == null) return false;
+        File dest = new File(destDir);
+        if (!dest.exists() && !dest.mkdirs()) return false;
+        try (ZipInputStream zin = new ZipInputStream(new FileInputStream(zipPath))) {
+            String destCanonical = dest.getCanonicalPath() + File.separator;
+            ZipEntry entry;
+            byte[] buf = new byte[8192];
+            while ((entry = zin.getNextEntry()) != null) {
+                File out = new File(dest, entry.getName());
+                if (!out.getCanonicalPath().startsWith(destCanonical)) {
+                    zin.closeEntry();
+                    continue; // skip path traversal
+                }
+                if (entry.isDirectory()) {
+                    out.mkdirs();
+                } else {
+                    out.getParentFile().mkdirs();
+                    try (FileOutputStream fout = new FileOutputStream(out)) {
+                        int len;
+                        while ((len = zin.read(buf)) > 0) {
+                            fout.write(buf, 0, len);
+                        }
+                    }
+                }
+                zin.closeEntry();
             }
             return true;
         } catch (IOException e) {

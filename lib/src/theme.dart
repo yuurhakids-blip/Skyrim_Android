@@ -1,5 +1,7 @@
 // Nordic theme tokens and shared widgets (design/DESIGN.md + design/mockup).
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'launcher_state.dart';
 
 class Tokens {
   static const Color bg = Color(0xFF101216);
@@ -516,7 +518,6 @@ class NordicFooter extends StatelessWidget {
     super.key,
     required this.onContinue,
     required this.onPlay,
-    required this.onSourceTap,
     this.continueEnabled = true,
     this.playEnabled = true,
     this.continueLabel = 'CONTINUE',
@@ -525,7 +526,6 @@ class NordicFooter extends StatelessWidget {
 
   final VoidCallback? onContinue;
   final VoidCallback? onPlay;
-  final VoidCallback? onSourceTap;
   final bool continueEnabled;
   final bool playEnabled;
   final String continueLabel;
@@ -535,33 +535,8 @@ class NordicFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: <Widget>[
-        Text(
-          'Developed by Toby Tomkinson',
-          style: jost(size: 11, color: Tokens.muted),
-          textAlign: TextAlign.center,
-        ),
-        Text.rich(
-          TextSpan(
-            style: jost(size: 11, color: Tokens.muted),
-            children: <InlineSpan>[
-              const TextSpan(text: 'Only from '),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: GestureDetector(
-                  onTap: onSourceTap,
-                  child: Text(
-                    'github.com/ttom795/Skyrim_Android',
-                    style: jost(size: 11, color: Tokens.link),
-                  ),
-                ),
-              ),
-              const TextSpan(
-                  text: '. A copy from any other source is unauthorised.'),
-            ],
-          ),
-          textAlign: TextAlign.center,
-        ),
+        // F54: developer credit + source notice removed per user request
+        // (reference 0.60.4 had them here; intentionally not reproduced).
         const SizedBox(height: 10),
         Row(
           children: <Widget>[
@@ -648,7 +623,11 @@ class NordicSubPage extends StatelessWidget {
             children: <Widget>[
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).maybePop(),
+                // F54: submenus are state-stack pages (LauncherState.
+                // _submenuStack), not Navigator routes — the back arrow must
+                // pop the state stack, not the (single-route) Navigator.
+                onTap: () =>
+                    Provider.of<LauncherState>(context, listen: false).popSubmenu(),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
                   child: Text(

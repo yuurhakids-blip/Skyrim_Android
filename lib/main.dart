@@ -87,7 +87,6 @@ class LauncherRoot extends StatelessWidget {
                 onPlay: state.isSkyrimFolder
                     ? () => _launchGame(context, state, continue_: false)
                     : null,
-                onSourceTap: () => FsService.openUrl('https://github.com/ttom795/Skyrim_Android'),
                 continueEnabled: state.config.folder.isNotEmpty && state.isSkyrimFolder,
                 playEnabled: state.isSkyrimFolder,
               ),

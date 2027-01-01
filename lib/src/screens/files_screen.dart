@@ -1,4 +1,5 @@
 // Files tab screen — Skyrim folder browser, Data files, Mods, CPU cores, Language.
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
@@ -469,44 +470,67 @@ class BaseGameSettingsScreen extends StatelessWidget {
   }
 }
 
+// F54: full controller-mapping screen (ref FUN_077b8aa8 handler +
+// padmap.cfg persistence). 24 virtual actions in XInput order; tap an
+// action -> "press a button..." -> the next gamepad key event (raw Android
+// keycode forwarded by the host activity) binds to it. Clear all zeroes
+// every mapping and rewrites padmap.cfg.
 class ControllerMappingScreen extends StatelessWidget {
   const ControllerMappingScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return NordicSubPage(
-      title: 'Controller mapping',
-      child: Column(
-        children: <Widget>[
-          NordicRow(
-            child: Row(
-              children: <Widget>[
-                Expanded(child: Text('Clear all', style: jost(size: 15))),
-                TextButton(
-                  onPressed: () {}, // TODO: implement clear all
-                  child: Text('Clear all', style: jost(color: Tokens.gold)),
+    return Consumer<LauncherState>(
+      builder: (context, state, _) {
+        return NordicSubPage(
+          title: 'Controller mapping',
+          child: Column(
+            children: <Widget>[
+              NordicRow(
+                child: Row(
+                  children: <Widget>[
+                    Expanded(child: Text('Clear all', style: jost(size: 15))),
+                    TextButton(
+                      onPressed: state.clearPadMap,
+                      child: Text('Clear all', style: jost(color: Tokens.gold)),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const NordicNote('Select an action, then press that button on your controller.'),
-          // Action list would go here
-          const NordicNote('press a button...'),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: 20,
-            itemBuilder: (_, i) => NordicRow(
-              child: Row(
-                children: <Widget>[
-                  Expanded(child: Text('Action $i', style: jost(size: 15))),
-                  Text('Key $i', style: jost(size: 15, color: Tokens.value)),
-                ],
               ),
-            ),
+              const NordicNote(
+                  'Select an action, then press that button on your controller.'),
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: LauncherState.padActions.length,
+                itemBuilder: (_, i) {
+                  final capturing = state.padMapCapture == i;
+                  return NordicRow(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => state.setPadCapture(i),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(LauncherState.padActions[i],
+                                style: jost(size: 15)),
+                          ),
+                          Text(
+                            capturing
+                                ? 'press a button...'
+                                : LauncherState.padKeyLabel(state.padMap[i]),
+                            style: jost(size: 15, color: Tokens.value),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -691,12 +715,19 @@ class SKSEScreen extends StatelessWidget {
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: () async {
-                      // Download SKSE
-                      await FsService.download(
+                      // F54: download -> extract into the game folder ->
+                      // remove the archive -> re-check status. The Java unzip
+                      // is path-traversal safe (canonical-path per entry).
+                      final zipPath = '${state.config.folder}/skse_1_9_32.zip';
+                      final ok = await FsService.download(
                         'https://skse.silverlock.org/skse_1_9_32.zip',
-                        '${state.config.folder}/skse_1_9_32.zip',
+                        zipPath,
                       );
-                      // TODO: extract
+                      if (ok) {
+                        await FsService.unzip(zipPath, state.config.folder);
+                        final zip = File(zipPath);
+                        if (await zip.exists()) await zip.delete();
+                      }
                       state.detectSKSE();
                     },
                     style: ElevatedButton.styleFrom(backgroundColor: Tokens.gold),
