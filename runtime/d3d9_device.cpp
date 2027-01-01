@@ -2222,13 +2222,25 @@ HRESULT D3D9Device::GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix
 }
 
 // MultiplyTransform — multiplies pMatrix with existing transform state.
-// D3DXMatrixMultiply(&result, &existing, pMatrix) style.
+// Implements D3DXMatrixMultiply(&result, &existing, pMatrix) manually.
+static void matrixMultiply(D3DMATRIX* out, const D3DMATRIX* a, const D3DMATRIX* b) {
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            float sum = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                sum += a->m[i][k] * b->m[k][j];
+            }
+            out->m[i][j] = sum;
+        }
+    }
+}
+
 HRESULT D3D9Device::MultiplyTransform(D3DTRANSFORMSTATETYPE State,
                                        const D3DMATRIX* pMatrix) {
     if (!pMatrix) return D3DERR_INVALIDCALL;
     if (State >= D3DTS_WORLD && State <= D3DTS_TEXTURE7) {
         D3DMATRIX result;
-        D3DXMatrixMultiply(&result, &transforms_[State], pMatrix);
+        matrixMultiply(&result, &transforms_[State], pMatrix);
         transforms_[State] = result;
         return D3D_OK;
     }

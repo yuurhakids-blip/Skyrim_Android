@@ -438,6 +438,7 @@ class LauncherState extends ChangeNotifier {
         case 'fxaa': config.fxaa = v ? 1 : 0; break;
         case 'dof': config.dof = v ? 1 : 0; break;
         case 'touch': config.touch = v ? 1 : 0; break;
+        case 'direct_touch': config.direct_touch = v ? 1 : 0; FsService.setDirectTouch(v); break;
         case 'nintendo': config.nintendo = v ? 1 : 0; break;
         case 'nativeui': config.nativeui = v ? 1 : 0; break;
         case 'noshadow': config.noshadow = v ? 1 : 0; break;

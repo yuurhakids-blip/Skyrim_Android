@@ -161,6 +161,10 @@ public class LauncherFlutterActivity extends FlutterActivity {
                         case "getPrimaryStorageRoot":
                             result.success(getPrimaryStorageRoot());
                             break;
+                        case "setDirectTouch":
+                            setDirectTouch(call.argument("enabled"));
+                            result.success(null);
+                            break;
                         default:
                             result.notImplemented();
                     }
@@ -454,5 +458,14 @@ public class LauncherFlutterActivity extends FlutterActivity {
             return Environment.getExternalStorageDirectory().getAbsolutePath();
         }
         return "/storage/emulated/0";
+    }
+
+    // F65: direct touch - forward to native input
+    private static native void nativeSetDirectTouch(boolean enabled);
+
+    private void setDirectTouch(Boolean enabled) {
+        if (enabled != null) {
+            nativeSetDirectTouch(enabled);
+        }
     }
 }

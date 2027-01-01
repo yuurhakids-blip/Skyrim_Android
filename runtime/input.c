@@ -1,31 +1,25 @@
 /* Input: XInput 1.3 shims backed by SDL game controllers, plus a virtual
  * pad fed by the keyboard (desktop) and the touch overlay (Android). */
 #include "rt.h"
+#include "input.h"
 #include <SDL2/SDL.h>
 
-/* F55: pad key states (0x81d57e0, 512 entries) — defined here (not in
+/* Pad key states (0x81d57e0, 512 entries) — defined here (not in
  * gen/jni.c) so both lbgen OBJECT library and main SHARED library can see
  * the symbol. gen/jni.c declares it extern for Pad_nKey writes. */
 int g_pad_keys[512];
 
-/* Simple accessor for the pad key states written by Pad_nKey
- * (ref global 0x81d57e0). */
-static inline int pad_key_state(int keycode) {
-    unsigned k = (unsigned)keycode;
-    if (k >= 512u) return 0;
-    return g_pad_keys[k];
+/* F65: direct touch state — when enabled, SDL touch events are forwarded
+ * to the game as mouse/touch input instead of being consumed by the UI. */
+int g_direct_touch = 0;
+
+void input_set_direct_touch(int on) {
+    g_direct_touch = on ? 1 : 0;
 }
 
-static SDL_GameController *g_pads[4];
-static struct {
-    uint16_t buttons;
-    uint8_t lt, rt;
-    int16_t lx, ly, rx, ry;
-} g_virt;
-static uint32_t g_packet;
-static int g_nintendo;  /* swap A/B and X/Y on physical controllers */
-
-void input_set_nintendo(int on) { g_nintendo = on; g_packet++; }
+int input_get_direct_touch(void) {
+    return g_direct_touch;
+}
 
 /* Skip Cutscenes: story cutscenes are levels of their own. While one is
  * playing or starting, pad 0 taps Start, which skips it, and A, which also
@@ -34,7 +28,7 @@ static int g_skip_cutscenes;
 void input_set_skip_cutscenes(int on) { g_skip_cutscenes = on; }
 /* The level being played: world (0x960894) +0x12C; level +0x64 flags, where
  * 0x20 intro, 0x40 cutscene/midtro and 0x80 outro mark cutscene levels. */
-static int in_cutscene_level(void) {
+int in_cutscene_level(void) {
 #ifndef GAME_BATMAN
     return 0;  /* no cutscene skip for Marvel */
 #endif
@@ -42,7 +36,7 @@ static int in_cutscene_level(void) {
     if (lv < 0x10000) lv = M32(0xACA89C);  /* none yet: the one being started */
     return lv >= 0x10000 && (M8(lv + 0x64) & 0xE0);
 }
-static uint16_t skip_tap(void) {
+uint16_t skip_tap(void) {
     if (!g_skip_cutscenes || !in_cutscene_level()) return 0;
     uint32_t t = SDL_GetTicks() % 300;  /* Start at 0-60 ms, A at 150-210 ms */
     return t < 60 ? 0x10 : (t >= 150 && t < 210) ? 0x1000 : 0;
@@ -76,38 +70,16 @@ static const struct { SDL_Keycode key; uint16_t bit; } k_keymap[] = {
  * Pad.java key state is one global device). Mappings load once at
  * startup (input_load_padmap after check_game_dir); changes need a
  * game restart, like the reference. */
-static int g_padmap[24];
-static int g_padmap_loaded;
+int g_padmap[24];
+int g_padmap_loaded;
 
-extern char g_game_dir[1024];
-
-void input_load_padmap(void) {
-    for (int i = 0; i < 24; i++) g_padmap[i] = 0;
-    g_padmap_loaded = 0;
-    char path[1100];
-    snprintf(path, sizeof path, "%s/port/save/padmap.cfg", g_game_dir);
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    char line[64];
-    while (fgets(line, sizeof line, f)) {
-        int action = -1, key = 0;
-        if (sscanf(line, "%d %d", &action, &key) == 2 &&
-            action >= 0 && action < 24) {
-            g_padmap[action] = key;
-        }
-    }
-    fclose(f);
-    g_padmap_loaded = 1;
-}
-
-/* XInput button bits per padmap action (0 = trigger/stick action). */
 static const uint16_t k_padmap_bits[24] = {
     0x2000, 0x1000, 0x8000, 0x4000, 0x200, 0x100, 0, 0,
     0x20, 0x10, 0x80, 0x40, 0x2, 0x1, 0x8, 0x4,
     0, 0, 0, 0, 0, 0, 0, 0,
 };
 
-static void padmap_apply(uint16_t *b, uint8_t *lt, uint8_t *rt,
+void padmap_apply(uint16_t *b, uint8_t *lt, uint8_t *rt,
                          int16_t *lx, int16_t *ly, int16_t *rx, int16_t *ry) {
     if (!g_padmap_loaded) return;
     for (int a = 0; a < 24; a++) {

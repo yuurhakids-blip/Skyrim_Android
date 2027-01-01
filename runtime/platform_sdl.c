@@ -2,7 +2,9 @@
  * The same code runs on desktop Linux and on Android. */
 #include "game.h"
 #include "rt.h"
+#include "input.h"
 #include <SDL2/SDL.h>
+#include <jni.h>
 #ifndef __ANDROID__
 #include <fcntl.h>
 #else
@@ -12,6 +14,7 @@
 
 static SDL_Window *g_window;
 static int g_frames;
+static int g_window_w = 1280, g_window_h = 720;
 static void load_key_script(void);
 
 void platform_init(void) {
@@ -32,6 +35,8 @@ void platform_init(void) {
     g_window = SDL_CreateWindow(GAME_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
     if (!g_window) rt_fatal("SDL_CreateWindow: %s", SDL_GetError());
     SKYRIM_LOG("platform_init(): SDL_CreateWindow OK, window=%p", g_window);
+    g_window_w = w;
+    g_window_h = h;
     extern void user32_set_screen(int, int);
     user32_set_screen(w, h);
     LOG("platform: window %dx%d", w, h);
@@ -39,6 +44,29 @@ void platform_init(void) {
 }
 
 void *platform_window(void) { return g_window; }
+
+/* F65: direct touch - native method called from Java via JNI */
+JNIEXPORT void JNICALL
+Java_com_bestrim_skyrim_LauncherFlutterActivity_nativeSetDirectTouch(JNIEnv *env, jclass clazz, jboolean enabled) {
+    input_set_direct_touch(enabled ? 1 : 0);
+    SKYRIM_LOG("platform: direct touch %s", enabled ? "on" : "off");
+}
+
+/* JNI native method registration */
+static JNINativeMethod g_methods[] = {
+    {"nativeSetDirectTouch", "(Z)V", (void *)Java_com_bestrim_skyrim_LauncherFlutterActivity_nativeSetDirectTouch},
+};
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    JNIEnv *env;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK)
+        return JNI_ERR;
+    jclass cls = (*env)->FindClass(env, "com/bestrim/skyrim/LauncherFlutterActivity");
+    if (!cls) return JNI_ERR;
+    if ((*env)->RegisterNatives(env, cls, g_methods, 1) < 0)
+        return JNI_ERR;
+    return JNI_VERSION_1_6;
+}
 
 /* Scripted input for automated runs: LB_KEYS="frame:Key[:frames],..." holds
  * the SDL-named key (e.g. Return, Space, Left) from that frame on. */
@@ -268,6 +296,49 @@ void platform_present_hook(void) {
         extern void touch_handle_event(const SDL_Event *e);
         touch_handle_event(&e);
     }
+    script_events();
+#ifdef __ANDROID__
+    /* Direct touch: forward touch events as mouse input when enabled */
+    extern int input_get_direct_touch(void);
+    if (input_get_direct_touch()) {
+        switch (e.type) {
+        case SDL_FINGERDOWN: {
+            SDL_MouseButtonEvent me;
+            me.type = SDL_MOUSEBUTTONDOWN;
+            me.windowID = SDL_GetWindowID(g_window);
+            me.which = SDL_TOUCH_MOUSEID;
+            me.button = SDL_BUTTON_LEFT;
+            me.state = SDL_PRESSED;
+            me.x = (int)(e.tfinger.x * (float)g_window_w);
+            me.y = (int)(e.tfinger.y * (float)g_window_h);
+            input_handle_event((SDL_Event *)&me);
+        } break;
+        case SDL_FINGERUP: {
+            SDL_MouseButtonEvent me;
+            me.type = SDL_MOUSEBUTTONUP;
+            me.windowID = SDL_GetWindowID(g_window);
+            me.which = SDL_TOUCH_MOUSEID;
+            me.button = SDL_BUTTON_LEFT;
+            me.state = SDL_RELEASED;
+            me.x = (int)(e.tfinger.x * (float)g_window_w);
+            me.y = (int)(e.tfinger.y * (float)g_window_h);
+            input_handle_event((SDL_Event *)&me);
+        } break;
+        case SDL_FINGERMOTION: {
+            SDL_MouseMotionEvent me;
+            me.type = SDL_MOUSEMOTION;
+            me.windowID = SDL_GetWindowID(g_window);
+            me.which = SDL_TOUCH_MOUSEID;
+            me.state = SDL_PRESSED;
+            me.x = (int)(e.tfinger.x * (float)g_window_w);
+            me.y = (int)(e.tfinger.y * (float)g_window_h);
+            me.xrel = 0;
+            me.yrel = 0;
+            input_handle_event((SDL_Event *)&me);
+        } break;
+        }
+    }
+#endif
     script_events();
 #ifdef __ANDROID__
     /* closed with the phone's Back key or its own button: follow it */

@@ -8,7 +8,7 @@ class LauncherConfig {
     'folder', 'driver', 'skse', 'skseoff', 'modoff', 'modsinit',
     'skseforce', 'seforce', 'lastpreset', 'preset', 'aspect', 'res',
     'aa', 'aniso', 'texq', 'shadow', 'decals', 'blur', 'fade',
-    'fxaa', 'dof', 'fpscap', 'fps', 'touch', 'nintendo', 'nativeui',
+    'fxaa', 'dof', 'fpscap', 'fps', 'touch', 'direct_touch', 'nintendo', 'nativeui',
     'noshadow', 'notrees', 'nograss', 'noweather', 'particles',
     'async', 'checkerboard', 'eofis', 'dualmap', 'stickshow', 'gyro',
     'nostick', 'ctxvis2', 'nobadge', 'tint', 'noicons', 'nobtnlook',
@@ -35,6 +35,7 @@ class LauncherConfig {
   int touch = 1;
   int nintendo = 0;
   int nativeui = 0;
+  int direct_touch = 0;  // 0=off, 1=on — direct touch input passthrough to game
   int noshadow = 0;
   int notrees = 0;
   int nograss = 0;
@@ -152,6 +153,7 @@ class LauncherConfig {
       case 'fpscap': fpscap = int.tryParse(value) ?? 0; break;
       case 'fps': fps = int.tryParse(value) ?? 0; break;
       case 'touch': touch = int.tryParse(value) ?? 1; break;
+      case 'direct_touch': direct_touch = int.tryParse(value) ?? 0; break;
       case 'nintendo': nintendo = int.tryParse(value) ?? 0; break;
       case 'nativeui': nativeui = int.tryParse(value) ?? 0; break;
       case 'noshadow': noshadow = int.tryParse(value) ?? 0; break;
@@ -232,6 +234,7 @@ class LauncherConfig {
       case 'fpscap': return fpscap.toString();
       case 'fps': return fps.toString();
       case 'touch': return touch.toString();
+      case 'direct_touch': return direct_touch.toString();
       case 'nintendo': return nintendo.toString();
       case 'nativeui': return nativeui.toString();
       case 'noshadow': return noshadow.toString();
@@ -392,6 +395,8 @@ class LauncherConfig {
       'ui_tint': tint,
       'ui_icons': noicons == 0 ? 1 : 0,
       'ui_btnlook': nobtnlook == 0 ? 1 : 0,
+      // F65: direct touch passthrough to game (0=off, 1=on)
+      'ui_direct_touch': direct_touch,
     };
   }
 }

@@ -577,6 +577,11 @@ class TouchControlsScreen extends StatelessWidget {
                 value: state.config.nobtnlook == 0,
                 onChanged: (v) => state.toggleBool('nobtnlook'),
               ),
+              NordicCheckRow(
+                label: 'Direct touch',
+                value: state.config.direct_touch == 1,
+                onChanged: (v) => state.toggleBool('direct_touch'),
+              ),
               NordicRow(
                 child: Row(
                   children: <Widget>[

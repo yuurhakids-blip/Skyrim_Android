@@ -262,6 +262,17 @@ class FsService {
     return <int>[0, 0];
   }
 
+  // F65: direct touch - send enabled state to native
+  static Future<bool> setDirectTouch(bool enabled) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+          'setDirectTouch', {'enabled': enabled});
+      return result ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
   // F54: controller-mapping capture. The host activity forwards raw Android
   // key events (dispatchKeyEvent) as "padKeyDown" so Dart sees the exact
   // Android keycodes the reference padmap.cfg format uses. Set the callback
