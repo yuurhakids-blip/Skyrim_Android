@@ -675,7 +675,6 @@ class LauncherState extends ChangeNotifier {
       buffer.writeln(p.filename);
     }
     await pluginsTxt.writeAsString(buffer.toString());
-    await persistModEnabledState();
 
     final loBuffer = StringBuffer();
     loBuffer.writeln('# written by the Skyrim launcher');
@@ -772,9 +771,11 @@ class LauncherState extends ChangeNotifier {
       sksePlugins.addAll(names);
     }
 
-    // Restore persisted per-mod enabled state (reference 0.60.4 stores mod
-    // enable/disable in launcher_ini.txt as "port\tmod_<filename>\t<0|1>").
-    await _restoreModEnabledState();
+    // Reference 0.60.4: mod tick state is DERIVED from plugin states
+    // (Plugins.txt), not persisted separately. Ensure plugins are loaded
+    // so we can derive mod enabled state from their plugin states.
+    if (!pluginsLoaded) await loadPlugins();
+    _deriveModEnabledFromPlugins();
 
     modsLoaded = true;
     await detectSKSE(force: true);
@@ -782,47 +783,41 @@ class LauncherState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Persist per-mod enabled state to launcher_ini.txt (reference 0.60.4
-  // writes port\tskse\t%d etc.; we add port\tmod_<filename>\t<0|1>).
-  Future<void> persistModEnabledState() async {
-    await _persistModEnabledStateImpl();
-  }
-
-  Future<void> _persistModEnabledStateImpl() async {
-    if (config.folder.isEmpty) return;
-    final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
-    await saveDir.create(recursive: true);
-    final iniFile = File('${saveDir.path}/launcher_ini.txt');
-    final lines = <String>[];
-    if (await iniFile.exists()) {
-      for (final line in await iniFile.readAsLines()) {
-        if (!line.startsWith('port\tmod_')) lines.add(line);
+  // Reference 0.60.4: toggling a mod toggles all its plugins in the Data
+  // Files screen. Find plugins belonging to this mod and toggle them.
+  void toggleModPlugins(ModInfo mod, bool enabled) {
+    for (final p in plugins) {
+      // A plugin belongs to this mod if its filename matches one of the
+      // mod's plugins, or if the plugin's path starts with the mod's path.
+      if (mod.plugins.contains(p.filename) ||
+          p.path.startsWith(mod.path)) {
+        p.enabled = enabled;
       }
     }
-    for (final m in mods) {
-      lines.add('port\tmod_${m.name}\t${m.enabled ? 1 : 0}');
-    }
-    await iniFile.writeAsString(lines.join('\n') + '\n');
+    // Re-derive mod enabled state from the updated plugin states.
+    _deriveModEnabledFromPlugins();
   }
 
-  // Restore per-mod enabled state from launcher_ini.txt.
-  Future<void> _restoreModEnabledState() async {
-    if (config.folder.isEmpty) return;
-    final saveDir = Directory('${config.folder}/port/save/AppData/Local/Skyrim');
-    final iniFile = File('${saveDir.path}/launcher_ini.txt');
-    if (!await iniFile.exists()) return;
-    final enabledMap = <String, bool>{};
-    for (final line in await iniFile.readAsLines()) {
-      final parts = line.split('\t');
-      if (parts.length >= 3 && parts[0] == 'port' &&
-          parts[1].startsWith('mod_')) {
-        final name = parts[1].substring(4); // strip "mod_"
-        enabledMap[name] = parts[2] == '1';
-      }
+  // Reference 0.60.4: mod tick state is DERIVED from plugin states.
+  // A mod is "enabled" if any of its plugins are enabled in the plugins list.
+  // This matches the reference behavior where toggling a mod toggles its
+  // plugins in the Data Files screen.
+  void _deriveModEnabledFromPlugins() {
+    final pluginEnabled = <String, bool>{};
+    for (final p in plugins) {
+      pluginEnabled[p.filename.toLowerCase()] = p.enabled;
     }
     for (final m in mods) {
-      final saved = enabledMap[m.name];
-      if (saved != null) m.enabled = saved;
+      // A mod is enabled if it has plugins and at least one is enabled,
+      // or if it has no plugins (archives only) and is not blocked by
+      // global skseoff/modoff settings.
+      if (m.plugins.isNotEmpty) {
+        m.enabled = m.plugins.any((pf) =>
+            pluginEnabled[pf.toLowerCase()] ?? true);
+      } else {
+        // Archive-only mod: enabled by default (unless global off)
+        m.enabled = true;
+      }
     }
   }
 

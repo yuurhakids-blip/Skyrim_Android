@@ -395,9 +395,11 @@ class ModsScreen extends StatelessWidget {
                         NordicCheckRow(
                           label: m.name,
                           value: offBySkse ? false : m.enabled,
+                          // Reference 0.60.4: toggling a mod toggles all its
+                          // plugins in the Data Files screen. The mod tick
+                          // state is derived from plugin states.
                           onChanged: offBySkse ? null : (v) {
-                            m.enabled = v;
-                            state.persistModEnabledState();
+                            state.toggleModPlugins(m, v);
                             state.notifyListeners();
                           },
                           subtitle: m.needsSKSE ? 'Needs SKSE' : null,
