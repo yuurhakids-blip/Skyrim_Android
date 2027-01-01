@@ -25,6 +25,7 @@
         android:memtagMode="off"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <meta-data android:name="flutterEmbedding" android:value="2"/>
         <activity android:alwaysRetainTaskState="true"
             android:configChanges="locale|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|layoutDirection"
             android:exported="false"
