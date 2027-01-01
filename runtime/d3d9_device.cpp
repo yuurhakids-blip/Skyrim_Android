@@ -205,7 +205,9 @@ inline void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
 
 inline void releaseSurface(D3D9Surface* surf) {
     if (surf) {
-        if (surf->glTexture) {
+        // F53: glShared surfaces (texture GetSurfaceLevel) do NOT own the
+        // GL name — the owning D3D9Texture deletes it.
+        if (surf->glTexture && !surf->glShared) {
             GLuint name = surf->glTexture;
             glDeleteTextures(1, &name);
         }
@@ -264,25 +266,27 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
     if (!surface_->mirrorValid) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-        if (surface_->isBackbuffer || surface_->glTexture == 0) {
+        if (surface_->cpuOnly) {
+            // F53: offscreen plain surface — no GPU data; mirror stays
+            // zeroed (filled by the caller through pBits).
+        } else if (surface_->isBackbuffer || surface_->glTexture == 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glReadPixels(0, 0, (GLsizei)surface_->width,
                          (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
                          surface_->mirror);
+            glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
         } else {
             GLuint fbo = 0;
             glGenFramebuffers(1, &fbo);
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                                   GL_TEXTURE_2D, surface_->glTexture, 0);
+                                   GL_TEXTURE_2D, surface_->glTexture,
+                                   (GLint)surface_->level);
             glReadPixels(0, 0, (GLsizei)surface_->width,
                          (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
                          surface_->mirror);
             glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
             glDeleteFramebuffers(1, &fbo);
-        }
-        if (surface_->isBackbuffer || surface_->glTexture == 0) {
-            glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
         }
         surface_->mirrorValid = true;
     }
@@ -304,14 +308,14 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
 // backbuffer — writes there go through StretchRect/Present, not LockRect).
 HRESULT D3D9SurfaceWrapper::UnlockRect() {
     if (!surface_ || !surface_->locked) return D3DERR_INVALIDCALL;
-    if (!surface_->isBackbuffer && surface_->glTexture &&
+    if (!surface_->cpuOnly && !surface_->isBackbuffer && surface_->glTexture &&
         surface_->mirror && surface_->mirrorValid) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
         glBindTexture(GL_TEXTURE_2D, surface_->glTexture);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)surface_->width,
-                        (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
-                        surface_->mirror);
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)surface_->level, 0, 0,
+                        (GLsizei)surface_->width, (GLsizei)surface_->height,
+                        GL_RGBA, GL_UNSIGNED_BYTE, surface_->mirror);
         glBindTexture(GL_TEXTURE_2D, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
     }
@@ -320,50 +324,172 @@ HRESULT D3D9SurfaceWrapper::UnlockRect() {
 }
 
 // ============================================================
-// Phase 3: Texture classes (0x28 wrapper + internal texture)
-// Reference: FUN_078cb6fc (CreateTexture), FUN_078d38e0 (texture creation)
+// Phase 3 / F53: texture lifecycle. The D3D9Texture class (real
+// IDirect3DTexture9 vtable, defined in d3d9_device.h) owns the GL name.
+// Reference: FUN_078cb6fc (CreateTexture), FUN_078d38e0 (creation).
 // ============================================================
 
-struct D3D9Texture {
-    uint32_t field00 = 0;
-    uint32_t field04 = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t levels = 0;
-    uint32_t usage = 0;
-    uint32_t format = 0;
-    uint32_t pool = 0;
-    void* renderer = nullptr;
-    uint32_t glTexture = 0;
-    uint32_t field24 = 0;
-};
-
-struct D3D9TextureWrapper {
-    void* vtable = nullptr;
-    uint32_t refCount = 1;
-    class D3D9Device* device = nullptr;
-    D3D9Texture* texture = nullptr;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-inline void releaseTexture(D3D9Texture* tex) {
-    if (tex) {
-        if (tex->glTexture && tex->renderer) {
-            static_cast<gfx::GLES3Renderer*>(tex->renderer)->deleteTexture(tex->glTexture);
-        }
-        memset(tex, 0, sizeof(D3D9Texture));
+D3D9Texture::~D3D9Texture() {
+    if (glTexture_) {
+        GLuint name = glTexture_;
+        glDeleteTextures(1, &name);
     }
+    free(mirror_);
 }
 
-inline void releaseTextureWrapper(D3D9TextureWrapper* wrapper) {
-    if (wrapper) {
-        if (wrapper->texture) {
-            releaseTexture(wrapper->texture);
-        }
-        memset(wrapper, 0, sizeof(D3D9TextureWrapper));
+HRESULT D3D9Texture::GetLevelDesc(UINT Level, D3DSURFACE_DESC* pDesc) {
+    if (!pDesc) return D3DERR_INVALIDCALL;
+    if (Level >= levels_) return D3DERR_INVALIDCALL;
+    unsigned lw = width_ > Level ? (width_ >> Level) : 1;
+    unsigned lh = height_ > Level ? (height_ >> Level) : 1;
+    pDesc->Width = lw;
+    pDesc->Height = lh;
+    pDesc->Format = (D3DFORMAT)format_;
+    pDesc->Type = D3DRTYPE_TEXTURE;
+    pDesc->Usage = usage_;
+    pDesc->Pool = (D3DPOOL)pool_;
+    pDesc->MultiSampleType = D3DMULTISAMPLE_NONE;
+    pDesc->MultiSampleQuality = 0;
+    return D3D_OK;
+}
+
+// Level surfaces SHARE the GL name (glShared): releaseSurface skips
+// glDeleteTextures for them, so the texture outlives its level surfaces.
+HRESULT D3D9Texture::GetSurfaceLevel(UINT Level,
+                                     IDirect3DSurface9** ppSurfaceLevel) {
+    if (!ppSurfaceLevel) return D3DERR_INVALIDCALL;
+    *ppSurfaceLevel = nullptr;
+    if (Level >= levels_) return D3DERR_INVALIDCALL;
+    unsigned lw = width_ > Level ? (width_ >> Level) : 1;
+    unsigned lh = height_ > Level ? (height_ >> Level) : 1;
+    D3D9Surface* surf = new D3D9Surface();
+    surf->refCount = 0; // wrapper ctor bumps to 1
+    surf->glTexture = glTexture_;
+    surf->glShared = true;
+    surf->renderer = renderer_;
+    surf->width = lw;
+    surf->height = lh;
+    surf->format = format_;
+    surf->type = 1;
+    surf->level = Level;
+    *ppSurfaceLevel = new D3D9SurfaceWrapper(device_, surf);
+    return D3D_OK;
+}
+
+// LockRect: RGBA readback of the level into the texture mirror via a temp
+// FBO (glFramebufferTexture2D takes the level). Always reads back (the
+// mirror may be stale after GPU writes); the bridge's lock_rect_common
+// re-lock + memcpy pushes guest data back before UnlockRect uploads it.
+// DXT textures are intercepted by the BC-emulation path (bc_lock) or were
+// converted to A8R8G8B8 at creation, so the host path sees RGBA8.
+HRESULT D3D9Texture::LockRect(UINT Level, D3DLOCKED_RECT* locked_rect,
+                              const RECT* rect, DWORD Flags) {
+    (void)Flags;
+    if (!locked_rect) return D3DERR_INVALIDCALL;
+    if (locked_) return D3DERR_INVALIDCALL;
+    if (Level >= levels_) return D3DERR_INVALIDCALL;
+
+    unsigned lw = width_ > Level ? (width_ >> Level) : 1;
+    unsigned lh = height_ > Level ? (height_ >> Level) : 1;
+    uint32_t pitch = lw * 4; // RGBA mirror
+    if (!mirror_ || mirrorPitch_ != pitch) {
+        free(mirror_);
+        mirror_ = (uint8_t*)malloc((size_t)pitch * lh);
+        if (!mirror_) return D3DERR_OUTOFVIDEOMEMORY;
+        mirrorPitch_ = pitch;
     }
+
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           glTexture_, (GLint)Level);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glReadPixels(0, 0, (GLsizei)lw, (GLsizei)lh, GL_RGBA, GL_UNSIGNED_BYTE,
+                     mirror_);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    glDeleteFramebuffers(1, &fbo);
+
+    uint32_t left = 0, top = 0;
+    if (rect) {
+        left = (uint32_t)rect->left;
+        top = (uint32_t)rect->top;
+        if (left >= lw) left = lw ? lw - 1 : 0;
+        if (top >= lh) top = lh ? lh - 1 : 0;
+    }
+    locked_rect->Pitch = (int)pitch;
+    locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    locked_ = true;
+    return D3D_OK;
+}
+
+// UnlockRect: upload the RGBA mirror to the level. Format-exact packing
+// for 16-bit targets (565/5551/4444); other formats attempt a direct
+// RGBA/UBYTE upload (approximate — documented non-critical difference).
+HRESULT D3D9Texture::UnlockRect(UINT Level) {
+    if (Level >= levels_) return D3DERR_INVALIDCALL;
+    if (!locked_) return D3DERR_INVALIDCALL;
+    unsigned lw = width_ > Level ? (width_ >> Level) : 1;
+    unsigned lh = height_ > Level ? (height_ >> Level) : 1;
+
+    glBindTexture(GL_TEXTURE_2D, glTexture_);
+    if (uploadFmt_ == GL_RGB565 && uploadType_ == GL_UNSIGNED_SHORT_5_6_5) {
+        std::vector<uint16_t> packed((size_t)lw * lh);
+        for (unsigned y = 0; y < lh; ++y) {
+            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
+            uint16_t* out = packed.data() + (size_t)y * lw;
+            for (unsigned x = 0; x < lw; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2];
+                out[x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            }
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
+                        (GLsizei)lh, GL_RGB, GL_UNSIGNED_SHORT_5_6_5,
+                        packed.data());
+    } else if (uploadFmt_ == GL_RGB5_A1 &&
+               uploadType_ == GL_UNSIGNED_SHORT_5_5_5_1) {
+        std::vector<uint16_t> packed((size_t)lw * lh);
+        for (unsigned y = 0; y < lh; ++y) {
+            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
+            uint16_t* out = packed.data() + (size_t)y * lw;
+            for (unsigned x = 0; x < lw; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
+                        a = row[x * 4 + 3];
+                out[x] = (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) |
+                                    ((b >> 3)) | ((a >> 3) << 15));
+            }
+        }
+        // GLES3 has no GL_BGRA: GL_RGBA + USHORT_5_5_5_1 reads r,g,b,a
+        // from the packed 16-bit values.
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
+                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1,
+                        packed.data());
+    } else if (uploadFmt_ == GL_RGBA4 &&
+               uploadType_ == GL_UNSIGNED_SHORT_4_4_4_4) {
+        std::vector<uint16_t> packed((size_t)lw * lh);
+        for (unsigned y = 0; y < lh; ++y) {
+            const uint8_t* row = mirror_ + (size_t)y * mirrorPitch_;
+            uint16_t* out = packed.data() + (size_t)y * lw;
+            for (unsigned x = 0; x < lw; ++x) {
+                uint8_t r = row[x * 4], g = row[x * 4 + 1], b = row[x * 4 + 2],
+                        a = row[x * 4 + 3];
+                out[x] = (uint16_t)(((r >> 4) << 12) | ((g >> 4) << 8) |
+                                    ((b >> 4) << 4) | (a >> 4));
+            }
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
+                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4,
+                        packed.data());
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0, (GLsizei)lw,
+                        (GLsizei)lh, GL_RGBA, GL_UNSIGNED_BYTE, mirror_);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    locked_ = false;
+    return D3D_OK;
 }
 
 inline bool is_dxt(uint32_t f) {
@@ -1114,27 +1240,13 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
 
     glBindTexture(target, 0);
 
-    // Create texture object
-    D3D9Texture* texture = new D3D9Texture();
-    texture->field00 = 1;
-    texture->field04 = 0;
-    texture->width = Width;
-    texture->height = Height;
-    texture->levels = Levels > 0 ? Levels : 1;
-    texture->usage = Usage;
-    texture->format = Format;
-    texture->pool = Pool;
-    texture->renderer = renderer_;
-    texture->glTexture = glTexture;
-    texture->field24 = internalFmt;
-
-    // Create wrapper (0x28 bytes - matches reference)
-    D3D9TextureWrapper* wrapper = new D3D9TextureWrapper();
-    wrapper->device = this;
-    wrapper->texture = texture;
-    wrapper->refCount = 1;
-
-    *ppTexture = reinterpret_cast<IDirect3DTexture9*>(wrapper);
+    // F53: real IDirect3DTexture9 wrapper (owns the GL name; level surfaces
+    // share it via glShared). glFormat/glType drive UnlockRect packing.
+    D3D9Texture* texture = new D3D9Texture(this, glTexture, Width, Height,
+                                            Levels > 0 ? Levels : 1, Usage,
+                                            Format, Pool, renderer_,
+                                            internalFmt, glFormat, glType);
+    *ppTexture = texture;
     return D3D_OK;
 }
 
@@ -1554,7 +1666,7 @@ HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                           src->glTexture, 0);
+                           src->glTexture, (GLint)src->level);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
         if (bpp == 4) {
             glReadPixels(0, 0, (GLsizei)src->width, (GLsizei)src->height,
@@ -1690,10 +1802,33 @@ HRESULT D3D9Device::ColorFill(IDirect3DSurface9* pSurface, const RECT* pRect,
     rtDirty_ |= 3;
     return D3D_OK;
 }
-HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT, UINT, D3DFORMAT, D3DPOOL,
-                                                 IDirect3DSurface9**,
-                                                 HANDLE*) {
-    return D3DERR_NOTAVAILABLE;
+// CreateOffscreenPlainSurface — D3D9 system-memory surface used as
+// GetRenderTargetData/GetFrontBufferData destination. Ref behavior not
+// decoded; port: CPU-only surface (no GL texture), mirror allocated on
+// first LockRect (zeroed — no GPU readback). Cannot be bound as a render
+// target (SetRenderTarget rejects glTexture==0 non-device-owned surfaces,
+// matching D3D9 semantics for system-memory surfaces).
+HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT Width, UINT Height,
+                                                 D3DFORMAT Format, D3DPOOL Pool,
+                                                 IDirect3DSurface9** ppSurface,
+                                                 HANDLE* pSharedHandle) {
+    (void)Pool; (void)pSharedHandle;
+    if (!ppSurface) return D3DERR_INVALIDCALL;
+    *ppSurface = nullptr;
+    if (Width == 0 || Height == 0) return D3DERR_INVALIDCALL;
+
+    D3D9Surface* surf = new D3D9Surface();
+    surf->refCount = 0; // wrapper ctor bumps to 1
+    surf->glTexture = 0;
+    surf->renderer = renderer_;
+    surf->width = Width;
+    surf->height = Height;
+    surf->format = (uint32_t)Format;
+    surf->type = 1;
+    surf->cpuOnly = true;
+
+    *ppSurface = new D3D9SurfaceWrapper(this, surf);
+    return D3D_OK;
 }
 
 // GetRenderTarget — ref FUN_077ccea0 (device slot 38, F51): null ppTarget

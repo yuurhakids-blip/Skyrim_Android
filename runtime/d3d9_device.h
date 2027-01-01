@@ -41,8 +41,11 @@ struct D3D9Surface {
     uint32_t height = 0;
     uint32_t format = 0;          // D3DFORMAT
     uint32_t type = 0;            // 1 = color/RT, 2 = depth-stencil (ref field40)
+    uint32_t level = 0;           // F53: mip level (GetSurfaceLevel surfaces)
     bool isBackbuffer = false;    // device-owned (bb/ds); wrapper never deletes
     bool deviceOwned = false;     // true: device dtor frees via releaseSurface
+    bool glShared = false;        // F53: GL name owned elsewhere (texture levels)
+    bool cpuOnly = false;         // F53: offscreen plain surface (no GPU data)
     // LockRect CPU mirror
     uint8_t* mirror = nullptr;
     uint32_t mirrorPitch = 0;
@@ -51,8 +54,9 @@ struct D3D9Surface {
 };
 
 class D3D9SurfaceWrapper;  // full definition after D3D9Device (needs AddRef)
-struct D3D9VertexShader;
-struct D3D9PixelShader;
+class D3D9Texture;         // full definition after D3D9Device (F53)
+class D3D9VertexShader;    // full definition after D3D9Device (F53)
+class D3D9PixelShader;     // full definition after D3D9Device (F53)
 class D3D9VertexBuffer;
 class D3D9IndexBuffer;
 class D3D9VertexDecl;
@@ -63,26 +67,11 @@ struct D3DPLANE {
     float Distance;
 };
 
-// Full struct definitions needed by d3d9_shader.cpp and d3d9_device.cpp
-struct D3D9VertexShader {
-    uint32_t glProgram = 0;
-    uint32_t poolHandle = 0;
-    D3D9Device* device = nullptr;
-    uint32_t refCount = 1;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-struct D3D9PixelShader {
-    uint32_t glProgram = 0;
-    uint32_t poolHandle = 0;
-    D3D9Device* device = nullptr;
-    uint32_t refCount = 1;
-
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
+// F53: D3D9VertexShader / D3D9PixelShader / D3D9Texture are real COM
+// classes (real interface vtables) defined after D3D9Device — the bridge
+// shims make host virtual calls on them (GetFunction/GetLevelDesc/
+// LockRect/...), so plain structs were not ABI-safe (same bug class as
+// F49 buffers / F50 surfaces).
 
 // Full D3D9VertexBuffer / D3D9IndexBuffer / D3D9VertexDecl definitions live
 // after the D3D9Device class (they call D3D9Device methods inline).
@@ -429,8 +418,8 @@ private:
     bool pixelShaderBoolConstants_[16][4] = {};  // pixel shader bool constants
 
     // Phase 4: shader objects
-    struct D3D9VertexShader* vertexShader_ = nullptr;
-    struct D3D9PixelShader* pixelShader_ = nullptr;
+    D3D9VertexShader* vertexShader_ = nullptr;
+    D3D9PixelShader* pixelShader_ = nullptr;
 
     // Phase 4: buffer objects
     D3D9VertexBuffer* vertexBuffers_[20] = {};   // per-stream bindings (SetStreamSource)
@@ -834,6 +823,214 @@ private:
     D3D9Surface* surface_;
     ULONG refCount_ = 1;
     DWORD priority_ = 0;
+};
+
+// ===========================================================================
+// F53: texture wrapper — real IDirect3DTexture9 vtable (24 methods).
+// Bridge shims call host virtuals: t->GetLevelDesc / t->LockRect(level,..)
+// / t->UnlockRect(level) (d3d9_bridge.cpp) + generated resource/base-texture
+// shims. GL name owned by this object (deleted in dtor); GetSurfaceLevel
+// hands out level surfaces that SHARE the GL name (glShared — releaseSurface
+// skips glDeleteTextures for those).
+// ===========================================================================
+class D3D9Texture : public IDirect3DTexture9 {
+public:
+    D3D9Texture(D3D9Device* device, unsigned glTexture, unsigned width,
+                unsigned height, unsigned levels, unsigned usage,
+                uint32_t format, unsigned pool, void* renderer,
+                uint32_t internalFmt, unsigned uploadFmt,
+                unsigned uploadType)
+        : device_(device), glTexture_(glTexture), width_(width),
+          height_(height), levels_(levels ? levels : 1), usage_(usage),
+          format_(format), pool_(pool), renderer_(renderer),
+          internalFmt_(internalFmt), uploadFmt_(uploadFmt),
+          uploadType_(uploadType) {}
+    ~D3D9Texture();
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(SetPrivateData)(THIS_ REFGUID guid, const void* data,
+                              DWORD data_size, DWORD flags) override {
+        (void)guid; (void)data; (void)data_size; (void)flags;
+        return D3D_OK;
+    }
+    STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData,
+                              DWORD* pSizeOfData) override {
+        (void)refguid; (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTFOUND;
+    }
+    STDMETHOD(FreePrivateData)(THIS_ REFGUID refguid) override {
+        (void)refguid;
+        return D3D_OK;
+    }
+    STDMETHOD_(DWORD, SetPriority)(THIS_ DWORD PriorityNew) override {
+        DWORD old = priority_;
+        priority_ = PriorityNew;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetPriority)(THIS) override { return priority_; }
+    STDMETHOD_(void, PreLoad)(THIS) override {}
+    STDMETHOD_(D3DRESOURCETYPE, GetType)(THIS) override {
+        return D3DRTYPE_TEXTURE;
+    }
+    STDMETHOD_(DWORD, SetLOD)(THIS_ DWORD LODNew) override {
+        DWORD old;
+        memcpy(&old, &lod_, sizeof(old));
+        float f;
+        memcpy(&f, &LODNew, sizeof(f));
+        lod_ = f;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetLOD)(THIS) override {
+        DWORD bits;
+        memcpy(&bits, &lod_, sizeof(bits));
+        return bits;
+    }
+    STDMETHOD_(DWORD, GetLevelCount)(THIS) override { return levels_; }
+    STDMETHOD(SetAutoGenFilterType)(THIS_ D3DTEXTUREFILTERTYPE FilterType) override {
+        autoGenFilter_ = FilterType;
+        return D3D_OK;
+    }
+    STDMETHOD_(D3DTEXTUREFILTERTYPE, GetAutoGenFilterType)(THIS) override {
+        return autoGenFilter_;
+    }
+    STDMETHOD_(void, GenerateMipSubLevels)(THIS) override {
+        if (!glTexture_) return;
+        glBindTexture(GL_TEXTURE_2D, glTexture_);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    STDMETHOD(GetLevelDesc)(THIS_ UINT Level,
+                            D3DSURFACE_DESC* pDesc) override;
+    STDMETHOD(GetSurfaceLevel)(THIS_ UINT Level,
+                               IDirect3DSurface9** ppSurfaceLevel) override;
+    STDMETHOD(LockRect)(THIS_ UINT Level, D3DLOCKED_RECT* locked_rect,
+                        const RECT* rect, DWORD Flags) override;
+    STDMETHOD(UnlockRect)(THIS_ UINT Level) override;
+    STDMETHOD(AddDirtyRect)(THIS_ const RECT* dirty_rect) override {
+        if (dirty_rect) lastDirty_ = *dirty_rect;
+        return D3D_OK;
+    }
+
+    unsigned glTexture() const { return glTexture_; }
+    uint32_t format() const { return format_; }
+    unsigned width() const { return width_; }
+    unsigned height() const { return height_; }
+    unsigned levels() const { return levels_; }
+
+private:
+    D3D9Device* device_;
+    unsigned glTexture_;
+    unsigned width_;
+    unsigned height_;
+    unsigned levels_;
+    unsigned usage_;
+    uint32_t format_;
+    unsigned pool_;
+    void* renderer_;
+    uint32_t internalFmt_;
+    unsigned uploadFmt_;   // F53: GL format/type for UnlockRect uploads
+    unsigned uploadType_;
+    float lod_ = 0.0f;
+    D3DTEXTUREFILTERTYPE autoGenFilter_ = D3DTEXF_NONE;
+    RECT lastDirty_ = {};
+    uint8_t* mirror_ = nullptr;   // single mirror, resized per locked level
+    uint32_t mirrorPitch_ = 0;
+    bool locked_ = false;
+    ULONG refCount_ = 1;
+    DWORD priority_ = 0;
+};
+
+// ===========================================================================
+// F53: shader wrappers — real vtables (bridge calls GetDevice/GetFunction).
+// GetFunction: the port generates GLSL directly from FF state and keeps no
+// DX bytecode; ref GetFunction behavior undecoded — graceful NOTAVAILABLE
+// instead of a crash (vtable now exists). Revisit with shader-wrapper
+// vtable evidence if the game requires real bytecode retrieval.
+// ===========================================================================
+class D3D9VertexShader : public IDirect3DVertexShader9 {
+public:
+    explicit D3D9VertexShader(D3D9Device* device) : device_(device) {}
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(GetFunction)(THIS_ void* pData, UINT* pSizeOfData) override {
+        (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTAVAILABLE;
+    }
+private:
+    D3D9Device* device_;
+    ULONG refCount_ = 1;
+};
+
+class D3D9PixelShader : public IDirect3DPixelShader9 {
+public:
+    explicit D3D9PixelShader(D3D9Device* device) : device_(device) {}
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(GetFunction)(THIS_ void* pData, UINT* pSizeOfData) override {
+        (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTAVAILABLE;
+    }
+private:
+    D3D9Device* device_;
+    ULONG refCount_ = 1;
 };
 
 IDirect3D9* D3D9Create9();

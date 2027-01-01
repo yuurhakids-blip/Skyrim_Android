@@ -1573,3 +1573,86 @@ d3d9_bridge.cpp. Runtime pending game data.
 - [ ] SetRenderState → renderer mask desired-state wiring (+0x858 etc.)
 - [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
 - [ ] renderer slot26 decode (StretchRect ref internals)
+
+---
+
+## F53 — Texture/shader wrapper vtables + CreateOffscreenPlainSurface (2027-01-01)
+
+### The ABI bug class, third instance
+
+Bridge shims make host virtual calls on EVERY wrapped object:
+- texture: `t->GetLevelDesc(level,&desc)`, `t->LockRect(level,&lr,r,flags)`,
+  `t->UnlockRect(level)` (d3d9_bridge.cpp:706-736) + generated
+  resource/base-texture shims (GetDevice/SetLOD/GetLOD/GetLevelCount/
+  SetAutoGenFilterType/GenerateMipSubLevels/AddDirtyRect/...).
+- shader: `GetDevice`, `GetFunction(GPTR(ARG(1)), GPTR(ARG(2)))`
+  (d3d9_bridge_gen.cpp:1456-1470).
+
+The old `D3D9TextureWrapper` (0x28 struct, `vtable` field never assigned),
+`D3D9Texture` (plain struct), `D3D9VertexShader`/`D3D9PixelShader` (plain
+structs) would crash on the first such call — same class as F48 buffers
+(fixed F49) and F50 surface wrapper (fixed F50).
+
+### Implementation
+
+- `D3D9Texture : IDirect3DTexture9` — full 24-method vtable:
+  - GetLevelDesc: level dims (base>>Level, min 1), format/type/usage/pool.
+  - GetSurfaceLevel: level surface sharing the GL name (`glShared` —
+    releaseSurface skips glDeleteTextures; texture outlives level surfaces);
+    surface carries `level` for FBO attach / glTexSubImage2D.
+  - LockRect: RGBA readback of the level via temp FBO
+    (glFramebufferTexture2D takes the level); always reads back (mirror may
+    be stale); bridge lock_rect_common re-lock+memcpy pushes guest data
+    back before upload. Sub-rect clamps into the full-level mirror.
+  - UnlockRect: format-exact packing for RGB565/5551/4444 targets
+    (stored uploadFmt_/uploadType_ from CreateTexture's format switch);
+    other formats attempt direct RGBA/UBYTE (approximate, documented).
+    GLES3 has no GL_BGRA — 5551 uploads use GL_RGBA + USHORT_5_5_5_1.
+  - SetLOD/GetLOD: float bits round-trip; GenerateMipSubLevels:
+    glGenerateMipmap; AddDirtyRect: stores last rect (full-level uploads
+    make dirty tracking unnecessary).
+  - Dtor: glDeleteTextures + free mirror.
+- `D3D9VertexShader`/`D3D9PixelShader : IDirect3DVertex/PixelShader9` —
+  GetDevice works; GetFunction → D3DERR_NOTAVAILABLE (port generates GLSL
+  from FF state, keeps no DX bytecode; ref GetFunction undecoded — graceful
+  error instead of crash; revisit with shader-wrapper vtable evidence if
+  the game requires real bytecode retrieval). GL program handles stay in
+  the renderer pool (registerProgram); wrapper carries only the device
+  back-reference.
+- `CreateOffscreenPlainSurface`: CPU-only surface (glTexture=0, cpuOnly
+  flag) — GetRenderTargetData/GetFrontBufferData destination; mirror
+  zero-filled on Lock (no GPU readback); cannot bind as RT (SetRenderTarget
+  rejects glTexture==0 non-device-owned — matches D3D9 system-memory
+  semantics). Ref behavior not decoded.
+- D3D9Surface: new fields `level`, `glShared`, `cpuOnly`; surface
+  LockRect/UnlockRect + GetRenderTargetData are level-aware.
+- CreateTexture: constructs D3D9Texture with glFormat/glType (UnlockRect
+  packing); old structs + releaseTexture/releaseTextureWrapper removed.
+
+### Non-critical differences vs reference
+
+1. Texture LockRect always reads back (no stale-mirror caching); ref
+   semantics via its CPU-side level data + UpdateTexture machinery.
+2. UnlockRect packing exact for 565/5551/4444; approximate RGBA/UBYTE for
+   other color formats; float/compressed formats not lock-uploadable
+   (DXT intercepted by BC emulation or converted at creation).
+3. GetFunction NOTAVAILABLE (no DX bytecode retained).
+4. CreateOffscreenPlainSurface ref behavior undecoded — D3D9-semantics
+   implementation.
+
+### Verification
+
+NDK clang++ syntax-check clean: d3d9_device.cpp, d3d9_shader.cpp,
+d3d9_bridge.cpp, d3d9_bcemu.cpp, gles3_renderer.cpp. Runtime pending game
+data.
+
+### Remaining (texture pipeline batch — F54+)
+
+- [ ] SetTexture/GetTexture + renderer texture pool registration
+      (textures_ never populated; slot21/22 sampler state evidence needed)
+- [ ] UpdateSurface (0x77cbe88) / UpdateTexture (0x77cc1c4)
+- [ ] SetRenderState → renderer mask desired-state wiring (+0x858 etc.)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)
+- [ ] renderer slot26 decode (StretchRect ref internals)
+- [ ] Cube texture wrappers (CreateCubeTexture stub; bridge has
+      B_IDirect3DCubeTexture9_* shims calling host virtuals)

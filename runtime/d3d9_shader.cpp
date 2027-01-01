@@ -760,12 +760,13 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* byte_code,
                                           bindings.data(), (int)bindings.size());
     if (!handle) return D3DERR_INVALIDCALL;
 
-    D3D9VertexShader* vsObj = new D3D9VertexShader();
-    vsObj->glProgram = prog;
-    vsObj->poolHandle = handle;
-    vsObj->device = this;
-    vsObj->refCount = 1;
-    *shader = reinterpret_cast<IDirect3DVertexShader9*>(vsObj);
+    // F53: real IDirect3DVertexShader9 wrapper (bridge calls host virtuals
+    // GetDevice/GetFunction). The GL program handle stays in the renderer
+    // program pool (registerProgram above); the wrapper only carries the
+    // device back-reference.
+    (void)prog; (void)handle;
+    D3D9VertexShader* vsObj = new D3D9VertexShader(this);
+    *shader = vsObj;
     return D3D_OK;
 }
 
@@ -790,11 +791,9 @@ HRESULT D3D9Device::CreatePixelShader(const DWORD* byte_code,
     unsigned handle = gl->registerProgram(0, prog, nullptr, 0);
     if (!handle) return D3DERR_INVALIDCALL;
 
-    D3D9PixelShader* psObj = new D3D9PixelShader();
-    psObj->glProgram = prog;
-    psObj->poolHandle = handle;
-    psObj->device = this;
-    psObj->refCount = 1;
-    *shader = reinterpret_cast<IDirect3DPixelShader9*>(psObj);
+    // F53: real IDirect3DPixelShader9 wrapper (see CreateVertexShader).
+    (void)prog; (void)handle;
+    D3D9PixelShader* psObj = new D3D9PixelShader(this);
+    *shader = psObj;
     return D3D_OK;
 }
