@@ -141,6 +141,14 @@ public:
                              int flags);
     void commandTracker(uint32_t count);
 
+    /* Port-owned shader cache state */
+    unsigned programCacheKey_ = 0;              /* shader cache key */
+    bool programCacheInitialized_ = false;      /* cache key built flag */
+
+    /* Port-owned pipeline cache. Not aliased to the 0.60.4 FBO cache at
+     * reference this+0x830; that cache has separate, unported ownership. */
+    std::unordered_map<unsigned, unsigned> pipelineCache_;
+
 private:
     /* ------------------------------------------------------------------
      * ProgramEntry — 0x188 (392) byte pool element (reference layout).
@@ -267,9 +275,6 @@ private:
     unsigned currentHandle_ = 0;                  /* +0xdfc */
     unsigned currentGlProgram_ = 0xFFFFFFFFu;     /* +0x668 (-1 = none cached) */
     bool warnedNoProgram_ = false;                /* +0xed8 */
-    /* Port-owned pipeline cache. Not aliased to the 0.60.4 FBO cache at
-     * reference this+0x830; that cache has separate, unported ownership. */
-    std::unordered_map<unsigned, unsigned> pipelineCache_;
 
     /* ---- vertex state slots 31-33 ---- */
     /* ---- vertex buffer pools (0x77ffd50 evidence) ---- */

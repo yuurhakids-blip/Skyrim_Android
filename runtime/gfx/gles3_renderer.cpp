@@ -16,6 +16,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include <dirent.h>
+#include "rt.h"
 #include <SDL.h>
 #include <EGL/egl.h>
 
@@ -109,9 +111,97 @@ void glslSetClipMode(int mode) { g_clipMode = mode; }
  * shader cache persistence and preload worker pool land with the shader
  * translation path (roadmap phase 3). The reference calls them from
  * CreateDevice; a no-op here preserves the Phase-1 device lifecycle. */
-void programCacheStart(Renderer* renderer) { (void)renderer; }
+void programCacheStart(Renderer* renderer) {
+    auto* gles = static_cast<GLES3Renderer*>(renderer);
+    if (!gles) return;
+
+    // Build cache key from GLSL version, extensions, and device caps
+    const char* version = (const char*)glGetString(GL_SHADING_LANGUAGE_VERSION);
+    unsigned key = 0;
+    if (version) {
+        for (const char* p = version; *p; ++p) {
+            key = key * 31u + (unsigned char)*p;
+        }
+    }
+    // Incorporate GL renderer/vendor strings for cache isolation
+    const char* rendererStr = (const char*)glGetString(GL_RENDERER);
+    if (rendererStr) {
+        for (const char* p = rendererStr; *p; ++p) {
+            key = key * 31u + (unsigned char)*p;
+        }
+    }
+    gles->programCacheKey_ = key;
+    gles->programCacheInitialized_ = true;
+
+    LOG("graphics: program cache key=%u (GLSL %s, renderer=%s)", key,
+        version ? version : "?", rendererStr ? rendererStr : "?");
+}
+
 void preloadShaders(Renderer* renderer, const char* gameDir, int threads) {
-    (void)renderer; (void)gameDir; (void)threads;
+    (void)threads;
+    auto* gles = static_cast<GLES3Renderer*>(renderer);
+    if (!gles || !gles->programCacheInitialized_) return;
+    if (!gameDir) return;
+
+    // Scan <gameDir>/shaders/cache for precompiled shader binaries
+    // Format: <name>.vs.bin / <name>.fs.bin pairs
+    char cacheDir[512];
+    snprintf(cacheDir, sizeof(cacheDir), "%s/shaders/cache", gameDir);
+
+    DIR* dir = opendir(cacheDir);
+    if (!dir) {
+        LOG("graphics: no shader cache directory at %s", cacheDir);
+        return;
+    }
+
+    int loaded = 0;
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr) {
+        const char* name = entry->d_name;
+        size_t len = strlen(name);
+        if (len < 8) continue;
+        if (strcmp(name + len - 7, ".vs.bin") != 0) continue;
+
+        char base[256];
+        snprintf(base, sizeof(base), "%.*s", (int)(len - 7), name);
+        char vsPath[512], fsPath[512];
+        snprintf(vsPath, sizeof(vsPath), "%s/%s.vs.bin", cacheDir, base);
+        snprintf(fsPath, sizeof(fsPath), "%s/%s.fs.bin", cacheDir, base);
+
+        FILE* vsF = fopen(vsPath, "rb");
+        FILE* fsF = fopen(fsPath, "rb");
+        if (!vsF || !fsF) {
+            if (vsF) fclose(vsF);
+            if (fsF) fclose(fsF);
+            continue;
+        }
+
+        fseek(vsF, 0, SEEK_END);
+        long vsSize = ftell(vsF);
+        fseek(vsF, 0, SEEK_SET);
+        std::vector<uint8_t> vsData(vsSize);
+        fread(vsData.data(), 1, vsSize, vsF);
+        fclose(vsF);
+
+        fseek(fsF, 0, SEEK_END);
+        long fsSize = ftell(fsF);
+        fseek(fsF, 0, SEEK_SET);
+        std::vector<uint8_t> fsData(fsSize);
+        fread(fsData.data(), 1, fsSize, fsF);
+        fclose(fsF);
+
+        // Compile and cache the program
+        unsigned prog = gles->createProgramFromSources(
+            (const char*)vsData.data(), (const char*)fsData.data(),
+            nullptr, 0);
+        if (prog) {
+            gles->pipelineCache_[loaded] = prog;
+            loaded++;
+        }
+    }
+    closedir(dir);
+
+    LOG("graphics: preloaded %d shader programs from cache", loaded);
 }
 
 // ---------------------------------------------------------------------------
