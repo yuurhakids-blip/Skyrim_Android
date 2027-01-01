@@ -257,8 +257,10 @@ class FsService {
 
   static void registerPadKeyHandler() {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'padKeyDown' && onPadKeyDown != null) {
-        onPadKeyDown(call.arguments as int);
+      if (call.method == 'padKeyDown') {
+        // Local capture: static fields don't get null-promotion in Dart.
+        final void Function(int keyCode)? cb = onPadKeyDown;
+        if (cb != null) cb(call.arguments as int);
       }
     });
   }
