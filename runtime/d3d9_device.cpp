@@ -2276,17 +2276,28 @@ HRESULT D3D9Device::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) {
 HRESULT D3D9Device::GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
                                           DWORD* pValue) {
     if (!pValue) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
+    if (Stage >= 16) return D3DERR_INVALIDCALL;  // ref: stage < 16
+    if ((uint32_t)Type >= 14) return D3DERR_INVALIDCALL;  // ref: index < 14
     *pValue = textureStageStates_[Stage][Type];
     return D3D_OK;
 }
 
-// SetTextureStageState — evidence FUN_078ce634 (R2 0x78ce634)
+// SetTextureStageState — evidence FUN_078ce910 (R2 0x77ce910):
+//   Stage < 16, Type (index) < 14, write DWORD at renderer +
+//   Stage*0x38 + Type*4 + 0x418, set dirty bit at device + 0x33c4.
+//   If renderer is null (device+0x3368 == 0), write directly to device.
 HRESULT D3D9Device::SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type,
                                           DWORD Value) {
-    if (!renderer_) return D3DERR_INVALIDCALL;
-    if (Stage >= 20) return D3DERR_INVALIDCALL;
+    if (Stage >= 16) return D3D_OK;  // ref: invalid stages return 0 silently
+    if ((uint32_t)Type >= 14) return D3DERR_INVALIDCALL;
+
     textureStageStates_[Stage][Type] = Value;
+
+    if (renderer_) {
+        // Forward to renderer slot21 (writes at renderer + Stage*0x38 + Type*4 + 0x418)
+        renderer_->slot21(Stage, Type, Value);
+    }
+    rtDirty_ |= 1;
     return D3D_OK;
 }
 

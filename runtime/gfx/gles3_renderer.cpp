@@ -132,6 +132,7 @@ GLES3Renderer::GLES3Renderer() {
     std::memset(attribState_, 0, sizeof(attribState_));
     std::memset(texUnits_, 0, sizeof(texUnits_));
     std::memset(unitCache_, 0, sizeof(unitCache_));
+    std::memset(textureStageStates_, 0, sizeof(textureStageStates_));
     uboFenceRing_.reserve(64);
     fboCache_.reserve(16);
 }
@@ -839,16 +840,40 @@ void GLES3Renderer::slot20(unsigned handle) {
 }
 
 // Slot 21 (0x77ed608): copy changed 16-byte sampler descriptor.
-void GLES3Renderer::slot21(unsigned unit, const void* state) {
-    if (unit >= 20) return;
+void GLES3Renderer::slot21(unsigned unit, uint32_t type, uint32_t value) {
+    if (unit >= 20 || type >= 14) return;
+    textureStageStates_[unit][type] = value;
+
+    // Map D3DTSS_* to TexUnitDesc fields for flushTextureState consumption.
     TexUnitDesc& desc = texUnits_[unit];
-    float value;
-    std::memcpy(&value, static_cast<const uint8_t*>(state) + 12, sizeof(value));
-    if (std::memcmp(&desc, state, 10) == 0 && desc.unknownFloat0c == value) return;
-    std::memcpy(&desc, state, 16);
-    desc.cachedSampler = 0;
-    desc.enabled = 1;
-    textureStateDirty_ = true;
+    bool changed = false;
+    switch (type) {
+    case 11: // D3DTSS_ADDRESSU
+        if (desc.wrapS != (uint8_t)value) { desc.wrapS = (uint8_t)value; changed = true; }
+        break;
+    case 12: // D3DTSS_ADDRESSV
+        if (desc.wrapT != (uint8_t)value) { desc.wrapT = (uint8_t)value; changed = true; }
+        break;
+    case 13: // D3DTSS_ADDRESSW
+        if (desc.wrapR != (uint8_t)value) { desc.wrapR = (uint8_t)value; changed = true; }
+        break;
+    case 4:  // D3DTSS_MINFILTER
+        if (desc.mipMode != (uint8_t)value) { desc.mipMode = (uint8_t)value; changed = true; }
+        break;
+    case 2:  // D3DTSS_MAXMIPLEVEL (approx mapping)
+        if (desc.maxLevelClamp != (uint8_t)value) { desc.maxLevelClamp = (uint8_t)value; changed = true; }
+        break;
+    case 15: // D3DTSS_MAGFILTER
+        if (desc.magFilter != (uint8_t)value) { desc.magFilter = (uint8_t)value; changed = true; }
+        break;
+    default:
+        break;
+    }
+    if (changed) {
+        desc.cachedSampler = 0;
+        desc.enabled = 1;
+        textureStateDirty_ = true;
+    }
 }
 
 // Slot 22 (0x77ed6fc): update a texture unit's handle and mark state dirty.

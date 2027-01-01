@@ -73,7 +73,7 @@ public:
                      unsigned dstGl, int dstL, int dstT, int dstW, int dstH,
                      bool linear) override;
     void slot20(unsigned textureHandle) override;
-    void slot21(unsigned unit, const void* state) override;
+    void slot21(unsigned unit, uint32_t type, uint32_t value) override;
     void slot22(unsigned unit, unsigned handle) override;
     void slot23(int target, int a, int b, int c) override;
     void slot24(int a, int b, int c) override;
@@ -395,6 +395,7 @@ private:
     std::vector<TextureEntry> pipelineTextures_;  /* +0x8e8 */
     TexUnitDesc texUnits_[20];                    /* +0x908 */
     UnitBindCache unitCache_[20];                 /* +0xb38 */
+    uint32_t textureStageStates_[20][16];         /* +0xb78, per-stage D3DTSS_* values */
     std::unordered_map<uint64_t, unsigned> samplerCache_; /* +0xc38 */
 
     /* ---- draw command tracker (0x7800398) ---- */

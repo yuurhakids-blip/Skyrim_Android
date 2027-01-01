@@ -241,10 +241,12 @@ public:
      * texture unit 20, generate mipmaps, then consume glGetError. */
     virtual void slot20(unsigned textureHandle) { (void)textureHandle; }
 
-    /* [V] Slot 21 (0xa8): ST = 0x77ed608: set per-unit sampler state from
-     * 16-byte descriptor; bytes 0..9 and float at +12 drive change detection. */
-    virtual void slot21(unsigned unit, const void* state) {
-        (void)unit; (void)state;
+    /* [V] Slot 21 (0xa8): ST = 0x77ed608: set texture stage state for unit
+     * < 20, D3DTSS_* type < 14. Reference writes uint32_t at renderer +
+     * stage*0x38 + type*4 + 0x418 and sets dirty bit at device + 0x33c4.
+     * Port stores in renderer-side textureStageStates_ and marks dirty. */
+    virtual void slot21(unsigned unit, uint32_t type, uint32_t value) {
+        (void)unit; (void)type; (void)value;
     }
 
     /* [V] Slot 22 (0xb0): ST = 0x77ed6fc: set texture handle for unit < 20;
