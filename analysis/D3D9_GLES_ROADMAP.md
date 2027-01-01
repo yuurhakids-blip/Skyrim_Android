@@ -2460,5 +2460,104 @@ method (SevenZFile, same canonical-path traversal guard as unzip), Dart
 
 ---
 
+## F73 — GLES3 TODO-PORT: command tracker + slot23/24 RT state machine (2027-01-01)
+
+User directive: continue the renderer-side TODO-PORT items (slot23/slot24
+bind tails, programCacheStart/preloadShaders, command tracker). Evidence:
+existing disassemblies `dis_7800398.txt`, `dis_77f5660.txt`, `dis_77f6ba8.txt`,
+`dis_syncFramebufferState_full.txt`, `pseudoc_slot23.txt` — no new Ghidra run
+needed for the tracker/RT work.
+
+### Command tracker (ref 0x7800398) — decoded & ported
+
+- **Structure**: a u64-keyed hash table (cmdObj_ +0x270) of per-RT-pair
+  stats. Key (cmdVec_ +0x2d0) = `(slot4.field04 << 32) | slot0.field04`,
+  refreshed by syncFramebufferState when the RT dirty flag (+0x800) fires
+  (dis_syncFramebufferState_full 0x77f9cd8-0x77f9ce4: `orr x8, x9, x8, lsl
+  #32`).
+- **Per draw** (0x7800398): `drawCounter_++` (+0x148); TrackA (+0x249):
+  node lookup/create (0x77f6ba8), `switches (+0x14)++` when the key differs
+  from the memoised previous key (+0x258), `count (+0x10)++`, `weighted
+  += max(stride,1) * count` (+0x8; stride = max(+0x4284, 1) via cmp/csinc).
+  TrackB (+0x248): gated on +0x830 == +0x250 (writer undecoded), `countB
+  (+0x18)++`, `weightedB (+0x20) += max(stride,1)*count` via 0x77f5660/
+  0x77f648c. 0x77f5660 also manages GPU timer queries (glEndQuery 0x88bf) —
+  profiling-only, not ported.
+- **Port**: `RtStatsNode{key, weightedA, countA, switchesA, weightedB,
+  countB}` in `rtStats_` (std::unordered_map), `trackerKey_`/`trackerLastKey_`
+  mirror +0x2d0/+0x258. `recordDraw` now delegates to the full
+  `commandTracker` (single call per draw). Flags default off — no decoded
+  writer exists, same observable behaviour as a fresh reference process.
+- **Double-count fixed**: `D3D9Device::DrawIndexedPrimitive` called
+  `drawIndexedElements` (which tracks via recordDraw) AND `commandTracker`
+  explicitly — drawCounter_ incremented twice per indexed draw. The explicit
+  device call was removed; the ref calls the tracker from the renderer draw
+  path only.
+- **Flush heuristic ported** (0x77f9d58): on FBO binding change with
+  drawCounter_ >= 24 → glFlush + flushCount_++ (+0x23c) + counter reset, so
+  long unflushed batches never straddle an RT change. (+0x14c repurposed as
+  lastFboId_, its real role per the disassembly — the old "drawCounterBase_"
+  name was a misread.)
+
+### slot23/slot24 RT state machine (ref 0x77ed73c / 0x77edae8)
+
+- **Signature restored to the reference**: `slot23(rtIndex, field04, w20,
+  w24)`, `slot24(field04, w20, w24)` (interface + override + all device call
+  sites: SetRenderTarget, ColorFill (0, field04, w20), initHelper2/3).
+- **Per-slot state array ported**: `rtSlotStates_[5]` (ref +0x7c4, 5 slots x
+  12B field04/w20/w24); slot23 writes slots 0..3 (ref guard idx < 4), any
+  change sets `rtDirtyFlag_` (+0x800), consumed by syncFramebufferState
+  (tracker key refresh). initHelper2/3 now push the ref's four init binds
+  (slots 1/2/3 field04=0, then slot 0; ref's -1 backbuffer marker stays
+  normalised to 0 per F50).
+- **Skipped, documented non-critical**: the ref's depth-pool resolution
+  (+0x7a4, pool vectors +0x8b8/+0x8e8, 0x2c-byte entries) — the port binds
+  DS explicitly via slot24 and has no pool-handle indirection; and the
+  viewport/scissor recompute tail (Modified-UI-resolution scaling, +0x120/
+  +0x121/+0x124, scissor command 0xc11 via +0x4714) — the port owns viewport
+  via its slot5 path and bbW/bbH launch extras.
+- Main-screen value unchanged; tracker key now meaningful whenever the track
+  flags are ever enabled.
+
+### programCacheStart/preloadShaders (F62 refinement)
+
+- Stale `[TODO-PORT]` comment replaced with the decoded behaviour summary
+  (cache key from GLSL version + GL_RENDERER; GFX_SHADER_PRELOAD env gate;
+  thread count clamp(hw-2, 2, 6)).
+- **Bug fixed**: preloadShaders stored compiled programs as
+  `pipelineCache_[loaded] = prog` (sequential ints polluting the
+  pipelineId-keyed map). Results now go to a dedicated `preloadedPrograms_`
+  vector, freed in releaseGLResources.
+- The reference's .bin format remains undecoded (bodies of 0x783c028/
+  0x78395a0 are not in any local evidence file — only call sites in
+  functions-52696562796.txt). Until a Ghidra run covers them, precompiled
+  binaries cannot be consumed; the runtime compiles translated sources
+  (documented non-critical — performance only).
+
+### Drive-by fix
+
+- `applyVertexAttributes` returned `enableMask | (enableMaskHigh << 32)` on
+  a uint32_t — undefined behaviour (AArch64 masks the shift count to 0,
+  silently OR-ing the high word into the low one). D3D9 has <= 16 attribute
+  slots so the high word is always 0; now returns `enableMask` with the dead
+  high word documented.
+
+### Verification
+
+NDK-style syntax check clean (Termux clang++ -fsyntax-only, Khronos headers
+from the NDK sysroot via symlink dir): gles3_renderer.cpp, d3d9_device.cpp.
+Full build pending CI (sequential rule).
+
+### Still needing a Ghidra run (renderer)
+
+- `gfx::programCacheStart` 0x783c028 + `gfx::preloadShaders` 0x78395a0
+  bodies (shader-cache binary format).
+- drawTrackA_/drawTrackB_ (+0x249/+0x248) writers (config source?).
+- +0x250 writer (TrackB FBO-match gate).
+- applyVertexAttributes alternate path 0x7801830 (dis_7801830.txt +
+  pseudoc_7801830.txt exist locally — portable when needed).
+
+---
+
 
 

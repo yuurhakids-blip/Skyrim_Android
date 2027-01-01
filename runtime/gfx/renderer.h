@@ -255,17 +255,24 @@ public:
         (void)unit; (void)handle;
     }
 
-    /* [V] Slot 23 (0xb8): setRenderTarget(int target, int a, int b, int c).
-     * ST = 0x77ed73c (132L state). Reference calls: (1,0,0,0), (2,0,0,0),
-     * (3,0,0,0), (0,-1,0,0). */
-    virtual void slot23(int target, int a, int b, int c) {
-        (void)target; (void)a; (void)b; (void)c;
+    /* [V] Slot 23 (0xb8): setRenderTarget(rtIndex, field04, w20, w24).
+     * ST = 0x77ed73c (decoded: pseudoc_slot23.txt). Reference behaviour:
+     * per-slot 12-byte state array at +0x7c4 (field04/w20/w24, guarded
+     * idx < 4); any change sets the RT dirty flag +0x800; depth-pool
+     * resolution stores +0x7a4; viewport/scissor recompute tail.
+     * Reference calls: init (1,0,0,0),(2,0,0,0),(3,0,0,0),(0,-1,0,0);
+     * SetRenderTarget (idx, field04, w20, w24); ColorFill (0, field04, w20).
+     * Port convention: field04 carries the GL texture name (0 = backbuffer;
+     * the ref's -1 backbuffer marker was normalised to 0 in F50). */
+    virtual void slot23(int rtIndex, int field04, int w20, int w24) {
+        (void)rtIndex; (void)field04; (void)w20; (void)w24;
     }
 
-    /* [V] Slot 24 (0xc0): setDepthStencil(int a, int b, int c).
-     * ST = 0x77edae8 (96L state). Reference calls: (0,0,0) or (-1,0,0). */
-    virtual void slot24(int a, int b, int c) {
-        (void)a; (void)b; (void)c;
+    /* [V] Slot 24 (0xc0): setDepthStencil(field04, w20, w24).
+     * ST = 0x77edae8 (96L state). Reference calls: (0,0,0) or (-1,0,0).
+     * Port convention: field04 carries the DS GL texture name (0 = none). */
+    virtual void slot24(int field04, int w20, int w24) {
+        (void)field04; (void)w20; (void)w24;
     }
 
     /* [?] Slot 25 (0xc8): ST = 0x77edb38 (403L state/pipe func).
@@ -289,12 +296,12 @@ public:
     /* [?] Slot 30 (0xf0): ST = 0x77efc90 (89L). Ghidra argc=2. */
     virtual void slot30() {}
 
-    /* [P] Command tracker (ref FUN_07900398 at R2 0x7800398):
-     * Tracks draw calls with counter accumulation.
-     *   drawCounter_++ (param_1+0x148)
-     *   Flag-gated sub-counter updates based on drawTrackA_/drawTrackB_
-     *   drawCounterBase_++ 
-     *   Counter at +0x20 += drawStride_ * count
+    /* [P] Command tracker (ref 0x7800398, decoded F73):
+     * drawCounter_++ (+0x148); flag-gated per-RT-pair stats in a u64-keyed
+     * table (+0x270) keyed by packed slot0/slot4 field04 (+0x2d0):
+     *   TrackA (+0x249): count (+0x10)++, switches (+0x14)++ on key change,
+     *     weighted += max(stride,1) * count.
+     *   TrackB (+0x248): countB (+0x18)++, weightedB += max(stride,1)*count.
      * count = number of primitives drawn. */
     virtual void commandTracker(uint32_t count) {
         (void)count;

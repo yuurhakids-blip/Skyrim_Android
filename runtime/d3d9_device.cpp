@@ -704,8 +704,13 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
 inline void initHelper2_ResetState(D3D9Device* device) {
     if (!device || !device->renderer_) return;
 
-    // F50: reset RT/DS state to the backbuffer (slot23/slot24 store GL
-    // texture names; 0 = default framebuffer).
+    // F50/F73: reset RT/DS state to the backbuffer (slot23/slot24 store GL
+    // texture names; 0 = default framebuffer). Ref initHelper2 (FUN_078c9ab4)
+    // pushes slots 1/2/3 with field04=0 then slot 0 (ref uses -1 for the
+    // backbuffer marker; the port normalised it to 0 in F50).
+    device->renderer_->slot23(1, 0, 0, 0);
+    device->renderer_->slot23(2, 0, 0, 0);
+    device->renderer_->slot23(3, 0, 0, 0);
     device->renderer_->slot23(0, 0, 0, 0);
     device->renderer_->slot24(0, 0, 0);
 
@@ -729,6 +734,10 @@ inline void initHelper3_BindBackbuffer(D3D9Device* device) {
         }
     }
 
+    // F73: ref initHelper3 (FUN_078ca51c) pushes the same four slot binds.
+    device->renderer_->slot23(1, 0, 0, 0);
+    device->renderer_->slot23(2, 0, 0, 0);
+    device->renderer_->slot23(3, 0, 0, 0);
     device->renderer_->slot23(0, 0, 0, 0); // backbuffer
 
     if (device->bbWrapper_) {
@@ -1438,7 +1447,7 @@ HRESULT D3D9Device::SetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9* 
 
     if (!surf) {
         if (RenderTargetIndex != 0) return D3DERR_INVALIDCALL;
-        renderer_->slot23(0, 0, 0, 0); // backbuffer
+        renderer_->slot23((int)RenderTargetIndex, 0, 0, 0); // backbuffer
         if (rtCache_[0]) { rtCache_[0]->Release(); rtCache_[0] = nullptr; }
         rtDirty_ |= 1;
         return D3D_OK;
@@ -1450,8 +1459,10 @@ HRESULT D3D9Device::SetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9* 
     if (rtCache_[RenderTargetIndex]) rtCache_[RenderTargetIndex]->Release();
     rtCache_[RenderTargetIndex] = host;
 
+    // F73: ref signature (rtIndex, field04, w20, w24); field04 carries the
+    // surface's GL texture name (0 = backbuffer marker).
     uint32_t rtName = (surf->glTexture && !surf->isBackbuffer) ? surf->glTexture : 0;
-    renderer_->slot23((int)rtName, 0, 0, 0);
+    renderer_->slot23((int)RenderTargetIndex, (int)rtName, 0, 0);
     rtDirty_ |= 1;
     return D3D_OK;
 }
@@ -1559,9 +1570,13 @@ HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                           : GL_UNSIGNED_SHORT;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_->glBuffer());
     auto* gles = static_cast<gfx::GLES3Renderer*>(renderer_);
+    // F73: the command tracker runs inside the renderer draw path
+    // (drawIndexedElements -> recordDraw -> commandTracker), exactly once
+    // per draw — matching the ref where 0x7800398 is called from the
+    // renderer's slot55 draw function. The previous explicit
+    // commandTracker() call here double-counted and was removed.
     gles->drawIndexedElements((int)PrimitiveType, (int)startIndex,
                               (int)primCount, (int)BaseVertexIndex, 0, 0);
-    gles->commandTracker(primCount);
     return D3D_OK;
 }
 
@@ -2132,11 +2147,13 @@ HRESULT D3D9Device::ColorFill(IDirect3DSurface9* pSurface, const RECT* pRect,
         r.height = (int32_t)surf->height;
     }
 
+    // F73: ref ColorFill (0x77cc83c) binds the target via slot23(0, field04,
+    // w20) and restores the previous RT afterwards.
     D3D9SurfaceWrapper* prevRt = rtCache_[0];
-    renderer_->slot23((int)surf->glTexture, 0, 0, 0);
+    renderer_->slot23(0, (int)surf->glTexture, 0, 0);
     renderer_->slot12(1, c, 1.0f, 0, &r, 1);
     if (prevRt && prevRt->surface() && prevRt->surface()->glTexture) {
-        renderer_->slot23((int)prevRt->surface()->glTexture, 0, 0, 0);
+        renderer_->slot23(0, (int)prevRt->surface()->glTexture, 0, 0);
     } else {
         renderer_->slot23(0, 0, 0, 0);
     }

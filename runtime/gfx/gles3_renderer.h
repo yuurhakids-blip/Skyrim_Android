@@ -75,8 +75,8 @@ public:
     void slot20(unsigned textureHandle) override;
     void slot21(unsigned unit, uint32_t type, uint32_t value) override;
     void slot22(unsigned unit, unsigned handle) override;
-    void slot23(int target, int a, int b, int c) override;
-    void slot24(int a, int b, int c) override;
+    void slot23(int rtIndex, int field04, int w20, int w24) override;
+    void slot24(int field04, int w20, int w24) override;
     unsigned createProgramFromSources(const char* vsSource,
                                       const char* fsSource,
                                       const AttribBinding* bindings,
@@ -139,7 +139,8 @@ public:
     void drawIndexedElements(int primitiveType, int startIndex, int primCount,
                              int baseVertexIndex, int instanceCount,
                              int flags);
-    void commandTracker(uint32_t count);
+    void commandTracker(uint32_t count) override;
+    void updateTrackBStats(); /* F73: ref 0x77f5660 TrackB node update */
 
     /* Port-owned shader cache state */
     unsigned programCacheKey_ = 0;              /* shader cache key */
@@ -148,6 +149,12 @@ public:
     /* Port-owned pipeline cache. Not aliased to the 0.60.4 FBO cache at
      * reference this+0x830; that cache has separate, unported ownership. */
     std::unordered_map<unsigned, unsigned> pipelineCache_;
+
+    /* F73: GL programs compiled by preloadShaders' best-effort scan of
+     * <game>/shaders/cache (kept separate from pipelineCache_, which is
+     * keyed by pipelineId and holds GL pipeline objects). Freed in
+     * releaseGLResources. */
+    std::vector<unsigned> preloadedPrograms_;
 
 private:
     /* ------------------------------------------------------------------
@@ -404,18 +411,36 @@ private:
     uint32_t textureStageStates_[20][16];         /* +0xb78, per-stage D3DTSS_* values */
     std::unordered_map<uint64_t, unsigned> samplerCache_; /* +0xc38 */
 
-    /* ---- draw command tracker (0x7800398) ---- */
-    uint32_t drawCounter_ = 0;                    /* +0x148 */
-    uint32_t drawCounterBase_ = 0;                /* +0x14c */
+    /* ---- draw command tracker (ref 0x7800398, decoded dis_7800398.txt /
+     * dis_77f5660.txt / dis_77f6ba8.txt) ----
+     * Reference: a u64-keyed hash table (cmdObj_ +0x270) of per-RT-pair
+     * stats. The key (cmdVec_ +0x2d0) is (slot4.field04 << 32) |
+     * slot0.field04, refreshed by syncFramebufferState whenever the RT
+     * dirty flag (+0x800) is set. Per draw: drawCounter_ (+0x148)++;
+     * TrackA (+0x249) updates the node — count (+0x10)++, switches (+0x14)++
+     * when the key changed since the last draw (memoised at +0x258), and
+     * weighted += max(stride,1) * count; TrackB (+0x248) additionally
+     * counts draws whose FBO cache entry matches +0x250 (count +0x18++,
+     * weighted +0x20 += max(stride,1) * count). The flags' writers are not
+     * decoded; they default off, exactly like a fresh reference process. */
+    struct RtStatsNode {
+        uint64_t key = 0;
+        uint64_t weightedA = 0;   /* TrackA weighted primitive counter */
+        uint32_t countA = 0;      /* +0x10: draws for this RT pair */
+        uint32_t switchesA = 0;   /* +0x14: key re-binds after another key */
+        uint64_t weightedB = 0;   /* TrackB weighted primitive counter */
+        uint32_t countB = 0;      /* +0x18: TrackB draws */
+    };
+    std::unordered_map<uint64_t, RtStatsNode> rtStats_; /* ref cmdObj_ +0x270 */
+    uint64_t trackerKey_ = 0;     /* ref +0x2d0: packed slot0/slot4 field04 */
+    uint64_t trackerLastKey_ = 0; /* ref +0x258: memoised previous key */
+    uint32_t drawCounter_ = 0;                    /* +0x148: draws since last flush */
+    uint32_t lastFboId_ = 0;                      /* +0x14c: FBO id at last sync (flush heuristic) */
     void* drawTrackerLast_ = nullptr;             /* +0x150 */
     bool drawTrackA_ = false;                     /* +0x249 */
     bool drawTrackB_ = false;                     /* +0x248 */
     uint32_t drawStride_ = 0;                     /* +0x4284 */
     uint32_t flushCount_ = 0;                     /* +0x23c */
-    uint32_t drawAccumulatedPrimitives_ = 0;      /* accumulated primitive count from command tracker */
-    void* cmdVec_ = nullptr;                      /* +0x2d0 */
-    void* cmdObj_ = nullptr;                      /* +0x270 */
-    void* rtFields_[5] = {nullptr};               /* +0x7c4..0x7f4 (RT ids) */
     uint32_t rtCounter_ = 0;                      /* +0x22c */
 
     /* ---- UBO ring/fence (ref 0x78f97fc / FUN_078f97fc) ---- */
@@ -440,16 +465,27 @@ private:
     };
     std::vector<FboEntry> fboCache_;              /* FBO cache */
     uint32_t currentFbo_ = 0;                     /* currently bound FBO */
-    /* F50: explicit render-target state driven by the device via slot23/24
-     * (ref: device SetRenderTarget FUN_077cccb0 -> renderer vtable 0xb8;
-     * SetDepthStencilSurface FUN_077ccefc -> vtable 0xc0). GL texture names
-     * owned by device surfaces; 0 = default framebuffer / no attachment.
-     * Ref slot23 actually takes (rtIndex, glName, wrapperField20,
-     * wrapperField24) and coordinates a per-slot state array (+0x7c4) +
-     * texture-pool lookups; the port collapses this to the single current
-     * RT/DS name (observably identical for the device-driven flow). */
-    uint32_t rtGlName_ = 0;                       /* color RT texture name */
+    /* F50/F73: explicit render-target state driven by the device via
+     * slot23/24 (ref: device SetRenderTarget FUN_077cccb0 -> renderer
+     * vtable 0xb8; SetDepthStencilSurface FUN_077ccefc -> vtable 0xc0).
+     * GL texture names owned by device surfaces; 0 = default framebuffer /
+     * no attachment. slot23 now mirrors the ref signature (rtIndex,
+     * field04, w20, w24) and keeps the ref's per-slot state array
+     * (+0x7c4, 5 slots x 12B) with change detection feeding the +0x800
+     * dirty flag; the tracker key packs slot0/slot4 field04 (decoded in
+     * F73). The ref's texture-pool depth resolution (+0x7a4) and the
+     * viewport/scissor recompute tail are not needed in the port's
+     * device-driven flow (viewport is owned by the port's slot5 path, DS
+     * is bound explicitly by the device) — documented non-critical. */
+    uint32_t rtGlName_ = 0;                       /* color RT texture name (slot0) */
     uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
+    struct RtSlotState {
+        int32_t field04 = 0;  /* +0x7c4 + slot*0xc */
+        int32_t w20 = 0;      /* +0x7c8 */
+        int32_t w24 = 0;      /* +0x7cc */
+    };
+    RtSlotState rtSlotStates_[5];                 /* +0x7c4..0x7f4+0xc */
+    bool rtDirtyFlag_ = false;                    /* +0x800 */
 
     /* F58: index buffer state for slot55 draws. Ref keeps bound index
      * buffer name/type at renderer level; device sets via SetIndices. */

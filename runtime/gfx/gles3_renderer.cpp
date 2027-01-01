@@ -107,10 +107,17 @@ bool formatIsDepth(unsigned fmt) {
 int glslClipMode() { return g_clipMode; }
 void glslSetClipMode(int mode) { g_clipMode = mode; }
 
-/* [TODO-PORT] R2 0x783c028 programCacheStart / R2 0x78395a0 preloadShaders:
- * shader cache persistence and preload worker pool land with the shader
- * translation path (roadmap phase 3). The reference calls them from
- * CreateDevice; a no-op here preserves the Phase-1 device lifecycle. */
+/* R2 0x783c028 programCacheStart / R2 0x78395a0 preloadShaders (F62,
+ * refined F73). The reference calls both from CreateDevice: programCacheStart
+ * builds the shader-cache key (GLSL version + GL_RENDERER); if
+ * getenv("GFX_SHADER_PRELOAD") is set, preloadShaders(game_dir, threads)
+ * warms the cache from <game_dir>/shaders/cache with a worker pool
+ * (threads = clamp(hw_concurrency-2, 2, 6)). The port owns its implementation:
+ * the cache key is computed and stored, and the preload scan compiles
+ * best-effort (the reference's .bin format is undecoded — a Ghidra run on
+ * 0x78395a0 is needed for the exact format; until then precompiled binaries
+ * cannot be consumed and the runtime compiles translated sources instead,
+ * documented non-critical). */
 void programCacheStart(Renderer* renderer) {
     auto* gles = static_cast<GLES3Renderer*>(renderer);
     if (!gles) return;
@@ -190,12 +197,17 @@ void preloadShaders(Renderer* renderer, const char* gameDir, int threads) {
         fread(fsData.data(), 1, fsSize, fsF);
         fclose(fsF);
 
-        // Compile and cache the program
+        // Best-effort compile. The reference's .bin format is not decoded
+        // (needs a Ghidra run on 0x78395a0), so binary contents are passed
+        // as NUL-terminated source and truncated at the first NUL — real
+        // binaries will fail to compile here until the format is known.
+        // Results are kept in preloadedPrograms_ (NOT pipelineCache_, which
+        // is keyed by pipelineId and holds GL pipeline objects).
         unsigned prog = gles->createProgramFromSources(
             (const char*)vsData.data(), (const char*)fsData.data(),
             nullptr, 0);
         if (prog) {
-            gles->pipelineCache_[loaded] = prog;
+            gles->preloadedPrograms_.push_back(prog);
             loaded++;
         }
     }
@@ -341,6 +353,9 @@ void GLES3Renderer::releaseGLResources() {
             if (fence.sync) glDeleteSync(fence.sync);
         }
         uboFenceRing_.clear();
+
+        for (unsigned p : preloadedPrograms_) glDeleteProgram(p);
+        preloadedPrograms_.clear();
 
         programs_.clear();
         pipelinePrograms_.clear();
@@ -874,34 +889,56 @@ void GLES3Renderer::drawIndexedElements(int primitiveType, int startIndex,
     }
 }
 
-// Command tracker (ref FUN_07900398 at R2 0x7800398):
-//   drawCounter_++ (param_1+0x148)
-//   Flag-gated sub-counter updates based on drawTrackA_/drawTrackB_
-//   drawCounterBase_++
-//   Counter at renderer+0x20 += drawStride_ * count
-// count = number of primitives drawn. Port: simplified version that tracks
-// draw counts without the full cmdVec_/cmdObj_ infrastructure (undecoded).
+// Command tracker (ref 0x7800398, decoded dis_7800398.txt + dis_77f5660.txt
+// + dis_77f6ba8.txt). count = number of primitives drawn.
+//   drawCounter_++ (+0x148)
+//   TrackA (+0x249): look up the node for trackerKey_ in the u64-keyed
+//     table (+0x270); if the key differs from the memoised previous key
+//     (+0x258): switches (+0x14)++ and memoise; count (+0x10)++;
+//     weighted += max(stride,1) * count.
+//   else TrackB (+0x248): ref gates on the FBO cache entry matching +0x250
+//     (undecoded writer; port updates whenever enabled): countB (+0x18)++;
+//     weightedB += max(stride,1) * count.
+// The key itself is refreshed by syncFramebufferState when the RT dirty
+// flag fires (packed slot0/slot4 field04). The track flags default off in
+// a fresh process and their writers are not decoded — the structure is in
+// place and activates if the reference ever enables them.
 void GLES3Renderer::commandTracker(uint32_t count) {
-    drawCounter_++;
-
-    if (!drawTrackA_) {
-        if (!drawTrackB_) return;
-        if (rtFields_[4] != rtFields_[5]) return;
-        // Ref path: FUN_078f5660(cmdVec_, cmdObj_) — undecoded internals.
-        // Port: simplified counter increment.
-    } else {
-        // Ref path: FUN_078f6ba8(cmdObj_, cmdVec_) — undecoded internals.
-        // Port: simplified counter increment.
-    }
-
-    drawCounterBase_++;
+    drawCounter_++; /* +0x148 */
 
     uint32_t stride = drawStride_;
-    if (stride < 2) stride = 1;
+    if (stride < 2) stride = 1; /* ref: cmp #1; csinc -> max(stride,1) */
 
-    // Ref: *(long *)(renderer + 0x20) += drawStride_ * count
-    // Port: track accumulated primitive count
-    drawAccumulatedPrimitives_ += stride * count;
+    if (drawTrackA_) {
+        RtStatsNode& n = rtStats_[trackerKey_];
+        n.key = trackerKey_;
+        if (trackerKey_ != trackerLastKey_) {
+            n.switchesA++;                /* +0x14 */
+            trackerLastKey_ = trackerKey_; /* +0x258 */
+        }
+        n.countA++;                        /* +0x10 */
+        n.weightedA += (uint64_t)stride * count; /* +0x8 */
+    } else if (drawTrackB_) {
+        // Ref gates the per-draw TrackB update on +0x830 == +0x250 (FBO
+        // cache entry stability); +0x250's writer is not decoded, so the
+        // port updates whenever TrackB is enabled (documented approx).
+        RtStatsNode& n = rtStats_[trackerKey_];
+        n.key = trackerKey_;
+        n.countB++;                        /* +0x18 */
+        n.weightedB += (uint64_t)stride * count; /* +0x20 */
+    }
+}
+
+// TrackB stats update invoked from syncFramebufferState when the RT dirty
+// flag fires (ref 0x77f5660 call site at 0x77f9cec). The reference helper
+// manages GPU timer queries (glEndQuery 0x88bf) around the node update; the
+// query plumbing is profiling-only and the track flags are never set by any
+// decoded writer, so the port keeps the observable counter effect only.
+void GLES3Renderer::updateTrackBStats() {
+    if (!drawTrackB_) return;
+    RtStatsNode& n = rtStats_[trackerKey_];
+    n.key = trackerKey_;
+    n.countB++;
 }
 
 // Port-owned surface blit (F52): StretchRect GPU->GPU. Temp read/write
@@ -1083,23 +1120,41 @@ void GLES3Renderer::slot12(unsigned mask, const float* color, float z,
     }
 }
 
-// Slot 23: set render target. Ref device callers pass (rtIndex, glName,
-// wrapperField20, wrapperField24) — FUN_077cccb0 (SetRenderTarget) and
-// FUN_077cc83c (ColorFill). The ref coordinates a per-slot state array
-// (+0x7c4) + texture-pool lookups; the port collapses this to the single
-// current RT name (device-driven flow makes them equivalent). FBO binding
-// happens in syncFramebufferState at draw time (ref +0x830 FBO cache).
-void GLES3Renderer::slot23(int target, int a, int b, int c) {
-    (void)a; (void)b; (void)c;
-    rtGlName_ = (uint32_t)target;
+// Slot 23 (ref 0x77ed73c, decoded pseudoc_slot23.txt): set render target.
+// Ref signature (rtIndex, field04, w20, w24); device callers:
+// FUN_077cccb0 (SetRenderTarget) passes (idx, field04, w20, w24),
+// FUN_077cc83c (ColorFill) passes (0, field04, w20). Ref behaviour:
+//   - per-slot 12-byte state array at +0x7c4 (guarded idx < 4); any change
+//     of (field04, w20, w24) sets the RT dirty flag +0x800 = 1;
+//   - depth-pool resolution stores +0x7a4 (skipped: the port binds DS
+//     explicitly via slot24 and has no pool-handle indirection);
+//   - viewport/scissor recompute tail for the Modified-UI-resolution
+//     feature (skipped: the port owns viewport scaling via its slot5 path
+//     and the bbW/bbH launch extras; documented non-critical).
+// Port convention: field04 carries the GL texture name (0 = backbuffer;
+// the ref's -1 marker was normalised in F50). Slot 0 additionally drives
+// rtGlName_ for syncFramebufferState. FBO binding happens at draw time.
+void GLES3Renderer::slot23(int rtIndex, int field04, int w20, int w24) {
+    if (rtIndex >= 0 && rtIndex < 4) {
+        RtSlotState& s = rtSlotStates_[rtIndex];
+        if (s.field04 != field04 || s.w20 != w20 || s.w24 != w24) {
+            s.field04 = field04;
+            s.w20 = w20;
+            s.w24 = w24;
+            rtDirtyFlag_ = true; /* ref +0x800 */
+        }
+    }
+    if (rtIndex == 0) {
+        rtGlName_ = (uint32_t)field04;
+    }
 }
 
-// Slot 24 (0x77edae8): setDepthStencil. Reference device caller
-// FUN_077ccefc passes the DS surface's field04 (GL texture name; 0 =
-// none/backbuffer depth).
-void GLES3Renderer::slot24(int a, int b, int c) {
-    (void)b; (void)c;
-    dsGlName_ = (uint32_t)a;
+// Slot 24 (0x77edae8): setDepthStencil(field04, w20, w24). Reference device
+// caller FUN_077ccefc passes the DS surface's field04 (GL texture name;
+// 0 = none/backbuffer depth). w20/w24 accepted for signature parity.
+void GLES3Renderer::slot24(int field04, int w20, int w24) {
+    (void)w20; (void)w24;
+    dsGlName_ = (uint32_t)field04;
 }
 
 // ---------------------------------------------------------------------------
@@ -1937,7 +1992,13 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
     }
 
     attribEnableMask_ = enableMask;
-    return enableMask | (enableMaskHigh << 32);
+    // F73 fix: the ref returns a 64-bit enable mask; the port's return is
+    // unsigned and D3D9 has <= 16 attribute slots, so the high word is
+    // always 0 and unreachable. The previous "(enableMaskHigh << 32)" was
+    // undefined behaviour (32-bit shift by 32; AArch64 masks the count to
+    // 0, silently OR-ing the high word into the low one).
+    (void)enableMaskHigh;
+    return enableMask;
 }
 
 // ---------------------------------------------------------------------------
@@ -1970,6 +2031,24 @@ void GLES3Renderer::postApplyProgram(ProgramEntry& e, unsigned mask) {
 // GL_DEPTH_STENCIL_ATTACHMENT for DEPTH24_STENCIL8/DEPTH32F_STENCIL8
 // textures (GLES requires the stencil-capable target for those).
 void GLES3Renderer::syncFramebufferState() {
+    // F73: reference head (0x77f9ca8): when the RT dirty flag (+0x800, set
+    // by slot23 on any per-slot state change) is up, clear it and refresh
+    // the command-tracker key from the packed slot0/slot4 field04 pair.
+    // TrackB additionally runs its stats update here (ref 0x77f5660 call at
+    // 0x77f9cec, gated on +0x830 == +0x250 — undecoded writer, so the port
+    // runs it whenever TrackB is enabled).
+    if (rtDirtyFlag_) {
+        rtDirtyFlag_ = false;
+        if (drawTrackB_) {
+            trackerKey_ = ((uint64_t)(uint32_t)rtSlotStates_[4].field04 << 32) |
+                          (uint32_t)rtSlotStates_[0].field04;
+            updateTrackBStats();
+        } else if (drawTrackA_) {
+            trackerKey_ = ((uint64_t)(uint32_t)rtSlotStates_[4].field04 << 32) |
+                          (uint32_t)rtSlotStates_[0].field04;
+        }
+    }
+
     uint32_t wantFbo = 0;
 
     if (rtGlName_ != 0) {
@@ -2021,8 +2100,19 @@ void GLES3Renderer::syncFramebufferState() {
     }
 
     if (currentFbo_ != wantFbo) {
+        // F73: reference flush heuristic (0x77f9d58): when 24+ draws have
+        // accumulated since the last flush, glFlush before switching FBOs
+        // so a long unflushed batch never straddles an RT change; reset the
+        // draw counter. (The ref additionally compares +0x14c/+0x150 FBO-id
+        // bookkeeping; the port's binding-change gate captures the effect.)
+        if (drawCounter_ >= 24) {
+            glFlush();
+            flushCount_++; /* +0x23c */
+            drawCounter_ = 0;
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, wantFbo);
         currentFbo_ = wantFbo;
+        lastFboId_ = wantFbo; /* +0x14c */
     }
 }
 
@@ -2170,17 +2260,14 @@ void GLES3Renderer::applyDrawState(ProgramEntry& e, unsigned mask) {
 }
 
 // ---------------------------------------------------------------------------
-// recordDraw (ref 0x7800398) — ++drawCounter_ (+0x148) is exact. The command
-// tracker branches (flags +0x248/+0x249, objects +0x270/+0x2d0, helpers
-// 0x77f6ba8/0x77f68e8/0x77f5660/0x77f648c) are profiling-only and gated by
-// flags set in the not-yet-ported initialize path; their verified field effects
-// (tracker byteOffset += max(1, stride)*count, drawCount++, conditional
-// field14++) are recorded here for when those helpers are reconstructed.
+// recordDraw (ref 0x7800398) — the renderer-internal per-draw hook. F73:
+// delegates to the fully decoded commandTracker (u64-keyed per-RT-pair
+// stats, TrackA/TrackB paths). The track flags (+0x248/+0x249) have no
+// decoded writer and default off, so the observable effect stays
+// ++drawCounter_ until the reference's initialize path enables them.
 // ---------------------------------------------------------------------------
 void GLES3Renderer::recordDraw(unsigned count) {
-    ++drawCounter_; // +0x148
-    // [TODO-PORT] command tracker (drawTrackA_/drawTrackB_). Disabled until the
-    // initialize path sets +0x248/+0x249.
+    commandTracker(count);
 }
 
 } // namespace gfx
