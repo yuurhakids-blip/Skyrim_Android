@@ -276,6 +276,33 @@ public:
         (void)index; (void)a; (void)b; (void)c;
     }
 
+    /* ---- Port-owned pool helpers (F49) ----
+     * Not reference vtable slots. Simplified equivalents of ref slot13
+     * (0x77ebf1c VB pool insert), slot14 (0x77ec0d4 update) and slot29
+     * (0x77ef918 decl pool insert, FUN_078cfbb8 device path). The device
+     * side owns GL name creation; the renderer pool only resolves handles
+     * for applyVertexAttributes (0x77ffd50). Handles are 1-based indexes
+     * into the regular pools; deleted handles are retired (no free-list
+     * reuse like ref +0xd20/+0xd70) — non-critical difference. */
+    virtual unsigned registerVBPool(uint32_t glName, unsigned size,
+                                    bool dynamic) {
+        (void)glName; (void)size; (void)dynamic; return 0;
+    }
+    virtual void retireVBPool(unsigned handle) { (void)handle; }
+    virtual unsigned registerDeclPool(const void* attribs, unsigned count) {
+        (void)attribs; (void)count; return 0;
+    }
+    virtual void retireDeclPool(unsigned handle) { (void)handle; }
+
+    /* [P] Port-owned indexed draw (F49): minimal glDrawElements path for
+     * D3D9Device::DrawIndexedPrimitive. startOffset = element byte offset.
+     * Full ref slot55 (0x77f1ab4: BaseVertex/instanced variants + command
+     * tracker) stays TODO. */
+    virtual void drawIndexed(int mode, unsigned startOffset, unsigned count,
+                             unsigned glIndexType) {
+        (void)mode; (void)startOffset; (void)count; (void)glIndexType;
+    }
+
     /* [V] Slot 33 (0x108): ST = 0x77efe6c: this+0xe00 = arg1;
      * *(u8*)(this+0xe04) = arg2. */
     virtual void setVertexState(unsigned value, bool flag) {

@@ -1137,3 +1137,155 @@ Format: `<touch> <nintendo> <noanalog>` (three ints). Read by `port_opt("touch",
 - [x] Nordic theme: all widgets from `lib/src/theme.dart` match mockup tokens/layout
 - [x] Fonts: bundled Cinzel (wght 600) + Jost (wght 400/500) variable TTFs
 
+
+---
+
+## F49 — Batch 1 geometry: COM vtable fix + CreateVertexDeclaration + pool wiring (2027-01-01)
+
+### Evidence (0.60.4, R2 addresses; Ghidra = R2 + 0x100000)
+
+Device vtable slots (base R2 0x79f3f08, 119 slots — shim table
+`vt_IDirect3DDevice9` in d3d9_bridge_gen.cpp is exact vtable order):
+
+| Slot | Function | Ref addr | Decompiled |
+|------|----------|----------|------------|
+| 26 | CreateVertexBuffer | 0x77cb9d0 | r2 pdf (wrapper 0x88 bytes) |
+| 27 | CreateIndexBuffer | — | (same pattern) |
+| 86 | CreateVertexDeclaration | 0x77cfbb8 | functions-52709775102.txt:3542 |
+| 87 | SetVertexDeclaration | 0x77cffc8 | functions-52709775102.txt:3778 |
+| 88 | GetVertexDeclaration | 0x77d0078 | functions-52709775102.txt:3824 |
+
+Renderer (GLES3) internal evidence:
+
+- **slot13** 0x77ebf1c (pseudoc_slot13.txt): VB create — glGenBuffers +
+  0x40-byte BufferRecord pool insert at +0xd08; handle = 1-based index or
+  +0xC0000000 pipeline space; free list +0xd20; UBO staging +0x2d8..+0x308.
+- **slot14** 0x77ec0d4 (pseudoc_slot14.txt): VB update/evict — resolve
+  handle→record, glDeleteBuffers old name, re-upload, free-list bookkeeping.
+- **slot29** 0x77ef918 (pseudoc_slot29.txt): decl pool insert —
+  handle = `++*(u32*)(this+0x318)`; 0x20-byte VertexDeclRecord
+  {attribsBegin@0x00, attribsEnd@0x08, capEnd@0x10, handle@0x18} inserted
+  into declPoolRegular_ (+0xd58, stride 0x20); free list +0xd70.
+- **FUN_078cfbb8** CreateVertexDeclaration (device side):
+  1. null elements/declaration → 0x8876086c (D3DERR_INVALIDCALL).
+  2. Alloc 0x60 object: vtable 0x79fec8@0x00, refCount=1@0x08, device@0x10,
+     element vector@0x18, poolHandle@0x30, attribute vector@0x38,
+     magic 0x0202020202020202@0x54.
+  3. Loop `while ((int16)elem.Stream != 0xFF) elem += 8`: push raw element;
+     if `elem.Type < 0x11` push 8-byte attribute record:
+     `{u8 Stream, 0, u16 Offset LE, s8 formatTable[Type], u8 Usage(elem[6]),
+     u8 UsageIndex(elem[7]), 0}`.
+  4. Append terminator element 0x11000000ff ({Stream=0xFF, Type=0x11}).
+  5. `handle = renderer_vtable[29](renderer, attribs.begin, attribs.count)`
+     → stored at decl+0x30. Return 0.
+- **FUN_078cffc8** SetVertexDeclaration: AddRef new, Release old, store
+  device+0x2e28 (normal) / pipeline device+0x2dc8, clear +0x2e30 dirty.
+  Does NOT touch renderer +0xdf8 directly (propagation happens deeper in
+  the draw path; port syncs at SetVertexDeclaration — observably identical).
+- **FUN_078d0078** GetVertexDeclaration: returns device+0x2e28 with AddRef.
+
+### Port SDK layout (confirmed against reference reads)
+
+`D3DVERTEXELEMENT9` in `dxvk/include/native/directx/d3d9types.h` is the
+port's custom layout — **not** the MS SDK one:
+`{WORD Stream; WORD Offset; BYTE Type; BYTE Method; BYTE Usage; BYTE UsageIndex;}`
+(8 bytes). Terminator = Stream 0xFF. `D3DDECLTYPE` is renumbered
+FLOAT1=0..FLOAT16_4=16. Reference reads (+0 stream/terminator, +2 offset,
++4 type byte, +6/+7 usage/usageIndex) match this layout exactly.
+
+### formatTable + format switch (verified 1:1)
+
+- **formatTable[17]** @ R2 0x4a7a85 (Type→renderer formatCode):
+  `{0,1,2,3,4,5,7,8,6,9,10,11,12,13,14,15,16}` (6↔8 swap = SHORT2↔UBYTE4N).
+- **formatCode→GL switch** — ref main path 0x77ffd50 jump table @0x4a7bb0
+  (17 byte entries, base 0x77fffe0, ×4) + alternate FUN_07901830:
+  | code | size | type | norm | D3DDECLTYPE |
+  |------|------|------|------|-------------|
+  | 0 | 1 | FLOAT | 0 | FLOAT1 |
+  | 1 | 2 | FLOAT | 0 | FLOAT2 |
+  | 2 | 3 | FLOAT | 0 | FLOAT3 |
+  | 3 | 4 | FLOAT | 0 | FLOAT4 |
+  | 4 | bgraVtx?0x80e1:4 | UBYTE | 1 | D3DCOLOR |
+  | 5 | 4 | UBYTE | 0 | UBYTE4 |
+  | 6 | 4 | UBYTE | 1 | UBYTE4N |
+  | 7 | 2 | SHORT | 0 | SHORT2 |
+  | 8 | 4 | SHORT | 0 | SHORT4 |
+  | 9 | 2 | SHORT | 1 | SHORT2N |
+  | 10 | 4 | SHORT | 1 | SHORT4N |
+  | 11 | 2 | USHORT | 1 | USHORT2N |
+  | 12 | 4 | USHORT | 1 | USHORT4N |
+  | 13 | 4 | 0x8368 UINT_2_10_10_10_REV | 0 | UDEC3 |
+  | 14 | 4 | 0x8d9f INT_2_10_10_10_REV | 1 | DEC3N |
+  | 15 | 2 | 0x140b HALF | 0 | FLOAT16_2 |
+  | 16 | 4 | HALF | 0 | FLOAT16_4 |
+  | def | 4 | FLOAT | 0 | — |
+- Case-4 quirk: `driverInfo+0x144` (bgraVtx cap, roadmap line ~322) set →
+  ref passes size 0x80e1 (vendor enum → GL_INVALID_VALUE on standard GLES).
+  Our driverInfo_ cap bytes are still unpopulated (=0) so size 4 applies.
+  **TODO Phase 2**: populate driverInfo_ +0x140..+0x148 caps.
+- Prior port switch was wrong for codes 5,6,7,8,9,10,11,12,13,14,15,16
+  (GL_BYTE/HALF/USHORT mixes, 13/14 reversed) — **fixed** to the table above.
+- Prior port read stream base offset as u64 at state+4 (smearing stride into
+  high half) — ref reads u32 (FUN_07901830 `*(uint*)(param_3+idx*0xc+4)`) —
+  **fixed**.
+
+### CRITICAL ABI fix: host COM wrappers need real vtables
+
+Bridge shims make **host virtual calls** on wrapped objects
+(`buffer_lock` in d3d9_bridge.cpp calls `b->GetDesc/b->Lock`; texture/surface
+shims call `t->GetLevelDesc`, `s->LockRect`, etc). F48's plain-struct
+`D3D9VertexBuffer`/`D3D9IndexBuffer` (and the shader objects, and
+`D3D9TextureWrapper` with its never-assigned `vtable` field) would crash on
+the first such call. F49 replaces VB/IB with classes deriving the real
+`IDirect3DVertexBuffer9`/`IDirect3DIndexBuffer9` and adds
+`D3D9VertexDecl : IDirect3DVertexDeclaration9`. **Same latent bug remains
+for D3D9VertexShader/D3D9PixelShader/D3D9TextureWrapper/D3D9SurfaceWrapper —
+fix in the texture/shader batches.**
+
+### Design decisions
+
+- GL names created device-side (F48 ownership); renderer pools
+  (`registerVBPool`/`registerDeclPool`, port-owned helpers in renderer.h,
+  not reference slots) resolve handles for applyVertexAttributes.
+- `SetStreamSource` forwards `{vbHandle, offset, stride}` via existing
+  `setVertexAttribDesc` (slot 32, +0xe08 12-byte stream state) — the exact
+  state block applyVertexAttributes consumes.
+- `SetVertexDeclaration` syncs `setVertexDecl(handle)` (ref propagates
+  deeper; observably identical).
+- Refcounting: Create* returns initial ref to caller, device list holds +1;
+  Set* bindings AddRef/Release; Get* return with AddRef (standard D3D9;
+  bridge wraps without adding refs).
+- `DrawIndexedPrimitive` now binds the IB GL buffer and calls port-owned
+  `drawIndexed` (glDrawElements with elem-size offset). Ref slot55 (0x77f1ab4:
+  BaseVertex/instanced variants + command tracker 0x7800398) stays TODO.
+  BaseVertexIndex ignored (default vertex fetch).
+- Element count guard: >64 elements → INVALIDCALL (ref loops unbounded to
+  terminator; defensive cap, game never exceeds).
+
+### Non-critical differences vs reference (documented)
+
+1. No VB/decl free-list reuse (ref +0xd20/+0xd70): retired handles stay
+   retired; pool indexes stable. VRAM held until device teardown instead of
+   per-wrapper free (ref frees via slot14 eviction path).
+2. No UBO staging (+0x2d8..+0x308) / eviction in VB pool — direct
+   glBufferData at create + glMapBufferRange at Lock.
+3. Decl handle propagation at SetVertexDeclaration instead of draw-time
+   (same observable behavior).
+4. VB wrapper lacks ref's system-memory staging buffer (ref 0x38 ptr) —
+   Lock maps the GL buffer directly.
+
+### Verification
+
+- Syntax-check via NDK r27 clang++ (aarch64-linux-android21, -std=c++17):
+  d3d9_device.cpp, gles3_renderer.cpp, d3d9_bridge.cpp, d3d9_shader.cpp,
+  d3d9_bcemu.cpp — all clean (only pre-existing -Wswitch warnings).
+- Runtime verification pending game data (blocked: no Skyrim.esm/BSA).
+
+### Remaining Batch 1 items (next)
+
+- [ ] CreateRenderTarget / CreateDepthStencilSurface (fboCache_/FboEntry)
+- [ ] StretchRect / ColorFill / UpdateSurface / UpdateTexture
+- [ ] GetRenderTargetData / GetFrontBufferData
+- [ ] Texture/surface/shader wrapper vtable fixes (same ABI class as F49)
+- [ ] driverInfo_ capability bytes +0x140..+0x148 population (Phase 2 TODO)
+- [ ] slot55 full fidelity (BaseVertex/instanced/command tracker)

@@ -786,6 +786,40 @@ D3D9Device::~D3D9Device() {
     if (dsWrapper_) { releaseWrapper(dsWrapper_); dsWrapper_ = nullptr; }
     if (bbSurface_) { releaseSurface(bbSurface_); bbSurface_ = nullptr; }
     if (dsSurface_) { releaseSurface(dsSurface_); dsSurface_ = nullptr; }
+
+    // F49: release geometry bindings (each holds +1 from Set*), then the
+    // created-object lists (each holds +1 from Create*). GL names and
+    // renderer pool slots are retired here — the port keeps buffers for the
+    // device lifetime instead of the ref's per-wrapper VRAM free (ref
+    // frees via slot14 eviction; non-critical difference).
+    for (int i = 0; i < 20; ++i) {
+        if (vertexBuffers_[i]) { vertexBuffers_[i]->Release(); vertexBuffers_[i] = nullptr; }
+    }
+    if (indexBuffer_) { indexBuffer_->Release(); indexBuffer_ = nullptr; }
+    if (vertexDecl_) { vertexDecl_->Release(); vertexDecl_ = nullptr; vertexDeclHost_ = nullptr; }
+    for (D3D9VertexBuffer* vb : createdVBs_) {
+        GLuint name = vb->glBuffer();
+        if (renderer_ && name) {
+            glDeleteBuffers(1, &name);
+            renderer_->retireVBPool(vb->poolHandle());
+        }
+        vb->Release();
+    }
+    createdVBs_.clear();
+    for (D3D9IndexBuffer* ib : createdIBs_) {
+        GLuint name = ib->glBuffer();
+        if (renderer_ && name) {
+            glDeleteBuffers(1, &name);
+            renderer_->retireVBPool(ib->poolHandle());
+        }
+        ib->Release();
+    }
+    createdIBs_.clear();
+    for (D3D9VertexDecl* decl : createdDecls_) {
+        if (renderer_) renderer_->retireDeclPool(decl->poolHandle());
+        decl->Release();
+    }
+    createdDecls_.clear();
 }
 
 HRESULT D3D9Device::QueryInterface(REFIID riid, void** ppvObject) {
@@ -1085,12 +1119,22 @@ HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,
     return D3D_OK;
 }
 
+// DrawIndexedPrimitive — binds the current index buffer's GL buffer and
+// issues the element-indexed draw. Full ref slot55 (0x77f1ab4: BaseVertex /
+// instanced variants + command tracker) is a separate TODO; BaseVertexIndex
+// is ignored (default vertex fetch, matching typical D3D9 usage).
 HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,
                                           INT BaseVertexIndex, UINT MinVertexIndex,
                                           UINT NumVertices, UINT startIndex,
                                           UINT primCount) {
+    (void)BaseVertexIndex; (void)MinVertexIndex; (void)NumVertices;
     if (!renderer_) return D3DERR_INVALIDCALL;
-    renderer_->draw((int)PrimitiveType, startIndex, primCount);
+    if (!indexBuffer_) return D3DERR_INVALIDCALL;
+    unsigned elemSize = (indexBuffer_->format() == D3DFMT_INDEX32) ? 4u : 2u;
+    unsigned glType = (elemSize == 4) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_->glBuffer());
+    renderer_->drawIndexed((int)PrimitiveType, startIndex * elemSize,
+                           primCount, glType);
     return D3D_OK;
 }
 
@@ -1117,13 +1161,17 @@ HRESULT D3D9Device::CreateCubeTexture(UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
     return D3DERR_NOTAVAILABLE;
 }
 
-// CreateVertexBuffer — evidence from slot 13 (0x77ebf1c glGenBuffers->pool +0xd08)
+// CreateVertexBuffer — ref FUN_077cb9d0 (device slot 26): validates, allocs
+// 0x88-byte wrapper (vtable 0x79f4b00), stages via renderer slot13
+// (0x77ebf1c: glGenBuffers + pool insert at +0xd08). Port: GL name created
+// here (F48 ownership), registered in the renderer VB pool so
+// applyVertexAttributes resolves it; wrapper implements the real interface.
 HRESULT D3D9Device::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool,
                                         IDirect3DVertexBuffer9** ppVertexBuffer, HANDLE* pSharedHandle) {
-    if (!ppVertexBuffer) return D3DERR_INVALIDCALL;
+    (void)pSharedHandle;
+    if (!ppVertexBuffer || Length == 0) return D3DERR_INVALIDCALL; // ref: cbz Length/ppVB -> 0x8876086c
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (Pool != D3DPOOL_DEFAULT && Pool != D3DPOOL_MANAGED) return D3DERR_INVALIDCALL;
-    if (Length == 0) return D3DERR_INVALIDCALL;
 
     // Generate GL buffer (slot 13: glGenBuffers, insert into pool at +0xd08)
     GLuint glBuffer = 0;
@@ -1135,33 +1183,32 @@ HRESULT D3D9Device::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DP
                  (Usage & D3DUSAGE_DYNAMIC) ? GL_STREAM_DRAW : GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    // Create wrapper object
-    D3D9VertexBuffer* vb = new D3D9VertexBuffer();
-    vb->glBuffer = glBuffer;
-    vb->size = Length;
-    vb->usage = Usage;
-    vb->fvf = FVF;
-
-    // Store in device's vertex buffer array (up to 20 streams)
-    for (int i = 0; i < 20; i++) {
-        if (!vertexBuffers_[i]) {
-            vertexBuffers_[i] = vb;
-            break;
-        }
+    unsigned handle = renderer_->registerVBPool(glBuffer, Length,
+                                                (Usage & D3DUSAGE_DYNAMIC) != 0);
+    if (!handle) {
+        glDeleteBuffers(1, &glBuffer);
+        return D3DERR_OUTOFVIDEOMEMORY;
     }
 
-    *ppVertexBuffer = reinterpret_cast<IDirect3DVertexBuffer9*>(vb);
+    D3D9VertexBuffer* vb = new D3D9VertexBuffer(this, glBuffer, handle, Length,
+                                                Usage, FVF);
+    createdVBs_.push_back(vb); // device holds +1; caller gets the initial ref
+    vb->AddRef();
+
+    *ppVertexBuffer = vb;
     return D3D_OK;
 }
 
-// CreateIndexBuffer — evidence from slot 14 (0x77ec470 updateBuffer, pool insert)
+// CreateIndexBuffer — ref device slot 27; renderer slot14 (0x77ec0d4)
+// update/pool path. Port: same ownership as CreateVertexBuffer; the buffer
+// is NOT auto-bound (binding happens via SetIndices, ref semantics).
 HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool,
                                        IDirect3DIndexBuffer9** ppIndexBuffer, HANDLE* pSharedHandle) {
-    if (!ppIndexBuffer) return D3DERR_INVALIDCALL;
+    (void)pSharedHandle;
+    if (!ppIndexBuffer || Length == 0) return D3DERR_INVALIDCALL;
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (Pool != D3DPOOL_DEFAULT && Pool != D3DPOOL_MANAGED) return D3DERR_INVALIDCALL;
     if (Format != D3DFMT_INDEX16 && Format != D3DFMT_INDEX32) return D3DERR_INVALIDCALL;
-    if (Length == 0) return D3DERR_INVALIDCALL;
 
     // Generate GL buffer
     GLuint glBuffer = 0;
@@ -1173,19 +1220,19 @@ HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format
                  (Usage & D3DUSAGE_DYNAMIC) ? GL_STREAM_DRAW : GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
-    // Create wrapper object
-    D3D9IndexBuffer* ib = new D3D9IndexBuffer();
-    ib->glBuffer = glBuffer;
-    ib->size = Length;
-    ib->format = Format;
-
-    // Store as device's current index buffer
-    if (indexBuffer_) {
-        indexBuffer_->Release();
+    unsigned handle = renderer_->registerVBPool(glBuffer, Length,
+                                                (Usage & D3DUSAGE_DYNAMIC) != 0);
+    if (!handle) {
+        glDeleteBuffers(1, &glBuffer);
+        return D3DERR_OUTOFVIDEOMEMORY;
     }
-    indexBuffer_ = ib;
 
-    *ppIndexBuffer = reinterpret_cast<IDirect3DIndexBuffer9*>(ib);
+    D3D9IndexBuffer* ib = new D3D9IndexBuffer(this, glBuffer, handle, Length,
+                                              Format, Usage);
+    createdIBs_.push_back(ib);
+    ib->AddRef();
+
+    *ppIndexBuffer = ib;
     return D3D_OK;
 }
 HRESULT D3D9Device::CreateRenderTarget(UINT, UINT, D3DFORMAT,
@@ -1544,20 +1591,30 @@ HRESULT D3D9Device::ProcessVertices(UINT SrcStartIndex, UINT DestIndex,
     return D3DERR_NOTAVAILABLE;
 }
 
-// SetVertexDeclaration — evidence from state setter pattern
+// SetVertexDeclaration — ref FUN_078cffc8 (device slot 87): AddRef new,
+// Release old, store at device+0x2e28, clear dirty flag. Port additionally
+// syncs the renderer decl handle (+0xdf8) so applyVertexAttributes (draw
+// time) resolves the current declaration.
 HRESULT D3D9Device::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl) {
     if (!renderer_) return D3DERR_INVALIDCALL;
+    D3D9VertexDecl* host = pDecl
+        ? dynamic_cast<D3D9VertexDecl*>(pDecl)
+        : nullptr;
     if (vertexDecl_) vertexDecl_->Release();
     vertexDecl_ = pDecl;
+    vertexDeclHost_ = host;
     if (vertexDecl_) vertexDecl_->AddRef();
+    renderer_->setVertexDecl(host ? host->poolHandle() : 0);
     return D3D_OK;
 }
 
-// GetVertexDeclaration — evidence from state getter pattern
+// GetVertexDeclaration — ref FUN_078d0078 (device slot 88): returns the
+// stored declaration with AddRef; null ppDecl -> 0x8876086c.
 HRESULT D3D9Device::GetVertexDeclaration(IDirect3DVertexDeclaration9** ppDecl) {
     if (!ppDecl) return D3DERR_INVALIDCALL;
-    *ppDecl = nullptr;
-    return D3DERR_NOTAVAILABLE;
+    *ppDecl = vertexDecl_;
+    if (vertexDecl_) vertexDecl_->AddRef();
+    return D3D_OK;
 }
 
 // SetFVF — evidence from state setter pattern
@@ -1573,12 +1630,68 @@ HRESULT D3D9Device::GetFVF(DWORD* pFVF) {
     return D3D_OK;
 }
 
-// CreateVertexDeclaration — evidence from state creation pattern
+// Type -> renderer formatCode table (ref .rodata R2 0x4a7a85, 17 bytes):
+// {0,1,2,3,4,5,7,8,6,9,10,11,12,13,14,15,16}. Consumed by
+// applyVertexAttributes' formatCode switch (ref 0x77ffd50 jump table
+// @0x4a7bb0). Indexed by D3DVERTEXELEMENT9.Type (port SDK custom enum:
+// FLOAT1=0..FLOAT16_4=16).
+static const uint8_t kDeclFormatTable[17] = {
+    0, 1, 2, 3, 4, 5, 7, 8, 6, 9, 10, 11, 12, 13, 14, 15, 16,
+};
+
+// CreateVertexDeclaration — ref FUN_078cfbb8 (device slot 86, evidence:
+// functions-52709775102.txt):
+//  1. null elements/declaration -> 0x8876086c (D3DERR_INVALIDCALL)
+//  2. alloc 0x60 decl object (vtable 0x79fec8, refCount@8, device@0x10)
+//  3. copy elements until Stream(WORD)==0xFF terminator; append
+//     {0x11000000ff} terminator to the element vector
+//  4. for each element with Type < 0x11 push an 8-byte attribute record:
+//     byte0=Stream, bytes2-3=Offset(LE16), byte4=formatTable[Type],
+//     byte5=Usage(elem[6]), byte6=UsageIndex(elem[7])
+//  5. handle = renderer vtable slot29 (0x77ef918: ++counter@+0x318, insert
+//     {begin,end,cap,handle} into declPoolRegular_ +0xd58) -> decl+0x30
+//  6. *ppDecl = decl, return 0
 HRESULT D3D9Device::CreateVertexDeclaration(const D3DVERTEXELEMENT9* elements,
                                              IDirect3DVertexDeclaration9** declaration) {
-    if (!declaration) return D3DERR_INVALIDCALL;
-    *declaration = nullptr;
-    return D3DERR_NOTAVAILABLE;
+    if (!elements || !declaration) return D3DERR_INVALIDCALL;
+    if (!renderer_) return D3DERR_INVALIDCALL;
+
+    // Count elements up to the {Stream=0xFF} terminator (ref: while
+    // (*(short*)elem != 0xff) elem += 8).
+    unsigned count = 0;
+    while (((int16_t)elements[count].Stream) != (int16_t)0x00FF) {
+        ++count;
+        if (count > 64) return D3DERR_INVALIDCALL; // D3D9 max vertex elements
+    }
+
+    // Build attribute records (step 4) and the element copy (step 3).
+    std::vector<uint8_t> attribs;
+    attribs.reserve(count * 8);
+    for (unsigned i = 0; i < count; ++i) {
+        const D3DVERTEXELEMENT9& e = elements[i];
+        if (e.Type < 0x11) {
+            uint8_t rec[8] = {0};
+            rec[0] = (uint8_t)(e.Stream & 0xFF);
+            rec[2] = (uint8_t)(e.Offset & 0xFF);
+            rec[3] = (uint8_t)(e.Offset >> 8);
+            rec[4] = kDeclFormatTable[e.Type];
+            rec[5] = e.Usage;
+            rec[6] = e.UsageIndex;
+            attribs.insert(attribs.end(), rec, rec + 8);
+        }
+    }
+
+    unsigned handle = renderer_->registerDeclPool(
+        attribs.empty() ? nullptr : attribs.data(),
+        (unsigned)(attribs.size() / 8));
+
+    D3D9VertexDecl* decl = new D3D9VertexDecl(this, handle);
+    decl->setElements(elements, count);
+    createdDecls_.push_back(decl);
+    decl->AddRef();
+
+    *declaration = decl;
+    return D3D_OK;
 }
 
 // CreateVertexShader/CreatePixelShader are implemented in d3d9_shader.cpp
@@ -1690,25 +1803,38 @@ HRESULT D3D9Device::GetVertexShaderConstantB(UINT StartRegister, WINBOOL* pConst
     return D3D_OK;
 }
 
-// SetStreamSource — evidence from stream setter pattern
+// SetStreamSource — binds the stream and forwards {vbHandle, offset, stride}
+// to the renderer stream state (ref setVertexAttribDesc slot32: 12-byte
+// entry {bufHandle@+0, offset@+4, stride@+8} at +0xe08+idx*12) consumed by
+// applyVertexAttributes. Device holds its own reference (AddRef new,
+// Release old).
 HRESULT D3D9Device::SetStreamSource(UINT StreamNumber,
                                    IDirect3DVertexBuffer9* pStreamData,
                                    UINT OffsetInBytes, UINT Stride) {
     if (!renderer_) return D3DERR_INVALIDCALL;
     if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
-    vertexBuffers_[StreamNumber] = reinterpret_cast<D3D9VertexBuffer*>(pStreamData);
+    D3D9VertexBuffer* host = pStreamData
+        ? dynamic_cast<D3D9VertexBuffer*>(pStreamData)
+        : nullptr;
+    if (vertexBuffers_[StreamNumber]) vertexBuffers_[StreamNumber]->Release();
+    vertexBuffers_[StreamNumber] = host;
+    if (host) host->AddRef();
     streamOffsets_[StreamNumber] = OffsetInBytes;
     streamStrides_[StreamNumber] = Stride;
+    renderer_->setVertexAttribDesc(StreamNumber, host ? host->poolHandle() : 0,
+                                   OffsetInBytes, Stride);
     return D3D_OK;
 }
 
-// GetStreamSource — evidence from stream getter pattern
+// GetStreamSource — returns the binding with AddRef (standard D3D9 getter
+// semantics; the bridge wraps without adding a reference).
 HRESULT D3D9Device::GetStreamSource(UINT StreamNumber,
                                    IDirect3DVertexBuffer9** ppStreamData,
                                    UINT* OffsetInBytes, UINT* pStride) {
     if (!ppStreamData || !OffsetInBytes || !pStride) return D3DERR_INVALIDCALL;
     if (StreamNumber >= 20) return D3DERR_INVALIDCALL;
-    *ppStreamData = reinterpret_cast<IDirect3DVertexBuffer9*>(vertexBuffers_[StreamNumber]);
+    *ppStreamData = vertexBuffers_[StreamNumber];
+    if (vertexBuffers_[StreamNumber]) vertexBuffers_[StreamNumber]->AddRef();
     *OffsetInBytes = streamOffsets_[StreamNumber];
     *pStride = streamStrides_[StreamNumber];
     return D3D_OK;
@@ -1729,17 +1855,23 @@ HRESULT D3D9Device::GetStreamSourceFreq(UINT StreamNumber, UINT* Divider) {
     return D3D_OK;
 }
 
-// SetIndices — evidence from state setter pattern
+// SetIndices — device holds its own reference (AddRef new, Release old).
 HRESULT D3D9Device::SetIndices(IDirect3DIndexBuffer9* pIndexData) {
     if (!renderer_) return D3DERR_INVALIDCALL;
-    indexBuffer_ = reinterpret_cast<D3D9IndexBuffer*>(pIndexData);
+    D3D9IndexBuffer* host = pIndexData
+        ? dynamic_cast<D3D9IndexBuffer*>(pIndexData)
+        : nullptr;
+    if (indexBuffer_) indexBuffer_->Release();
+    indexBuffer_ = host;
+    if (host) host->AddRef();
     return D3D_OK;
 }
 
-// GetIndices — evidence from state getter pattern
+// GetIndices — returns the binding with AddRef.
 HRESULT D3D9Device::GetIndices(IDirect3DIndexBuffer9** ppIndexData) {
     if (!ppIndexData) return D3DERR_INVALIDCALL;
-    *ppIndexData = reinterpret_cast<IDirect3DIndexBuffer9*>(indexBuffer_);
+    *ppIndexData = indexBuffer_;
+    if (indexBuffer_) indexBuffer_->AddRef();
     return D3D_OK;
 }
 

@@ -15,6 +15,7 @@
  */
 
 #include <d3d9.h>
+#include <vector>
 
 #ifdef __ANDROID__
 #include <GLES3/gl3.h>
@@ -32,8 +33,9 @@ struct D3D9Surface;
 struct D3D9SurfaceWrapper;
 struct D3D9VertexShader;
 struct D3D9PixelShader;
-struct D3D9VertexBuffer;
-struct D3D9IndexBuffer;
+class D3D9VertexBuffer;
+class D3D9IndexBuffer;
+class D3D9VertexDecl;
 
 // Forward declaration of D3DPLANE (defined in d3d9.h)
 struct D3DPLANE {
@@ -62,86 +64,8 @@ struct D3D9PixelShader {
     ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
 };
 
-struct D3D9VertexBuffer {
-    uint32_t glBuffer = 0;
-    uint32_t size = 0;
-    uint32_t usage = 0;
-    uint32_t fvf = 0;
-    uint8_t* lockPtr = nullptr;
-    uint32_t lockOffset = 0;
-    uint32_t lockSize = 0;
-    uint32_t lockFlags = 0;
-    bool locked = false;
-    uint32_t refCount = 1;
-
-    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-        if (!ppData) return D3DERR_INVALIDCALL;
-        if (locked) return D3DERR_INVALIDCALL;
-        glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
-        void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, Offset, Size,
-                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-        lockPtr = static_cast<uint8_t*>(ptr);
-        lockOffset = Offset;
-        lockSize = Size;
-        lockFlags = Flags;
-        locked = true;
-        *ppData = ptr;
-        return D3D_OK;
-    }
-    HRESULT Unlock() {
-        if (!locked) return D3DERR_INVALIDCALL;
-        glUnmapBuffer(GL_ARRAY_BUFFER);
-        lockPtr = nullptr;
-        lockOffset = 0;
-        lockSize = 0;
-        lockFlags = 0;
-        locked = false;
-        return D3D_OK;
-    }
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
-
-struct D3D9IndexBuffer {
-    uint32_t glBuffer = 0;
-    uint32_t size = 0;
-    D3DFORMAT format = D3DFMT_INDEX16;
-    uint8_t* lockPtr = nullptr;
-    uint32_t lockOffset = 0;
-    uint32_t lockSize = 0;
-    uint32_t lockFlags = 0;
-    bool locked = false;
-    uint32_t refCount = 1;
-
-    HRESULT Lock(UINT Offset, UINT Size, void** ppData, DWORD Flags) {
-        if (!ppData) return D3DERR_INVALIDCALL;
-        if (locked) return D3DERR_INVALIDCALL;
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer);
-        void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, Offset, Size,
-                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
-        lockPtr = static_cast<uint8_t*>(ptr);
-        lockOffset = Offset;
-        lockSize = Size;
-        lockFlags = Flags;
-        locked = true;
-        *ppData = ptr;
-        return D3D_OK;
-    }
-    HRESULT Unlock() {
-        if (!locked) return D3DERR_INVALIDCALL;
-        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
-        lockPtr = nullptr;
-        lockOffset = 0;
-        lockSize = 0;
-        lockFlags = 0;
-        locked = false;
-        return D3D_OK;
-    }
-    ULONG AddRef() { return ++refCount; }
-    ULONG Release() { ULONG v = --refCount; if (v == 0) delete this; return v; }
-};
+// Full D3D9VertexBuffer / D3D9IndexBuffer / D3D9VertexDecl definitions live
+// after the D3D9Device class (they call D3D9Device methods inline).
 
 class D3D9Root : public IDirect3D9 {
 public:
@@ -489,8 +413,14 @@ private:
     struct D3D9PixelShader* pixelShader_ = nullptr;
 
     // Phase 4: buffer objects
-    D3D9VertexBuffer* vertexBuffers_[20] = {};   // vertex buffer objects
-    D3D9IndexBuffer* indexBuffer_ = nullptr;      // index buffer object
+    D3D9VertexBuffer* vertexBuffers_[20] = {};   // per-stream bindings (SetStreamSource)
+    D3D9IndexBuffer* indexBuffer_ = nullptr;      // current index binding (SetIndices)
+    D3D9VertexDecl* vertexDeclHost_ = nullptr;    // current decl host (SetVertexDeclaration)
+
+    // F49: created-object lists for device-lifetime cleanup (each holds +1)
+    std::vector<D3D9VertexBuffer*> createdVBs_;
+    std::vector<D3D9IndexBuffer*> createdIBs_;
+    std::vector<D3D9VertexDecl*> createdDecls_;
 
     // Friend helper functions (defined in .cpp)
     friend void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAMETERS* pp);
@@ -500,6 +430,279 @@ private:
     friend uint32_t block_bytes(uint32_t f);
     friend void releaseSurface(struct D3D9Surface* surf);
     friend void releaseWrapper(struct D3D9SurfaceWrapper* wrapper);
+};
+
+// ===========================================================================
+// F49: host COM wrappers implementing the real D3D9 interface vtables.
+// The bridge shims make host virtual calls on these objects (e.g.
+// buffer_lock in d3d9_bridge.cpp calls b->GetDesc/b->Lock), so plain
+// structs are not ABI-safe. Reference layouts (evidence):
+//   VB/IB wrapper: 0x88 bytes, FUN_077cb9d0 — vtable@0x00 (0x79f4b00),
+//     refCount@0x08, device@0x10, Usage@0x24, Pool@0x28, Length@0x2c,
+//     FVF@0x30, staging ptr@0x38 (ref stages in system memory; the port
+//     maps the GL buffer directly — non-critical difference).
+//   Decl object: 0x60 bytes, FUN_078cfbb8 — vtable@0x00 (0x79fec8),
+//     refCount@0x08, device@0x10, element vector@0x18, poolHandle@0x30,
+//     attribute vector@0x38, magic 0x0202020202020202@0x54.
+// Port ownership: GL names are created device-side (F48 pattern); the
+// renderer VB/decl pools resolve handles for applyVertexAttributes.
+// ===========================================================================
+
+class D3D9VertexBuffer : public IDirect3DVertexBuffer9 {
+public:
+    D3D9VertexBuffer(D3D9Device* device, unsigned glBuffer,
+                     unsigned poolHandle, unsigned size, unsigned usage,
+                     unsigned fvf)
+        : device_(device), glBuffer_(glBuffer), poolHandle_(poolHandle),
+          size_(size), usage_(usage), fvf_(fvf) {}
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(SetPrivateData)(THIS_ REFGUID guid, const void* data,
+                              DWORD data_size, DWORD flags) override {
+        (void)guid; (void)data; (void)data_size; (void)flags;
+        return D3D_OK;
+    }
+    STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData,
+                              DWORD* pSizeOfData) override {
+        (void)refguid; (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTFOUND;
+    }
+    STDMETHOD(FreePrivateData)(THIS_ REFGUID refguid) override {
+        (void)refguid;
+        return D3D_OK;
+    }
+    STDMETHOD_(DWORD, SetPriority)(THIS_ DWORD PriorityNew) override {
+        DWORD old = priority_;
+        priority_ = PriorityNew;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetPriority)(THIS) override { return priority_; }
+    STDMETHOD_(void, PreLoad)(THIS) override {}
+    STDMETHOD_(D3DRESOURCETYPE, GetType)(THIS) override {
+        return D3DRTYPE_VERTEXBUFFER;
+    }
+    STDMETHOD(Lock)(THIS_ UINT OffsetToLock, UINT SizeToLock,
+                    void** ppbData, DWORD Flags) override {
+        (void)Flags;
+        if (!ppbData) return D3DERR_INVALIDCALL;
+        if (locked_) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ARRAY_BUFFER, glBuffer_);
+        void* ptr = glMapBufferRange(GL_ARRAY_BUFFER, OffsetToLock, SizeToLock,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        locked_ = true;
+        *ppbData = ptr;
+        return D3D_OK;
+    }
+    STDMETHOD(Unlock)(THIS) override {
+        if (!locked_) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+        locked_ = false;
+        return D3D_OK;
+    }
+    STDMETHOD(GetDesc)(THIS_ D3DVERTEXBUFFER_DESC* pDesc) override {
+        if (!pDesc) return D3DERR_INVALIDCALL;
+        pDesc->Format = D3DFMT_UNKNOWN; // no FVF->format decode in port
+        pDesc->Type = D3DRTYPE_VERTEXBUFFER;
+        pDesc->Usage = usage_;
+        pDesc->Pool = D3DPOOL_DEFAULT;
+        pDesc->Size = size_;
+        pDesc->FVF = fvf_;
+        return D3D_OK;
+    }
+
+    unsigned poolHandle() const { return poolHandle_; }
+    unsigned glBuffer() const { return glBuffer_; }
+
+private:
+    D3D9Device* device_;
+    unsigned glBuffer_;
+    unsigned poolHandle_; // renderer VB pool handle (1-based)
+    unsigned size_;
+    unsigned usage_;
+    unsigned fvf_;
+    DWORD priority_ = 0;
+    bool locked_ = false;
+    ULONG refCount_ = 1;
+};
+
+class D3D9IndexBuffer : public IDirect3DIndexBuffer9 {
+public:
+    D3D9IndexBuffer(D3D9Device* device, unsigned glBuffer, unsigned poolHandle,
+                    unsigned size, D3DFORMAT format, unsigned usage)
+        : device_(device), glBuffer_(glBuffer), poolHandle_(poolHandle),
+          size_(size), format_(format), usage_(usage) {}
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    STDMETHOD(SetPrivateData)(THIS_ REFGUID guid, const void* data,
+                              DWORD data_size, DWORD flags) override {
+        (void)guid; (void)data; (void)data_size; (void)flags;
+        return D3D_OK;
+    }
+    STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData,
+                              DWORD* pSizeOfData) override {
+        (void)refguid; (void)pData;
+        if (pSizeOfData) *pSizeOfData = 0;
+        return D3DERR_NOTFOUND;
+    }
+    STDMETHOD(FreePrivateData)(THIS_ REFGUID refguid) override {
+        (void)refguid;
+        return D3D_OK;
+    }
+    STDMETHOD_(DWORD, SetPriority)(THIS_ DWORD PriorityNew) override {
+        DWORD old = priority_;
+        priority_ = PriorityNew;
+        return old;
+    }
+    STDMETHOD_(DWORD, GetPriority)(THIS) override { return priority_; }
+    STDMETHOD_(void, PreLoad)(THIS) override {}
+    STDMETHOD_(D3DRESOURCETYPE, GetType)(THIS) override {
+        return D3DRTYPE_INDEXBUFFER;
+    }
+    STDMETHOD(Lock)(THIS_ UINT OffsetToLock, UINT SizeToLock,
+                    void** ppbData, DWORD Flags) override {
+        (void)Flags;
+        if (!ppbData) return D3DERR_INVALIDCALL;
+        if (locked_) return D3DERR_INVALIDCALL;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuffer_);
+        void* ptr = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, OffsetToLock,
+                                     SizeToLock,
+                                     GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (!ptr) return D3DERR_OUTOFVIDEOMEMORY;
+        locked_ = true;
+        *ppbData = ptr;
+        return D3D_OK;
+    }
+    STDMETHOD(Unlock)(THIS) override {
+        if (!locked_) return D3DERR_INVALIDCALL;
+        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+        locked_ = false;
+        return D3D_OK;
+    }
+    STDMETHOD(GetDesc)(THIS_ D3DINDEXBUFFER_DESC* pDesc) override {
+        if (!pDesc) return D3DERR_INVALIDCALL;
+        pDesc->Format = format_;
+        pDesc->Type = D3DRTYPE_INDEXBUFFER;
+        pDesc->Usage = usage_;
+        pDesc->Pool = D3DPOOL_DEFAULT;
+        pDesc->Size = size_;
+        return D3D_OK;
+    }
+
+    unsigned poolHandle() const { return poolHandle_; }
+    unsigned glBuffer() const { return glBuffer_; }
+    D3DFORMAT format() const { return format_; }
+
+private:
+    D3D9Device* device_;
+    unsigned glBuffer_;
+    unsigned poolHandle_;
+    unsigned size_;
+    D3DFORMAT format_;
+    unsigned usage_;
+    DWORD priority_ = 0;
+    bool locked_ = false;
+    ULONG refCount_ = 1;
+};
+
+class D3D9VertexDecl : public IDirect3DVertexDeclaration9 {
+public:
+    D3D9VertexDecl(D3D9Device* device, unsigned poolHandle)
+        : device_(device), poolHandle_(poolHandle) {}
+
+    STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid,
+                                        void** ppvObject) override {
+        (void)riid;
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = this;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHOD_(ULONG, AddRef)(THIS) override { return ++refCount_; }
+    STDMETHOD_(ULONG, Release)(THIS) override {
+        ULONG v = --refCount_;
+        if (v == 0) delete this;
+        return v;
+    }
+    STDMETHOD(GetDevice)(THIS_ IDirect3DDevice9** ppDevice) override {
+        if (!ppDevice) return D3DERR_INVALIDCALL;
+        *ppDevice = device_;
+        if (device_) device_->AddRef();
+        return S_OK;
+    }
+    // Ref FUN_078cfbb8 stores the element array plus a {0x11000000ff}
+    // terminator ({Stream=0xFF, Type=0x11}); GetDeclaration hands the
+    // elements back with the terminator appended.
+    STDMETHOD(GetDeclaration)(THIS_ D3DVERTEXELEMENT9* pDecl,
+                              UINT* pNumElements) override {
+        if (!pNumElements) return D3DERR_INVALIDCALL;
+        if (pDecl) {
+            for (unsigned i = 0; i < elementCount_; ++i) {
+                pDecl[i] = elements_[i];
+            }
+            D3DVERTEXELEMENT9& end = pDecl[elementCount_];
+            end.Stream = 0xFF;
+            end.Offset = 0;
+            end.Type = 0x11; // D3DDECLTYPE_UNUSED
+            end.Method = 0;
+            end.Usage = 0;
+            end.UsageIndex = 0;
+        }
+        *pNumElements = elementCount_;
+        return D3D_OK;
+    }
+
+    void setElements(const D3DVERTEXELEMENT9* elements, unsigned count) {
+        elements_.assign(elements, elements + count);
+        elementCount_ = count;
+    }
+    unsigned poolHandle() const { return poolHandle_; }
+
+private:
+    D3D9Device* device_;
+    unsigned poolHandle_; // renderer decl pool handle (ref +0x30)
+    std::vector<D3DVERTEXELEMENT9> elements_;
+    unsigned elementCount_ = 0; // terminator excluded
+    ULONG refCount_ = 1;
 };
 
 IDirect3D9* D3D9Create9();

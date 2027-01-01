@@ -595,6 +595,94 @@ void GLES3Renderer::setVertexState(unsigned value, bool flag) {
     vertexStateE04_ = flag ? 1 : 0;
 }
 
+// ---------------------------------------------------------------------------
+// Port-owned pool helpers (F49). Ref evidence:
+//   slot13 0x77ebf1c — VB create: glGenBuffers + pool insert at +0xd08,
+//     0x40-byte BufferRecord {name@0x00, valid@0x28, baseOffset@0x34};
+//     handle = 1-based index (or +0xc0000000 pipeline space).
+//   slot29 0x77ef918 — decl create: handle = ++counter(+0x318);
+//     0x20-byte VertexDeclRecord {attribsBegin@0x00, attribsEnd@0x08,
+//     capEnd@0x10, handle@0x18} inserted into declPoolRegular_ (+0xd58).
+// Simplifications vs ref (non-critical): no free-list reuse (ref +0xd20/
+// +0xd70), no UBO staging (+0x2d8..), no eviction. Handles stay valid as
+// stable pool indexes; retired records resolve as invalid/empty.
+// ---------------------------------------------------------------------------
+unsigned GLES3Renderer::registerVBPool(uint32_t glName, unsigned size,
+                                       bool dynamic) {
+    (void)size; (void)dynamic; // GL name/usage owned by the device wrapper
+    if (!glName) return 0;
+    BufferRecord rec;
+    rec.name = glName;
+    rec.valid = 1;
+    rec.baseOffset = 0;
+    vbPoolRegular_.push_back(rec);
+    return static_cast<unsigned>(vbPoolRegular_.size()); // 1-based
+}
+
+void GLES3Renderer::retireVBPool(unsigned handle) {
+    if (handle == 0 || handle > vbPoolRegular_.size()) return;
+    BufferRecord& r = vbPoolRegular_[handle - 1];
+    r.valid = 0; // keep index stable; GL name freed by the device wrapper
+}
+
+unsigned GLES3Renderer::registerDeclPool(const void* attribs, unsigned count) {
+    void* copy = nullptr;
+    if (count > 0 && attribs) {
+        copy = malloc(count * 8u);
+        if (!copy) return 0;
+        memcpy(copy, attribs, count * 8u);
+    }
+    VertexDeclRecord rec;
+    rec.attribsBegin = copy;
+    rec.attribsEnd = static_cast<uint8_t*>(copy) + count * 8u;
+    rec.field10 = 0;
+    rec.count = ++declHandleCounter_; // ref: handle = ++(*(u32*)(this+0x318))
+    declPoolRegular_.push_back(rec);
+    return rec.count;
+}
+
+void GLES3Renderer::retireDeclPool(unsigned handle) {
+    if (handle == 0 || handle > declPoolRegular_.size()) return;
+    VertexDeclRecord& r = declPoolRegular_[handle - 1];
+    if (r.attribsBegin && r.attribsBegin != r.attribsEnd) {
+        free(r.attribsBegin);
+    }
+    r.attribsBegin = nullptr;
+    r.attribsEnd = nullptr;
+}
+
+// Port-owned indexed draw (F49): same D3D9 primitive mapping as draw()
+// (ref slot54 0x77f1978) but element-indexed. Ref slot55 (0x77f1ab4) adds
+// BaseVertex/instanced variants + command tracker — TODO, not yet ported.
+// startOffset is the element-array byte offset (startIndex * elemSize).
+void GLES3Renderer::drawIndexed(int mode, unsigned startOffset,
+                                unsigned count, unsigned glIndexType) {
+    ProgramEntry* entry = flushTextureState();
+    if (count == 0 || !entry) return;
+    unsigned mask = applyVertexAttributes(*entry, attribState_, 0, 0);
+    postApplyProgram(*entry, mask);
+
+    const void* offsetPtr =
+        reinterpret_cast<const void*>(static_cast<uintptr_t>(startOffset));
+    GLenum glMode = 0;
+    unsigned m = mode & 0xFFu;
+    if (m == 1) {
+        recordDraw(count);
+        glDrawElements(0, (GLsizei)count, glIndexType, offsetPtr); // POINTS
+        return;
+    }
+    switch (m) {
+    case 2: glMode = 1; break; // GL_LINES
+    case 3: glMode = 3; break; // GL_LINE_STRIP
+    case 4: glMode = 4; break; // GL_TRIANGLES
+    case 5: glMode = 5; break; // GL_TRIANGLE_STRIP
+    case 6: glMode = 6; break; // GL_TRIANGLE_FAN
+    default: glMode = 4; break;
+    }
+    recordDraw(count);
+    glDrawElements(glMode, (GLsizei)count, glIndexType, offsetPtr);
+}
+
 // Slot 20 (0x77ed518): generate mipmaps for a registered texture handle.
 void GLES3Renderer::slot20(unsigned handle) {
     TextureEntry* texture = resolveTexture(handle);
@@ -1386,7 +1474,14 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
                 continue;
             }
 
+            // formatCode -> (size, glType, normalized), verified 1:1 against
+            // ref main path 0x77ffd50 jump table @0x4a7bb0 (17 cases +
+            // default) and alternate path FUN_07901830. Case 4 quirk: when
+            // driverInfo+0x144 (bgraVtx cap) is set the ref passes size
+            // 0x80e1 (vendor enum); our cap byte is 0 so size 4 applies.
             uint8_t formatCode = declAttr[4];
+            const unsigned char* capsInfo =
+                reinterpret_cast<const unsigned char*>(driverInfo_);
             uint32_t glType = GL_FLOAT;
             uint32_t size = 1;
             uint8_t normalized = 0;
@@ -1396,24 +1491,28 @@ unsigned GLES3Renderer::applyVertexAttributes(ProgramEntry& e,
             case 1:  size = 2; glType = GL_FLOAT; normalized = 0; break;
             case 2:  size = 3; glType = GL_FLOAT; normalized = 0; break;
             case 3:  size = 4; glType = GL_FLOAT; normalized = 0; break;
-            case 4:  size = 4; glType = GL_UNSIGNED_BYTE; normalized = 1; break;
-            case 5:  size = 4; glType = GL_BYTE; normalized = 0; break;
-            case 6:  size = 4; glType = GL_BYTE; normalized = 1; break;
+            case 4:  size = capsInfo[0x144] ? 0x80e1u : 4u;
+                     glType = GL_UNSIGNED_BYTE; normalized = 1; break;
+            case 5:  size = 4; glType = GL_UNSIGNED_BYTE; normalized = 0; break;
+            case 6:  size = 4; glType = GL_UNSIGNED_BYTE; normalized = 1; break;
             case 7:  size = 2; glType = GL_SHORT; normalized = 0; break;
             case 8:  size = 4; glType = GL_SHORT; normalized = 0; break;
             case 9:  size = 2; glType = GL_SHORT; normalized = 1; break;
             case 10: size = 4; glType = GL_SHORT; normalized = 1; break;
-            case 11: size = 2; glType = GL_HALF_FLOAT; normalized = 1; break;
-            case 12: size = 4; glType = GL_HALF_FLOAT; normalized = 1; break;
-            case 13: size = 4; glType = GL_INT_2_10_10_10_REV; normalized = 0; break;
-            case 14: size = 4; glType = GL_UNSIGNED_INT_2_10_10_10_REV; normalized = 1; break;
-            case 15: size = 2; glType = GL_UNSIGNED_SHORT; normalized = 0; break;
-            case 16: size = 4; glType = GL_UNSIGNED_SHORT; normalized = 0; break;
-            default: size = 1; glType = GL_FLOAT; normalized = 0; break;
+            case 11: size = 2; glType = GL_UNSIGNED_SHORT; normalized = 1; break;
+            case 12: size = 4; glType = GL_UNSIGNED_SHORT; normalized = 1; break;
+            case 13: size = 4; glType = 0x8368; normalized = 0; break; // UNSIGNED_INT_2_10_10_10_REV
+            case 14: size = 4; glType = 0x8d9f; normalized = 1; break; // INT_2_10_10_10_REV
+            case 15: size = 2; glType = GL_HALF_FLOAT; normalized = 0; break;
+            case 16: size = 4; glType = GL_HALF_FLOAT; normalized = 0; break;
+            default: size = 4; glType = GL_FLOAT; normalized = 0; break;
             }
 
             uint64_t stride = *(uint32_t*)((uint8_t*)state + bufferIdx * 12 + 8);
-            uint64_t baseOff = *(uint64_t*)((uint8_t*)state + bufferIdx * 12 + 4);
+            // Ref reads the stream base offset as u32 at +4 (FUN_07901830:
+            // *(uint*)(param_3 + idx*0xc + 4)); a 64-bit load here would
+            // smear stride into the high half.
+            uint64_t baseOff = *(uint32_t*)((uint8_t*)state + bufferIdx * 12 + 4);
             uint16_t attribOff = *(uint16_t*)(declAttr + 2);
             int64_t offset = (int64_t)(baseOff + attribOff + buf->baseOffset);
 

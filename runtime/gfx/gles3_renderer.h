@@ -54,6 +54,15 @@ public:
     void setVertexAttribDesc(unsigned index, uint32_t a, uint32_t b,
                              uint32_t c) override;
     void setVertexState(unsigned value, bool flag) override;
+
+    /* ---- port-owned pool helpers (F49) ---- */
+    unsigned registerVBPool(uint32_t glName, unsigned size,
+                            bool dynamic) override;
+    void retireVBPool(unsigned handle) override;
+    unsigned registerDeclPool(const void* attribs, unsigned count) override;
+    void retireDeclPool(unsigned handle) override;
+    void drawIndexed(int mode, unsigned startOffset, unsigned count,
+                     unsigned glIndexType) override;
     void slot20(unsigned textureHandle) override;
     void slot21(unsigned unit, const void* state) override;
     void slot22(unsigned unit, unsigned handle) override;
@@ -281,6 +290,7 @@ private:
     std::vector<VertexDeclRecord> declPoolPipeline_; /* +0xd88..+0xd90 pipeline decl pool */
 
     unsigned vertexDeclHandle_ = 0;              /* +0xdf8 */
+    uint32_t declHandleCounter_ = 0;             /* ref +0x318 alloc counter */
     uint32_t vertexStateE00_ = 0;                /* +0xe00 */
     uint8_t vertexStateE04_ = 0;                 /* +0xe04 */
     struct VertexAttribState { uint32_t a, b, c; };
