@@ -2210,6 +2210,30 @@ previously forgot the folder every restart. Added `last_folder.txt` in the
 app-private files dir: `browserChoose()` persists the path, `initialize()`
 restores it (validated against `Data/Skyrim.esm`) before loading configs.
 
+### 8. Functional audit — wiring verified + 2 bugs fixed
+
+Cross-referenced every selector/checkbox key used by the screens against
+`LauncherState.incSelector`/`decSelector`/`toggleBool`, and every screen class
+against its import:
+
+- **BUG (fixed): `nativeui` selector dead.** Graphics "Modified UI resolution"
+  called `incSelector('nativeui')`/`decSelector('nativeui')` but neither switch
+  handled `nativeui`, so the selector did nothing. Added `nativeui` (range
+  0..3) to both `incSelector` and `decSelector`.
+- **BUG (fixed): duplicate/dead `TouchControlsScreen`.** `main.dart` imports
+  only `files_screen.dart`, so the `TouchControlsScreen` in
+  `screens/touch_controls_screen.dart` was never compiled (dead). The real one
+  lives in `files_screen.dart` and already matches the reference 6 rows.
+  Deleted the dead file to remove the duplicate-class confusion.
+- Verified OK: all `toggleBool` keys used by screens are handled; `PluginInfo`/
+  `ModInfo`/`LanguageInfo` fields match their uses; `DiamondCheck` signatures
+  match; launch extras (`computeLaunchExtras`) all consumed by
+  `SkyrimActivity`; resolution list + clamp wired.
+- Reachability note: submenus `language` and `skse` exist in `_buildSubmenu`
+  but nothing pushes them. Language is still usable via the header dialog and
+  the Files-tab Language selector, so no functional loss; the SKSE download
+  screen currently has no entry point (candidate for a follow-up).
+
 ---
 
 

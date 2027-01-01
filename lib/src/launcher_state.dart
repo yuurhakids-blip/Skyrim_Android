@@ -594,6 +594,7 @@ class LauncherState extends ChangeNotifier {
         case 'particles': config.particles = v; break;
         case 'nostick': config.nostick = v.clamp(0, 2); break;
         case 'framegen': config.framegen = v == 1 ? 2 : (v == 2 ? 0 : 0); break;
+        case 'nativeui': config.nativeui = v; break;
         case 'cpumode': config.cpumode = v; break;
         case 'uilang': config.uilang = v; break;
         case 'lang': config.lang = v; break;
@@ -621,6 +622,7 @@ class LauncherState extends ChangeNotifier {
       case 'particles': maxVal = 3; current = config.particles; break;
       case 'nostick': maxVal = 2; current = config.nostick; break;
       case 'framegen': maxVal = 1; current = config.framegen == 2 ? 1 : 0; break;
+      case 'nativeui': maxVal = 3; current = config.nativeui; break;
       case 'cpumode': maxVal = 3; current = config.cpumode; break;
       case 'uilang': maxVal = languages.length - 1; current = config.uilang; break;
       case 'lang': maxVal = languages.length - 1; current = config.lang; break;
@@ -656,6 +658,7 @@ class LauncherState extends ChangeNotifier {
         case 'particles': config.particles = v; break;
         case 'nostick': config.nostick = v.clamp(0, 2); break;
         case 'framegen': config.framegen = v == 1 ? 2 : (v == 2 ? 0 : 0); break;
+        case 'nativeui': config.nativeui = v; break;
         case 'cpumode': config.cpumode = v; break;
         case 'uilang': config.uilang = v; break;
         case 'lang': config.lang = v; break;
@@ -683,6 +686,7 @@ class LauncherState extends ChangeNotifier {
       case 'particles': maxVal = 3; current = config.particles; break;
       case 'nostick': maxVal = 2; current = config.nostick; break;
       case 'framegen': maxVal = 1; current = config.framegen == 2 ? 1 : 0; break;
+      case 'nativeui': maxVal = 3; current = config.nativeui; break;
       case 'cpumode': maxVal = 3; current = config.cpumode; break;
       case 'uilang': maxVal = languages.length - 1; current = config.uilang; break;
       case 'lang': maxVal = languages.length - 1; current = config.lang; break;
