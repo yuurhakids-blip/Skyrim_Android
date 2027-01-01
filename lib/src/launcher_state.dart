@@ -234,6 +234,13 @@ class LauncherState extends ChangeNotifier {
     // Restore it here so the launcher opens on the saved folder's configs.
     await _restoreFolder();
     await loadConfigs();
+    // F80: loadConfigs() replaces config with LauncherConfig.load() which
+    // starts from defaults — if no launcher.cfg exists yet, folder becomes ''
+    // even though _restoreFolder() set it. Restore it here so Play/Continue
+    // and saveLoadOrder see the real chosen folder.
+    if (config.folder.isEmpty && currentPath.isNotEmpty && isSkyrimFolder) {
+      config.folder = currentPath;
+    }
     // Reference init (~line 1740): detect SKSE, then if it is missing but the
     // SKSE toggle is on, force the toggle off and save. Detect first so the
     // toggle sync has a real status to act on.
