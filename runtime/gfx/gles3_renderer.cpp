@@ -406,8 +406,33 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
         caps[0x23] = SDL_GL_ExtensionSupported("GL_EXT_texture_format_BGRA8888") == SDL_TRUE ? 1 : 0; // +0x143 BGRA8888
         caps[0x24] = SDL_GL_ExtensionSupported("GL_EXT_vertex_array_bgra") == SDL_TRUE ? 1 : 0; // +0x144 vertex_array_bgra
         caps[0x25] = SDL_GL_ExtensionSupported("GL_EXT_clip_control") == SDL_TRUE ? 1 : 0; // +0x145 clip_control
-        caps[0x26] = SDL_GL_ExtensionSupported("GL_EXT_color_buffer_float") == SDL_TRUE ? 1 : 0; // +0x146 color_buffer_float
-        caps[0x27] = SDL_GL_ExtensionSupported("GL_EXT_color_buffer_half_float") == SDL_TRUE ? 1 : 0; // +0x147 color_buffer_half_float
+        // Check for float render target support - try SDL first, then raw extension string
+        bool hasColorBufferFloat = (SDL_GL_ExtensionSupported("GL_EXT_color_buffer_float") == SDL_TRUE);
+        bool hasColorBufferHalfFloat = (SDL_GL_ExtensionSupported("GL_EXT_color_buffer_half_float") == SDL_TRUE);
+        
+        // Fallback: check raw extension string directly (some drivers don't register with SDL)
+        if (!hasColorBufferFloat || !hasColorBufferHalfFloat) {
+            const char* extensions = reinterpret_cast<const char*>(glGetString(0x1f03));
+            if (extensions) {
+                if (!hasColorBufferFloat) {
+                    hasColorBufferFloat = std::strstr(extensions, "GL_EXT_color_buffer_float") != nullptr;
+                }
+                if (!hasColorBufferHalfFloat) {
+                    hasColorBufferHalfFloat = std::strstr(extensions, "GL_EXT_color_buffer_half_float") != nullptr;
+                }
+                // ES 3.2+ requires float render target support in core
+                // If extensions not explicitly listed, assume support on ES 3.2+
+                if (!hasColorBufferFloat || !hasColorBufferHalfFloat) {
+                    const char* version = reinterpret_cast<const char*>(glGetString(0x1f02));
+                    if (version && (std::strstr(version, "OpenGL ES 3.2") != nullptr || std::strstr(version, "OpenGL ES 3.1") != nullptr)) {
+                        hasColorBufferFloat = true;
+                        hasColorBufferHalfFloat = true;
+                    }
+                }
+            }
+        }
+        caps[0x26] = hasColorBufferFloat ? 1 : 0;  // +0x146 color_buffer_float
+        caps[0x27] = hasColorBufferHalfFloat ? 1 : 0; // +0x147 color_buffer_half_float
         caps[0x28] = SDL_GL_ExtensionSupported("GL_OES_texture_float_linear") == SDL_TRUE ? 1 : 0; // +0x148 float_linear
         caps[0x29] = hasAnisoParam_ ? 1 : 0; // +0x149 anisotropic
         caps[0x2a] = SDL_GL_ExtensionSupported("GL_EXT_buffer_storage") == SDL_TRUE ? 1 : 0; // +0x14a buffer_storage
@@ -417,7 +442,9 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
         const char* vendor = reinterpret_cast<const char*>(glGetString(0x1f00));
         const char* rendererStr = reinterpret_cast<const char*>(glGetString(0x1f01));
         const char* version = reinterpret_cast<const char*>(glGetString(0x1f02));
+        const char* extensions = reinterpret_cast<const char*>(glGetString(0x1f03));
         LOG("startup: context current: %s / %s / %s", vendor ? vendor : "?", rendererStr ? rendererStr : "?", version ? version : "?");
+        LOG("startup: extensions: %s", extensions ? extensions : "none");
         
         int numFormats = 0;
         glGetIntegerv(0x86a2, &numFormats);
