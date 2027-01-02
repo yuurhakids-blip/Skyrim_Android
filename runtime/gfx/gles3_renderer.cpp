@@ -332,7 +332,28 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
 }
 
 bool GLES3Renderer::initializeBackbufferFbo(uint32_t width, uint32_t height) {
-    if (rtGlName_ && dsGlName_) return true; // already created
+    // Check if FBO already exists with the same size
+    if (rtGlName_ && dsGlName_ && backbufferFbo_ &&
+        surfaceSizeValid_ &&
+        surfaceWidth_ == static_cast<int>(width) &&
+        surfaceHeight_ == static_cast<int>(height)) {
+        return true; // already created with correct size
+    }
+
+    // Clean up existing resources if size changed or first creation
+    if (backbufferFbo_) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &backbufferFbo_);
+        backbufferFbo_ = 0;
+    }
+    if (rtGlName_) {
+        glDeleteTextures(1, &rtGlName_);
+        rtGlName_ = 0;
+    }
+    if (dsGlName_) {
+        glDeleteRenderbuffers(1, &dsGlName_);
+        dsGlName_ = 0;
+    }
 
     // Create color texture (RGBA8)
     glGenTextures(1, &rtGlName_);
