@@ -1,7 +1,0 @@
-
-ulong fcn.07671174(void)
-
-{
-    return CONCAT44(**0x79f5f80 + *0x8315570,*0x8315574);
-}
-
