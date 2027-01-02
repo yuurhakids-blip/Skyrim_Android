@@ -61,6 +61,7 @@ inline gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 }
 
 // D3DFORMAT -> internal byte lookup (FUN_078c93e4, R2 0x77c93e4).
+// Exact mapping from 0.60.4 reference.
 inline bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
     switch (fmt) {
         case 0x15: *out = 1;  return true;
@@ -80,8 +81,9 @@ inline bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
         case 0x3f: *out = 0x18; return true;
         case 0x46: case 0x49: case 0x50: *out = 0x19; return true;
         case 0x47: case 0x52: *out = 0x1c; return true;
-        case 0x4b: case 0x4f: *out = 0x1a; return true;
-        case 0x4d: case 0x53: *out = 0x1b; return true;
+        // Reference groups 0x4b, 0x4d, 0x4f, 0x53 -> 0x1a, except 0x4d -> 0x1b
+        case 0x4b: case 0x4f: case 0x53: *out = 0x1a; return true;
+        case 0x4d: *out = 0x1b; return true;
         case 0x6f: *out = 0xf;  return true;
         case 0x70: *out = 0x10; return true;
         case 0x71: *out = 0x11; return true;
@@ -120,6 +122,31 @@ inline bool formatIsValid(gfx::Renderer* renderer, unsigned fmt, bool flag, int 
 }
 
 // Fill D3DCAPS9 from driverInfo blob + constants (FUN_078c9644, R2 0x77c9644).
+// Reference 0.60.4 D3DFORMAT -> reference format value mapping.
+// The reference uses its own format numbering (not standard DX9).
+// Standard D3DFORMAT (from dxvk) -> Reference format value (from cdb860).
+static uint32_t standardToRefFormat(uint32_t stdFormat) {
+    switch (stdFormat) {
+    case 70: return 22;  // D3DFMT_D16_LOCKABLE
+    case 71: return 30;  // D3DFMT_D32
+    case 75: return 27;  // D3DFMT_D24S8
+    case 77: return 24;  // D3DFMT_D24X8
+    case 80: return 20;  // D3DFMT_D16
+    default: return stdFormat; // fallback
+    }
+}
+
+// Reference 0.60.4 device format list (from cdb860 / device+0x134).
+// Populated during CreateDevice with reference format values.
+static const uint32_t kRefDepthStencilFormats[] = {
+    20,  // D3DFMT_D16
+    22,  // D3DFMT_D16_LOCKABLE
+    23,  // D3DFMT_D15S1
+    24,  // D3DFMT_D24X8
+    30,  // D3DFMT_D32
+    27,  // D3DFMT_D24S8
+};
+
 inline void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
     memset(caps, 0, sizeof(D3DCAPS9));
     caps->DeviceType = D3DDEVTYPE_HAL;
@@ -1040,11 +1067,29 @@ HRESULT D3D9Root::CheckDepthStencilMatch(UINT Adapter, D3DDEVTYPE DeviceType,
     gfx::Renderer* ren = get_or_create_renderer(nullptr, nullptr);
     if (!ren) return D3DERR_NOTAVAILABLE;
 
-    uint8_t internal = 0;
-    if (!lookupD3DFormat(DepthStencilFormat, &internal)) return D3DERR_NOTAVAILABLE;
+    // Reference 0.60.4 parity: validate against device format list (device+0x134).
+    // Convert standard D3DFORMAT to reference format value for comparison.
+    uint32_t refFormat = standardToRefFormat(DepthStencilFormat);
 
-    if (gfx::formatIsDepth(internal)) return D3D_OK;
+    const auto& formatList = getDeviceFormatList();
+    for (uint32_t fmt : formatList) {
+        if (fmt == refFormat) return D3D_OK;
+    }
     return D3DERR_NOTAVAILABLE;
+}
+
+void D3D9Root::populateDeviceFormatList() {
+    if (!deviceFormatList_.empty()) return;
+    // Reference 0.60.4 device format list (from cdb860 / device+0x134).
+    // Values are reference format values, not standard D3DFORMAT.
+    deviceFormatList_ = {
+        20,  // D3DFMT_D16
+        22,  // D3DFMT_D16_LOCKABLE
+        23,  // D3DFMT_D15S1
+        24,  // D3DFMT_D24X8
+        30,  // D3DFMT_D32
+        27,  // D3DFMT_D24S8
+    };
 }
 
 // ponytail: stub slot (0x789f4fc returns 0) per F16
@@ -1117,6 +1162,10 @@ HRESULT D3D9Root::CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType,
         }
         gfx::preloadShaders(ren, g_game_dir, (int)threads);
     }
+
+    // Reference 0.60.4 parity: populate device format list (device+0x134)
+    // before creating the device. Used by CheckDepthStencilMatch.
+    populateDeviceFormatList();
 
     D3D9Device* dev = new D3D9Device(this, ren, *pPresentationParameters, BehaviorFlags);
     LOG("startup: graphics: device created (%dx%d); the game loads its data next",

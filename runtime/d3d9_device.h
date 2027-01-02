@@ -119,8 +119,15 @@ public:
                             DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters,
                             IDirect3DDevice9** ppReturnedDeviceInterface) override;
 
+    // Reference 0.60.4 device format list (device+0x134).
+    // Populated with reference format values during CreateDevice.
+    // Used by CheckDepthStencilMatch for validation.
+    const std::vector<uint32_t>& getDeviceFormatList() const { return deviceFormatList_; }
+    void populateDeviceFormatList();
+
 private:
     LONG refCount_ = 1;
+    std::vector<uint32_t> deviceFormatList_;
 };
 
 struct D3D9Surface;
@@ -376,6 +383,11 @@ private:
     DWORD behaviorFlags_ = 0;
     D3DDEVICE_CREATION_PARAMETERS creationParams_;
     IDirect3DSwapChain9* swapChain_ = nullptr;
+
+    // Reference 0.60.4 device format list (device+0x134).
+    // Populated with reference format values during CreateDevice.
+    // Used by CheckDepthStencilMatch for validation.
+    std::vector<uint32_t> deviceFormatList_;
 
     // Phase 2: Surface management (ref offsets from 0.60.4)
     struct D3D9Surface* bbSurface_ = nullptr;         // +0x3378 backbuffer surface (0xb20)
