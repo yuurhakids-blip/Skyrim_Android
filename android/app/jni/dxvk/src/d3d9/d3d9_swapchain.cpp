@@ -4,6 +4,43 @@
 
 #include "d3d9_hud.h"
 
+// Custom present callback for hybrid Vulkan present
+static dxvk::mutex g_customPresentMutex;
+static PFN_DXVK_CUSTOM_PRESENT g_customPresentCallback = nullptr;
+
+PFN_DXVK_CUSTOM_PRESENT DXVK_RegisterCustomPresent(PFN_DXVK_CUSTOM_PRESENT callback) {
+    std::lock_guard<dxvk::mutex> lock(g_customPresentMutex);
+    PFN_DXVK_CUSTOM_PRESENT prev = g_customPresentCallback;
+    g_customPresentCallback = callback;
+    return prev;
+}
+
+static void InvokeCustomPresent(bool isPreBlit,
+                                const VkRect2D& srcRect,
+                                const VkRect2D& dstRect,
+                                VkImage swapchainImage,
+                                VkImageView swapchainImageView,
+                                VkImage backbufferImage,
+                                VkImageView backbufferImageView,
+                                uint64_t frameId) {
+    std::lock_guard<dxvk::mutex> lock(g_customPresentMutex);
+    if (g_customPresentCallback) {
+        int32_t src[4] = { (int32_t)srcRect.offset.x, (int32_t)srcRect.offset.y,
+                           (int32_t)srcRect.extent.width, (int32_t)srcRect.extent.height };
+        int32_t dst[4] = { (int32_t)dstRect.offset.x, (int32_t)dstRect.offset.y,
+                           (int32_t)dstRect.extent.width, (int32_t)dstRect.extent.height };
+        g_customPresentCallback(
+            nullptr, // device - filled by caller if needed
+            nullptr, // presenter
+            (void*)swapchainImage,
+            (void*)swapchainImageView,
+            (void*)backbufferImage,
+            (void*)backbufferImageView,
+            src, dst, frameId, isPreBlit
+        );
+    }
+}
+
 namespace dxvk {
 
 #ifndef DXVK_NATIVE
@@ -845,9 +882,26 @@ namespace dxvk {
         {  int32_t(m_dstRect.left),                    int32_t(m_dstRect.top)                    },
         { uint32_t(m_dstRect.right - m_dstRect.left), uint32_t(m_dstRect.bottom - m_dstRect.top) } };
 
+      // Get backbuffer image and view (the D3D9 render target)
+      auto backbufferTexture = m_backBuffers[0]->GetCommonTexture();
+      VkImage backbufferImage = backbufferTexture->GetImage();
+      VkImageView backbufferImageView = backbufferTexture->GetImageView(false);
+
+      // Pre-blit custom present callback
+      InvokeCustomPresent(true, srcRect, dstRect,
+                          swapImage, swapImageView,
+                          backbufferImage, backbufferImageView,
+                          m_frameId);
+
       m_blitter->presentImage(m_context.ptr(),
         m_imageViews.at(imageIndex), dstRect,
         swapImageView, srcRect);
+
+      // Post-blit custom present callback
+      InvokeCustomPresent(false, srcRect, dstRect,
+                          swapImage, swapImageView,
+                          backbufferImage, backbufferImageView,
+                          m_frameId);
 
       if (m_hud != nullptr)
         m_hud->render(m_context, info.format, info.imageExtent);
