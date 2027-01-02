@@ -413,7 +413,7 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
         caps[0x2a] = SDL_GL_ExtensionSupported("GL_EXT_buffer_storage") == SDL_TRUE ? 1 : 0; // +0x14a buffer_storage
         caps[0x2b] = hasUBO_ ? 1 : 0; // +0x14b UBO
 
-        // Reference logs
+        // Reference logs (using caps populated above)
         const char* vendor = reinterpret_cast<const char*>(glGetString(0x1f00));
         const char* rendererStr = reinterpret_cast<const char*>(glGetString(0x1f01));
         const char* version = reinterpret_cast<const char*>(glGetString(0x1f02));
@@ -433,8 +433,7 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
         }
         LOG("user clip planes: %s", clipDesc);
         
-        // caps log
-        unsigned char* caps = reinterpret_cast<unsigned char*>(driverInfo_ + 0x120);
+        // caps log (reuse caps pointer from above)
         int texSize = caps[0x00] | (caps[0x01] << 8) | (caps[0x02] << 16) | (caps[0x03] << 24);
         int maxAttribs = caps[0x08] | (caps[0x09] << 8) | (caps[0x0a] << 16) | (caps[0x0b] << 24);
         float aniso = *reinterpret_cast<float*>(&caps[0x1c]);
