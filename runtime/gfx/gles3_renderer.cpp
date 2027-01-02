@@ -327,6 +327,52 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
     return true;
 }
 
+bool GLES3Renderer::initializeBackbufferFbo(uint32_t width, uint32_t height) {
+    if (rtGlName_ && dsGlName_) return true; // already created
+
+    // Create color texture (RGBA8)
+    glGenTextures(1, &rtGlName_);
+    glBindTexture(GL_TEXTURE_2D, rtGlName_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    // Create depth-stencil renderbuffer (D24S8)
+    glGenRenderbuffers(1, &dsGlName_);
+    glBindRenderbuffer(GL_RENDERBUFFER, dsGlName_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    // Create FBO and attach
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &backbufferFbo_);
+    glBindFramebuffer(GL_FRAMEBUFFER, backbufferFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, rtGlName_, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, dsGlName_);
+
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        gfxLog("initializeBackbufferFbo: FBO incomplete 0x%x", status);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &backbufferFbo_);
+        backbufferFbo_ = 0;
+        glDeleteTextures(1, &rtGlName_);
+        rtGlName_ = 0;
+        glDeleteRenderbuffers(1, &dsGlName_);
+        dsGlName_ = 0;
+        return false;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
 void GLES3Renderer::releaseGLResources() {
     if (glContext_ && window_)
         SDL_GL_MakeCurrent(static_cast<SDL_Window*>(window_),
@@ -341,6 +387,20 @@ void GLES3Renderer::releaseGLResources() {
             if (kv.second) glDeleteSamplers(1, &kv.second);
         for (auto& entry : textures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
         for (auto& entry : pipelineTextures_) if (entry.active && entry.name) glDeleteTextures(1, &entry.name);
+
+        // Clean up backbuffer FBO
+        if (backbufferFbo_) {
+            glDeleteFramebuffers(1, &backbufferFbo_);
+            backbufferFbo_ = 0;
+        }
+        if (rtGlName_) {
+            glDeleteTextures(1, &rtGlName_);
+            rtGlName_ = 0;
+        }
+        if (dsGlName_) {
+            glDeleteRenderbuffers(1, &dsGlName_);
+            dsGlName_ = 0;
+        }
 
         // Clean up FBO cache
         for (auto& fbo : fboCache_) {

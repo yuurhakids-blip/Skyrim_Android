@@ -686,6 +686,13 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
 
     device->bbWrapper_ = new D3D9SurfaceWrapper(device, device->bbSurface_);
 
+    // Create backbuffer FBO with color texture + depth/stencil renderbuffer
+    if (device->renderer_) {
+        if (!device->renderer_->initializeBackbufferFbo(w, h)) {
+            LOG("initHelper1: backbuffer FBO creation failed");
+        }
+    }
+
     if (pp->EnableAutoDepthStencil) {
         device->dsSurface_ = new D3D9Surface();
         device->dsSurface_->refCount = 0; // wrapper ctor bumps to 1

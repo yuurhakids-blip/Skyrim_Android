@@ -41,6 +41,7 @@ public:
     ~GLES3Renderer() override;
 
     bool initialize(void* window, uint32_t width, uint32_t height) override;
+    bool initializeBackbufferFbo(uint32_t width, uint32_t height) override;
     void releaseGLResources() override;
     const char* driverInfo() override;
     void getSurfaceSize(int* outW, int* outH) override;
@@ -479,6 +480,7 @@ private:
      * is bound explicitly by the device) — documented non-critical. */
     uint32_t rtGlName_ = 0;                       /* color RT texture name (slot0) */
     uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
+    uint32_t backbufferFbo_ = 0;                  /* initial backbuffer FBO */
     struct RtSlotState {
         int32_t field04 = 0;  /* +0x7c4 + slot*0xc */
         int32_t w20 = 0;      /* +0x7c8 */
