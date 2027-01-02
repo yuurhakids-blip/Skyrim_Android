@@ -18,6 +18,7 @@ bool bc_surface_target(void *surf, void **tex, uint32_t *sub);
 #include <unordered_map>
 #include <vector>
 #include <map>
+#include <vulkan/vulkan.h>
 
 // Custom Vulkan present callback for hybrid DXVK + custom present
 // Registered with DXVK_RegisterCustomPresent from dxvk
