@@ -61,7 +61,13 @@ inline gfx::Renderer* get_or_create_renderer(int* outW, int* outH) {
 }
 
 // D3DFORMAT -> internal byte lookup (FUN_078c93e4, R2 0x77c93e4).
-// Exact mapping from 0.60.4 reference. Includes depth/stencil formats.
+// Exact mapping from 0.60.4 reference.
+// Note: D3DFMT_* enum values from dxvk overlap with color formats:
+//  70(0x46)=D3DFMT_D16_LOCKABLE, 71(0x47)=D3DFMT_D32,
+//  75(0x4b)=D3DFMT_D24S8, 77(0x4d)=D3DFMT_D24X8,
+//  80(0x50)=D3DFMT_D16, 82(0x52)=D3DFMT_D32F_LOCKABLE,
+//  84(0x54)=D3DFMT_D32_LOCKABLE
+// The reference uses the same numeric values for both color and depth formats.
 inline bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
     switch (fmt) {
         case 0x15: *out = 1;  return true;
@@ -90,14 +96,6 @@ inline bool lookupD3DFormat(D3DFORMAT fmt, uint8_t* out) {
         case 0x72: *out = 0x12; return true;
         case 0x73: *out = 0x13; return true;
         case 0x74: *out = 0x14; return true;
-        // Depth/stencil formats (from dxvk d3d9types.h)
-        case 70: *out = 0x19; return true;  // D3DFMT_D16_LOCKABLE
-        case 71: *out = 0x1a; return true;  // D3DFMT_D32
-        case 75: *out = 0x1b; return true;  // D3DFMT_D24S8
-        case 77: *out = 0x1c; return true;  // D3DFMT_D24X8
-        case 80: *out = 0x19; return true;  // D3DFMT_D16
-        case 82: *out = 0x1a; return true;  // D3DFMT_D32F_LOCKABLE
-        case 84: *out = 0x1a; return true;  // D3DFMT_D32_LOCKABLE
         case 0x31545844: *out = 0xc;  return true; // DXT1
         case 0x32545844: case 0x33545844: *out = 0xd; return true; // DXT2/3
         case 0x34545844: case 0x35545844: *out = 0xe; return true; // DXT4/5
