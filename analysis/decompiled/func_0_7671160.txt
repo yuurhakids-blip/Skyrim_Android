@@ -1,8 +1,0 @@
-
-void fcn.07671160(void)
-
-{
-    **0x79f5f70 = 1;
-    return;
-}
-

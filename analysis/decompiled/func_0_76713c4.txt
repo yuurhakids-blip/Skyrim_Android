@@ -1,7 +1,0 @@
-
-ulong fcn.076713c4(void)
-
-{
-    return 5;
-}
-
