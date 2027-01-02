@@ -43,6 +43,7 @@ namespace dxvk::wsi {
     // Port: fromHwnd() uses portWindowOverride when set (game passes fake
     // guest HWND to CreateDevice).
     SDL_Window* window = fromHwnd(hWindow);
+    fprintf(stderr, "DXVK WSI: createSurface hWindow=%p -> window=%p\n", (void*)hWindow, (void*)window);
 
 #ifdef __ANDROID__
     // Port: create the main window's VkSurfaceKHR ourselves instead of
@@ -52,16 +53,23 @@ namespace dxvk::wsi {
     if (window) {
       SDL_SysWMinfo wmInfo;
       SDL_VERSION(&wmInfo.version);
-      if (SDL_GetWindowWMInfo(window, &wmInfo) &&
+      bool gotWMInfo = SDL_GetWindowWMInfo(window, &wmInfo);
+      fprintf(stderr, "DXVK WSI: SDL_GetWindowWMInfo=%d subsystem=%d android.window=%p\n",
+              gotWMInfo, (int)wmInfo.subsystem, wmInfo.info.android.window);
+      if (gotWMInfo &&
           wmInfo.subsystem == SDL_SYSWM_ANDROID &&
           wmInfo.info.android.window) {
         auto create = reinterpret_cast<PFN_CreateAndroidSurface>(
           vki->sym("vkCreateAndroidSurfaceKHR"));
-        if (!create)
+        if (!create) {
+          fprintf(stderr, "DXVK WSI: vkCreateAndroidSurfaceKHR not found\n");
           return VK_ERROR_EXTENSION_NOT_PRESENT;
+        }
         AndroidSurfaceCreateInfo info = { VkStructureType(1000008000), nullptr, 0,
           static_cast<void*>(wmInfo.info.android.window) };
-        return create(vki->instance(), &info, nullptr, pSurface);
+        VkResult result = create(vki->instance(), &info, nullptr, pSurface);
+        fprintf(stderr, "DXVK WSI: vkCreateAndroidSurfaceKHR -> %d\n", (int)result);
+        return result;
       }
     }
 #endif
