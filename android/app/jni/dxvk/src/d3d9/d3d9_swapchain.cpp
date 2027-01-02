@@ -22,7 +22,8 @@ static void InvokeCustomPresent(bool isPreBlit,
                                 VkImageView swapchainImageView,
                                 VkImage backbufferImage,
                                 VkImageView backbufferImageView,
-                                uint64_t frameId) {
+                                uint64_t frameId,
+                                VkCommandBuffer cmdBuffer) {
     std::lock_guard<dxvk::mutex> lock(g_customPresentMutex);
     if (g_customPresentCallback) {
         int32_t src[4] = { (int32_t)srcRect.offset.x, (int32_t)srcRect.offset.y,
@@ -36,7 +37,8 @@ static void InvokeCustomPresent(bool isPreBlit,
             (void*)swapchainImageView,
             (void*)backbufferImage,
             (void*)backbufferImageView,
-            src, dst, frameId, isPreBlit
+            src, dst, frameId, isPreBlit,
+            (void*)cmdBuffer
         );
     }
 }
@@ -887,11 +889,14 @@ namespace dxvk {
       VkImage backbufferImage = backbufferTexture->GetImage();
       VkImageView backbufferImageView = backbufferTexture->GetImageView(false);
 
+      // Get active command buffer for custom present
+      VkCommandBuffer activeCmdBuffer = m_context->getActiveCommandBuffer();
+
       // Pre-blit custom present callback
       InvokeCustomPresent(true, srcRect, dstRect,
                           swapImage, swapImageView,
                           backbufferImage, backbufferImageView,
-                          m_frameId);
+                          m_frameId, activeCmdBuffer);
 
       m_blitter->presentImage(m_context.ptr(),
         m_imageViews.at(imageIndex), dstRect,
@@ -901,7 +906,7 @@ namespace dxvk {
       InvokeCustomPresent(false, srcRect, dstRect,
                           swapImage, swapImageView,
                           backbufferImage, backbufferImageView,
-                          m_frameId);
+                          m_frameId, activeCmdBuffer);
 
       if (m_hud != nullptr)
         m_hud->render(m_context, info.format, info.imageExtent);

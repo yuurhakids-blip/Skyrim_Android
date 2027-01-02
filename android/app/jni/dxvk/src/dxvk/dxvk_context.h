@@ -58,6 +58,20 @@ namespace dxvk {
     void flushCommandList();
     
     /**
+     * \brief Gets the active command buffer for recording
+     * 
+     * Returns the VkCommandBuffer currently being recorded
+     * by the active command list (ExecBuffer).
+     * \returns Active VkCommandBuffer or VK_NULL_HANDLE if none
+     */
+    VkCommandBuffer getActiveCommandBuffer() const {
+      if (m_cmd) {
+        return m_cmd->getCmdBuffer(dxvk::DxvkCmdBuffer::ExecBuffer);
+      }
+      return VK_NULL_HANDLE;
+    }
+    
+    /**
      * \brief Begins generating query data
      * \param [in] query The query to end
      */

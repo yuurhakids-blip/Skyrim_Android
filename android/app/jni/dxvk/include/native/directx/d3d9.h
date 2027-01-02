@@ -2233,6 +2233,7 @@ HRESULT WINAPI Direct3DCreate9Ex(UINT sdk_version, IDirect3D9Ex **d3d9ex);
 //   dst_rect - destination rect (swapchain)
 //   frame_id - frame counter
 //   is_pre_blit - true before blit, false after blit
+//   cmd_buffer - active VkCommandBuffer for recording custom blit commands
 typedef void (*PFN_DXVK_CUSTOM_PRESENT)(
     void* device,
     void* presenter,
@@ -2243,7 +2244,8 @@ typedef void (*PFN_DXVK_CUSTOM_PRESENT)(
     const int32_t src_rect[4],
     const int32_t dst_rect[4],
     uint64_t frame_id,
-    bool is_pre_blit
+    bool is_pre_blit,
+    void* cmd_buffer
 );
 
 // Register custom present callback

@@ -32,7 +32,8 @@ typedef void (*PFN_DXVK_CUSTOM_PRESENT)(
     const int32_t src_rect[4],
     const int32_t dst_rect[4],
     uint64_t frame_id,
-    bool is_pre_blit
+    bool is_pre_blit,
+    void* cmd_buffer
 );
 PFN_DXVK_CUSTOM_PRESENT DXVK_RegisterCustomPresent(PFN_DXVK_CUSTOM_PRESENT callback);
 }
@@ -95,13 +96,6 @@ static void LoadCustomPresentConfig() {
 }
 
 // Vulkan helper functions
-static VkCommandBuffer GetActiveCommandBuffer() {
-    // The DXVK context stores the current command buffer
-    // We need to access it from the DXVK swapchain/presenter
-    // For now, return VK_NULL_HANDLE - will be implemented when we have DXVK context access
-    return VK_NULL_HANDLE;
-}
-
 static void TransitionImageLayout(
     VkCommandBuffer cmd,
     VkImage image,
@@ -175,7 +169,8 @@ static void CustomVulkanPresent(
     const int32_t src_rect[4],
     const int32_t dst_rect[4],
     uint64_t frame_id,
-    bool is_pre_blit
+    bool is_pre_blit,
+    void* cmd_buffer
 ) {
     (void)presenter;
     (void)frame_id;
@@ -192,14 +187,10 @@ static void CustomVulkanPresent(
     VkImageView swapchainImageView = static_cast<VkImageView>(swapchain_image_view);
     VkImage backbufferImage = static_cast<VkImage>(backbuffer_image);
     VkImageView backbufferImageView = static_cast<VkImageView>(backbuffer_image_view);
+    VkCommandBuffer cmd = static_cast<VkCommandBuffer>(cmd_buffer);
 
-    if (!vkDevice || !swapchainImage || !backbufferImage) return;
-
-    // Get active command buffer from DXVK context
-    VkCommandBuffer cmd = GetActiveCommandBuffer();
-    if (cmd == VK_NULL_HANDLE) {
-        // Fallback: we can't do custom blit without command buffer
-        LOG("CustomVulkanPresent: no active command buffer, skipping custom blit");
+    if (!vkDevice || !swapchainImage || !backbufferImage || !cmd) {
+        LOG("CustomVulkanPresent: missing device/image/cmd, skipping custom blit");
         return;
     }
 
