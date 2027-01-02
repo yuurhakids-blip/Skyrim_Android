@@ -124,62 +124,78 @@ inline void fillCaps(const char* driverInfo, D3DCAPS9* caps) {
     memset(caps, 0, sizeof(D3DCAPS9));
     caps->DeviceType = D3DDEVTYPE_HAL;
 
-    struct { uint32_t a, b; } pairs[] = {
-        {0x00020000, 0x60020000},   // [2] Caps, [3] Caps2
-        {0x000003a0, 0x80000003},   // [4] Caps3, [5] PresentationIntervals
-        {0x00000001, 0x0019aff0},   // [6] CursorCaps, [7] DevCaps
-        {0x0017cef2, 0x07732190},   // [8] PrimitiveMiscCaps, [9] RasterCaps
-        {0x000000ff, 0x00003fff},   // [0xa] ZCmpCaps, [0xb] SrcBlendCaps
-        {0x00003fff, 0x000000ff},   // [0xc] DestBlendCaps, [0xd] AlphaCmpCaps
-        {0x00084208, 0x0001ec45},   // [0xe] ShadeCaps, [0xf] TextureCaps
-        {0x07030700, 0x07030700},   // [0x10] TextureFilterCaps, [0x11] CubeTextureFilterCaps
-        {0x07030700, 0x0000003f},   // [0x12] VolumeTextureFilterCaps, [0x13] TextureAddressCaps
-        {0x07030700, 0x0000003f},   // [0x14] VolumeTextureAddressCaps, [0x15] LineCaps
-        {0x00002000, 0x00000100},   // [0x18] MaxVolumeExtent, [0x19] MaxTextureRepeat
-        {0x00080008, 0x000001ff},   // [0x22] StencilCaps, [0x23] FVFCaps
-        {0x00000008, 0x03ffffff},   // [0x24] TextureOpCaps, [0x25] MaxTextureBlendStages
-        {0x0000013b, 0x00000008},   // [0x26] MaxSimultaneousTextures, [0x27] VertexProcessingCaps
-        {0x00080008, 0x00ffffff},   // [0x28] MaxActiveLights, [0x29] MaxUserClipPlanes (overridden below)
-        {0x00555555, 0x00ffffff},   // [0x2a] MaxVertexBlendMatrices, [0x2b] MaxVertexBlendMatrixIndex
-        {0x00000010, 0x000001fc},   // [0x2f] MaxStreamStride, [0x31] VertexShaderVersion (overridden below)
-        {0x00000001, 0x000003ff},   // [0x3a] NumberOfAdaptersInGroup, [0x3b] DeclTypes
-        {0x00000001, 0x00000018},   // [0x3e] StretchRectFilterCaps (overridden below), [0x3f] VS20Caps.Caps
-        {0x00000020, 0x00000004},   // [0x40] VS20Caps.NumTemps, [0x41] VS20Caps.StaticFlowControlDepth
-        {0x0000001f, 0x00000018},   // [0x42] PS20Caps.Caps, [0x43] PS20Caps.DynamicFlowControlDepth
-        {0x00000020, 0x00000004},   // [0x44] PS20Caps.NumTemps, [0x45] PS20Caps.StaticFlowControlDepth
-        {0x0000ffff, 0x0000ffff},   // [0x48] MaxVShaderInstructionsExecuted, [0x49] MaxPShaderInstructionsExecuted
-        {0x00008000, 0x00008000},   // [0x4a] MaxVertexShader30InstructionSlots, [0x4b] MaxPixelShader30InstructionSlots
-    };
+    // Exact D3DCAPS9 dword layout from reference FUN_078c9644 (0.60.4,
+    // remapped 0x78c9644). The constants below are read from the reference
+    // libmain rodata at the addresses used by that function.
     uint32_t* dw = reinterpret_cast<uint32_t*>(caps);
-    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
-        dw[2 + i * 2]     = pairs[i].a;
-        dw[2 + i * 2 + 1] = pairs[i].b;
-    }
-
-    // Special constant overrides.
-    dw[0x47] = 0x07030700;   // VertexTextureFilterCaps
-    dw[0x3d] = 0x03000300;   // StretchRectFilterCaps
-    dw[0x1c] = 0x501502f9;   // MaxVertexW (float)
-    dw[0x28] = 8;            // MaxActiveLights
+    dw[0x00] = 0x00000001;  // DeviceType = D3DDEVTYPE_HAL
+    dw[0x01] = 0x00000000;  // AdapterOrdinal
+    dw[0x02] = 0x00020000;  // Caps
+    dw[0x03] = 0x60020000;  // Caps2
+    dw[0x04] = 0x000003a0;  // Caps3
+    dw[0x05] = 0x80000003;  // PresentationIntervals
+    dw[0x06] = 0x00000001;  // CursorCaps
+    dw[0x07] = 0x0019aff0;  // DevCaps
+    dw[0x08] = 0x0017cef2;  // PrimitiveMiscCaps
+    dw[0x09] = 0x07732190;  // RasterCaps
+    dw[0x0a] = 0x000000ff;  // ZCmpCaps
+    dw[0x0b] = 0x00003fff;  // SrcBlendCaps
+    dw[0x0c] = 0x00003fff;  // DestBlendCaps
+    dw[0x0d] = 0x000000ff;  // AlphaCmpCaps
+    dw[0x0e] = 0x00084208;  // ShadeCaps
+    dw[0x0f] = 0x0001ec45;  // TextureCaps
+    dw[0x10] = 0x07030700;  // TextureFilterCaps
+    dw[0x11] = 0x07030700;  // CubeTextureFilterCaps
+    dw[0x12] = 0x07030700;  // VolumeTextureFilterCaps
+    dw[0x13] = 0x0000003f;  // TextureAddressCaps
+    dw[0x14] = 0x0000003f;  // VolumeTextureAddressCaps
+    dw[0x15] = 0x0000001f;  // LineCaps
+    dw[0x18] = 0x00000100;  // MaxVolumeExtent
+    dw[0x19] = 0x00002000;  // MaxTextureRepeat
+    dw[0x1c] = 0x501502f9;  // MaxVertexW (float)
+    dw[0x22] = 0x000001ff;  // StencilCaps
+    dw[0x23] = 0x00080008;  // FVFCaps
+    dw[0x24] = 0x03ffffff;  // TextureOpCaps
+    dw[0x25] = 0x00000008;  // MaxTextureBlendStages
+    dw[0x26] = 0x00000008;  // MaxSimultaneousTextures
+    dw[0x27] = 0x0000013b;  // VertexProcessingCaps
+    dw[0x28] = 8;           // MaxActiveLights
     dw[0x29] = gfx::glslClipMode() ? 6 : 0;  // MaxUserClipPlanes
-    dw[0x2c] = 0x43800000;   // MaxPointSize (float)
-    dw[0x31] = 0xfffe0300;   // VertexShaderVersion
-    dw[0x33] = 0xffff0300;   // PixelShaderVersion
-    dw[0x34] = 0x477fe000;   // PixelShader1xMaxValue (float)
-    dw[0x35] = 0x41;         // DevCaps2
-    dw[0x46] = 0x200;        // PS20Caps.NumInstructionSlots
+    dw[0x2a] = 0;           // MaxVertexBlendMatrices
+    dw[0x2b] = 0;           // MaxVertexBlendMatrixIndex
+    dw[0x2c] = 0x43800000;  // MaxPointSize (float)
+    dw[0x2d] = 0x00555555;  // MaxPrimitiveCount
+    dw[0x2e] = 0x00ffffff;  // MaxVertexIndex
+    dw[0x2f] = 0x00000010;  // MaxStreams
+    dw[0x30] = 0x000001fc;  // MaxStreamStride
+    dw[0x31] = 0xfffe0300;  // VertexShaderVersion
+    dw[0x33] = 0xffff0300;  // PixelShaderVersion
+    dw[0x34] = 0x477fe000;  // PixelShader1xMaxValue (float)
+    dw[0x35] = 0x00000041;  // DevCaps2
+    dw[0x3a] = 0x00000001;  // NumberOfAdaptersInGroup
+    dw[0x3b] = 0x000003ff;  // DeclTypes
+    dw[0x3d] = 0x03000300;  // StretchRectFilterCaps
+    dw[0x3e] = 0x00000001;  // VS20Caps.Caps
+    dw[0x3f] = 0x00000018;  // VS20Caps.DynamicFlowControlDepth
+    dw[0x40] = 0x00000020;  // VS20Caps.NumTemps
+    dw[0x41] = 0x00000004;  // VS20Caps.StaticFlowControlDepth
+    dw[0x42] = 0x0000001f;  // PS20Caps.Caps
+    dw[0x43] = 0x00000018;  // PS20Caps.DynamicFlowControlDepth
+    dw[0x44] = 0x00000020;  // PS20Caps.NumTemps
+    dw[0x45] = 0x00000004;  // PS20Caps.StaticFlowControlDepth
+    dw[0x46] = 0x00000200;  // PS20Caps.NumInstructionSlots
+    dw[0x47] = 0x07030700;  // VertexTextureFilterCaps
+    dw[0x48] = 0x0000ffff;  // MaxVShaderInstructionsExecuted
+    dw[0x49] = 0x0000ffff;  // MaxPShaderInstructionsExecuted
+    dw[0x4a] = 0x00008000;  // MaxVertexShader30InstructionSlots
+    dw[0x4b] = 0x00008000;  // MaxPixelShader30InstructionSlots
 
     if (!driverInfo) return;
 
-    auto clampLoHi = [](int v, int lo, int hi) {
-        if (v < 1) return lo;
-        if (v > hi) return hi;
-        return v;
-    };
-
-    // Dynamic fields from driverInfo blob
     int v120 = *reinterpret_cast<const int*>(driverInfo + 0x120);
-    int v16 = clampLoHi(v120, 0x1000, 0x4000);
+    int v16 = v120;
+    if (v16 > 0x3fff) v16 = 0x4000;
+    if (v16 < 1) v16 = 0x1000;
     dw[0x16] = v16; dw[0x17] = v16; dw[0x1a] = v16;
 
     dw[0x1b] = *reinterpret_cast<const int*>(driverInfo + 0x13c);
