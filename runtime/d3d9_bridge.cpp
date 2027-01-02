@@ -863,7 +863,8 @@ static void shim_Direct3DCreate9(CPU *c) {
     if (!init) { d3d9_register_vtables(); init = true; }
     LOG("Direct3DCreate9(%u)", ARG(0));
     rt_host_affinity_begin();
-    IDirect3D9 *d3d = D3D9Create9();
+    // Use DXVK's native Direct3DCreate9 (Vulkan backend)
+    IDirect3D9 *d3d = Direct3DCreate9(ARG(0));
     rt_host_affinity_end();
     RET(d3d9_wrap(d3d, IFACE_IDirect3D9), 1);
 }

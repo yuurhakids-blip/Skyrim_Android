@@ -1,10 +1,16 @@
 # The game: host runtime + recompiled code from port/runtime and port/gen.
 get_filename_component(PORT ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
 file(GLOB GEN_SRC ${PORT}/gen/*.c)
+# Exclude custom D3D9 implementation (using DXVK instead)
 file(GLOB RT_SRC ${PORT}/runtime/*.c)
 file(GLOB RT_CXX ${PORT}/runtime/*.cpp)
+list(FILTER RT_CXX EXCLUDE REGEX ".*d3d9_device\\.cpp")
+list(FILTER RT_CXX EXCLUDE REGEX ".*d3d9_bcemu\\.cpp")
+list(FILTER RT_CXX EXCLUDE REGEX ".*d3d9_bridge\\.cpp")
 # Reconstructed gfx:: engine (runtime/gfx) — partial GLES3 implementation.
 file(GLOB GFX_SRC ${PORT}/runtime/gfx/*.cpp)
+list(FILTER GFX_SRC EXCLUDE REGEX ".*gles3_renderer\\.cpp")
+list(FILTER GFX_SRC EXCLUDE REGEX ".*renderer\\.cpp")
 
 add_library(lbgen OBJECT ${GEN_SRC})
 set_property(TARGET lbgen PROPERTY JOB_POOL_COMPILE gen)
@@ -27,12 +33,9 @@ target_include_directories(main PRIVATE ${PORT}/runtime ${PORT}/gen ../sdlinc
 target_compile_definitions(main PRIVATE GAME_SKYRIM)
 target_compile_options(main PRIVATE -O2 -fno-strict-aliasing -fwrapv -fsigned-char -Wno-everything
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
-# Link exactly like the reference libmain.so: DT_NEEDED libEGL.so + libGLESv3.so
-# (ES3 entry points such as glBeginQuery/glTexStorage2D live in libGLESv3, not libGLESv2).
-# DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
-# Use relative path from game/CMakeLists.txt to prebuilt FFmpeg libraries:
-# game/ -> .. -> jni/ -> ffmpeg/arm64-v8a/
-target_link_libraries(main PRIVATE SDL2 
+# Link with DXVK D3D9 implementation (Vulkan backend)
+# DT_NEEDED: libEGL.so, libGLESv3.so removed - DXVK uses Vulkan directly
+target_link_libraries(main PRIVATE SDL2 dxvk_d3d9
     ${CMAKE_CURRENT_SOURCE_DIR}/../ffmpeg/arm64-v8a/libavcodec.so
     ${CMAKE_CURRENT_SOURCE_DIR}/../ffmpeg/arm64-v8a/libavutil.so
-    m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:GLESv3> $<$<BOOL:${ANDROID}>:EGL>)
+    m z $<$<BOOL:${ANDROID}>:log> $<$<BOOL:${ANDROID}>:android> $<$<BOOL:${ANDROID}>:vulkan>)
