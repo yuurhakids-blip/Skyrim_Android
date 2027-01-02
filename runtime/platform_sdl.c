@@ -31,8 +31,11 @@ void platform_init(void) {
     if (getenv("LB_WINDOW")) sscanf(getenv("LB_WINDOW"), "%dx%d", &w, &h);  /* desktop testing */
 #ifdef __ANDROID__
     flags |= SDL_WINDOW_FULLSCREEN;
-    SDL_DisplayMode dm;
-    if (SDL_GetDesktopDisplayMode(0, &dm) == 0) { w = dm.w; h = dm.h; }
+    // 0.60.4 parity: create window at 1.25x scale of game's 960x540 back buffer
+    // 0.60.4 reference creates window at 1200x540 (1.25x scale of 960x540)
+    // Game requests 960x540 device, we scale window to 1200x540 (1.25x)
+    w = 1200;
+    h = 540;
 #endif
     SKYRIM_LOG("platform_init(): calling SDL_CreateWindow %dx%d", w, h);
     g_window = SDL_CreateWindow(GAME_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
