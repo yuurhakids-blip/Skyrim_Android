@@ -481,6 +481,10 @@ private:
     uint32_t rtGlName_ = 0;                       /* color RT texture name (slot0) */
     uint32_t dsGlName_ = 0;                       /* depth-stencil texture name */
     uint32_t backbufferFbo_ = 0;                  /* initial backbuffer FBO */
+
+    // Accessors for D3D9 device (ref FUN_078c983c -> 0x78c983c)
+    uint32_t rtGlName() const { return rtGlName_; }
+    uint32_t dsGlName() const { return dsGlName_; }
     struct RtSlotState {
         int32_t field04 = 0;  /* +0x7c4 + slot*0xc */
         int32_t w20 = 0;      /* +0x7c8 */

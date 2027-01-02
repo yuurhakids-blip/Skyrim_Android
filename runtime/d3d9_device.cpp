@@ -675,7 +675,7 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
 
     device->bbSurface_ = new D3D9Surface();
     device->bbSurface_->refCount = 0; // wrapper ctor bumps to 1
-    device->bbSurface_->glTexture = device->renderer_ ? device->renderer_->rtGlName_ : 0; // backbuffer color texture
+    device->bbSurface_->glTexture = device->renderer_ ? static_cast<gfx::GLES3Renderer*>(device->renderer_)->rtGlName() : 0; // backbuffer color texture
     device->bbSurface_->renderer = device->renderer_;
     device->bbSurface_->width = pp->BackBufferWidth;
     device->bbSurface_->height = pp->BackBufferHeight;
@@ -697,7 +697,7 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
     if (pp->EnableAutoDepthStencil) {
         device->dsSurface_ = new D3D9Surface();
         device->dsSurface_->refCount = 0; // wrapper ctor bumps to 1
-        device->dsSurface_->glTexture = device->renderer_ ? device->renderer_->dsGlName_ : 0; // depth-stencil renderbuffer
+        device->dsSurface_->glTexture = device->renderer_ ? static_cast<gfx::GLES3Renderer*>(device->renderer_)->dsGlName() : 0; // depth-stencil renderbuffer
         device->dsSurface_->renderer = device->renderer_;
         device->dsSurface_->width = pp->BackBufferWidth;
         device->dsSurface_->height = pp->BackBufferHeight;
