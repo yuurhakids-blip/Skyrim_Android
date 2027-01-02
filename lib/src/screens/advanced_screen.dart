@@ -36,7 +36,7 @@ class AdvancedScreen extends StatelessWidget {
                 value: state.advConfig.prof == 1,
                 onChanged: (v) {
                   state.advConfig.prof = v ? 1 : 0;
-                  state.notifyListeners();
+                  state.saveConfigs();
                 },
               ),
 
@@ -54,7 +54,7 @@ class AdvancedScreen extends StatelessWidget {
                   } else {
                     state.advConfig.fastcores = 0;
                   }
-                  state.notifyListeners();
+                  state.setCompatFlag('fastcores', state.advConfig.fastcores);
                 },
               ),
 
@@ -69,7 +69,7 @@ class AdvancedScreen extends StatelessWidget {
                   } else {
                     state.advConfig.allcores = 0;
                   }
-                  state.notifyListeners();
+                  state.setCompatFlag('allcores', state.advConfig.allcores);
                 },
               ),
 
@@ -84,7 +84,7 @@ class AdvancedScreen extends StatelessWidget {
                   } else {
                     state.advConfig.singlecore = 0;
                   }
-                  state.notifyListeners();
+                  state.setCompatFlag('singlecore', state.advConfig.singlecore);
                 },
               ),
 
@@ -99,12 +99,12 @@ class AdvancedScreen extends StatelessWidget {
                 onPrev: () {
                   final idx = ['keep', 'intel', 'nvidia', 'amd'].indexOf(state.advConfig.gpuVendor);
                   state.advConfig.gpuVendor = ['keep', 'intel', 'nvidia', 'amd'][(idx - 1 + 4) % 4];
-                  state.notifyListeners();
+                  state.saveConfigs();
                 },
                 onNext: () {
                   final idx = ['keep', 'intel', 'nvidia', 'amd'].indexOf(state.advConfig.gpuVendor);
                   state.advConfig.gpuVendor = ['keep', 'intel', 'nvidia', 'amd'][(idx + 1) % 4];
-                  state.notifyListeners();
+                  state.saveConfigs();
                 },
               ),
 
@@ -116,8 +116,7 @@ class AdvancedScreen extends StatelessWidget {
                   label: key,
                   value: state.advConfig.compat[key] == 1,
                   onChanged: (v) {
-                    state.advConfig.compat[key] = v ? 1 : 0;
-                    state.notifyListeners();
+                    state.setCompatFlag(key, v ? 1 : 0);
                   },
                   subtitle: desc.isNotEmpty ? desc : null,
                 );
