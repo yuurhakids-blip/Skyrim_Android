@@ -293,6 +293,26 @@ static uint32_t surfaceBytesPerPixel(uint32_t format) {
     }
 }
 
+// Compressed formats cannot be attached to an FBO / read back with
+// glReadPixels (Adreno crashes with a null deref inside libGLESv2 on an
+// incomplete compressed FBO). Their CPU mirror stays zeroed until the
+// caller writes it through pBits and UnlockRect uploads it.
+static bool isCompressedD3DFormat(uint32_t format) {
+    switch (format) {
+    case D3DFMT_DXT1:
+    case D3DFMT_DXT2:
+    case D3DFMT_DXT3:
+    case D3DFMT_DXT4:
+    case D3DFMT_DXT5:
+    case 0x34324644: // ATI2
+    case 0x36314644: // INST
+    case 0x5a544e49: // INTZ
+        return true;
+    default:
+        return false;
+    }
+}
+
 // LockRect: CPU mirror with GPU readback (temp FBO for texture surfaces,
 // default framebuffer for the backbuffer). Sub-rect locks clamp and expose
 // a pBits into the full-size mirror with the full pitch.
@@ -307,7 +327,7 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
     uint32_t pitch = surface_->width * bpp;
     if (!surface_->mirror || surface_->mirrorPitch != pitch) {
         free(surface_->mirror);
-        surface_->mirror = (uint8_t*)malloc((size_t)pitch * surface_->height);
+        surface_->mirror = (uint8_t*)calloc((size_t)pitch * surface_->height, 1);
         if (!surface_->mirror) return D3DERR_OUTOFVIDEOMEMORY;
         surface_->mirrorPitch = pitch;
         surface_->mirrorValid = false;
@@ -315,7 +335,7 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
     if (!surface_->mirrorValid) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-        if (surface_->cpuOnly) {
+        if (surface_->cpuOnly || isCompressedD3DFormat(surface_->format)) {
             // F53: offscreen plain surface — no GPU data; mirror stays
             // zeroed (filled by the caller through pBits).
         } else if (surface_->isBackbuffer || surface_->glTexture == 0) {
@@ -333,9 +353,11 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                       surface_->glTexture, (GLint)surface_->face,
                                       (GLint)surface_->level);
-            glReadPixels(0, 0, (GLsizei)surface_->width,
-                         (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
-                         surface_->mirror);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                glReadPixels(0, 0, (GLsizei)surface_->width,
+                             (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                             surface_->mirror);
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
             glDeleteFramebuffers(1, &fbo);
         } else {
@@ -345,9 +367,11 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                    GL_TEXTURE_2D, surface_->glTexture,
                                    (GLint)surface_->level);
-            glReadPixels(0, 0, (GLsizei)surface_->width,
-                         (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
-                         surface_->mirror);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                glReadPixels(0, 0, (GLsizei)surface_->width,
+                             (GLsizei)surface_->height, GL_RGBA, GL_UNSIGNED_BYTE,
+                             surface_->mirror);
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
             glDeleteFramebuffers(1, &fbo);
         }
