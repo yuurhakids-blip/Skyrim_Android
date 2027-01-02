@@ -838,11 +838,18 @@ inline uint32_t block_bytes(uint32_t f) {
     return f == D3DFMT_DXT1 ? 8 : 16;
 }
 
-// BC emulation check - from reference 0.60.4 driverInfo[0x146]/[0x147] check
+// BC emulation check - reference 0.60.4 +0xc59:
+// GFX_FORCE_DXT_DECODE || (strstr(renderer,"ANGLE") && !GFX_ANGLE_NATIVE_DXT)
 inline bool bc_emulating(gfx::Renderer* renderer) {
-    if (!renderer) return false;
-    const char* info = renderer->driverInfo();
-    return info && (info[0x146] != 0 || info[0x147] != 0);
+    (void)renderer;
+    const char* forceDecode = std::getenv("GFX_FORCE_DXT_DECODE");
+    if (forceDecode) return true;
+    const char* rendererStr = reinterpret_cast<const char*>(glGetString(0x1f01));
+    if (rendererStr && std::strstr(rendererStr, "ANGLE")) {
+        const char* nativeDxt = std::getenv("GFX_ANGLE_NATIVE_DXT");
+        if (!nativeDxt) return true;
+    }
+    return false;
 }
 
 // Init helper 1: FUN_078c983c - builds backbuffer/DS surfaces + wrappers
@@ -1523,6 +1530,12 @@ HRESULT D3D9Device::Present(const RECT* src_rect, const RECT* dst_rect,
     if (!renderer_) return D3DERR_INVALIDCALL;
     frameCount_++;
     plus_present_tick(); /* gen/jni.c: nPresentCounts counter */
+
+    // Reference 0.60.4 FUN_078cabf4 calls renderer vtable slot 7 (present/blit/swap)
+    // Pass source/dest rects for potential scaling (currently unused in port present)
+    if (renderer_) {
+        static_cast<gfx::GLES3Renderer*>(renderer_)->present();
+    }
     return D3D_OK;
 }
 
@@ -1574,6 +1587,18 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
     glBindTexture(target, glTexture);
 
     // Determine internal format
+    // Reference 0.60.4 FUN_078c93e4 + pdr_slot17.txt:
+    //   0x6f (D3DFMT_R16F) -> internal 0xf -> GL_R16F (0x822d)
+    //   0x70 (D3DFMT_G16R16F) -> internal 0x10 -> GL_RG16F (0x822f)
+    //   0x71 (D3DFMT_A16B16G16R16F) -> internal 0x11 -> GL_RGBA16F (0x881a)
+    //   0x72 (D3DFMT_R32F) -> internal 0x12 -> GL_R32F (0x822b)
+    //   0x73 (D3DFMT_G32R32F) -> internal 0x13 -> GL_RG32F (0x8227)
+    //   0x74 (D3DFMT_A32B32G32R32F) -> internal 0x14 -> GL_RGBA32F (0x8814)
+    // Depth/stencil formats (from slot 17 cases 19,26,27,16):
+    //   internal 0x19 (25): D16 -> GL_DEPTH_COMPONENT16
+    //   internal 0x1a (26): D24X8 -> GL_DEPTH_COMPONENT24
+    //   internal 0x1b (27): D24S8 -> GL_DEPTH24_STENCIL8
+    //   internal 0x1c (28): D32F -> GL_DEPTH_COMPONENT32F
     GLenum internalFormat = GL_RGBA8;
     GLenum glFormat = GL_RGBA;
     GLenum glType = GL_UNSIGNED_BYTE;
@@ -1593,12 +1618,18 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
         case 0xc: internalFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT; break;
         case 0xd: internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
         case 0xe: internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
-        case 0xf: internalFormat = GL_DEPTH_COMPONENT16; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_SHORT; break;
-        case 0x10: internalFormat = GL_DEPTH_COMPONENT24; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_INT; break;
-        case 0x11: internalFormat = GL_DEPTH_COMPONENT32F; glFormat = GL_DEPTH_COMPONENT; glType = GL_FLOAT; break;
-        case 0x12: internalFormat = GL_DEPTH24_STENCIL8; glFormat = GL_DEPTH_STENCIL; glType = GL_UNSIGNED_INT_24_8; break;
-        case 0x13: internalFormat = GL_STENCIL_INDEX8; glFormat = GL_STENCIL_INDEX; glType = GL_UNSIGNED_BYTE; break;
-        case 0x14: internalFormat = GL_R8_SNORM; glFormat = GL_RED; glType = GL_BYTE; break;
+        // Float render-target formats (internal 0xf..0x14) - reference 0.60.4
+        case 0xf:  internalFormat = 0x822d; glFormat = GL_RED; glType = GL_HALF_FLOAT; break;       // R16F
+        case 0x10: internalFormat = 0x822f; glFormat = GL_RG; glType = GL_HALF_FLOAT; break;      // RG16F
+        case 0x11: internalFormat = 0x881a; glFormat = GL_RGBA; glType = GL_HALF_FLOAT; break;    // RGBA16F
+        case 0x12: internalFormat = 0x822b; glFormat = GL_RED; glType = GL_FLOAT; break;          // R32F
+        case 0x13: internalFormat = 0x8227; glFormat = GL_RG; glType = GL_FLOAT; break;           // RG32F
+        case 0x14: internalFormat = 0x8814; glFormat = GL_RGBA; glType = GL_FLOAT; break;         // RGBA32F
+        // Depth/stencil formats (internal 0x19..0x1c)
+        case 0x19: internalFormat = GL_DEPTH_COMPONENT16; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_SHORT; break;
+        case 0x1a: internalFormat = GL_DEPTH_COMPONENT24; glFormat = GL_DEPTH_COMPONENT; glType = GL_UNSIGNED_INT; break;
+        case 0x1b: internalFormat = GL_DEPTH24_STENCIL8; glFormat = GL_DEPTH_STENCIL; glType = GL_UNSIGNED_INT_24_8; break;
+        case 0x1c: internalFormat = GL_DEPTH_COMPONENT32F; glFormat = GL_DEPTH_COMPONENT; glType = GL_FLOAT; break;
         default: internalFormat = GL_RGBA8; glFormat = GL_RGBA; glType = GL_UNSIGNED_BYTE; break;
     }
 
@@ -1971,6 +2002,7 @@ HRESULT D3D9Device::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format
     return D3D_OK;
 }
 // F50: color render-target format -> GL internal format/format/type.
+// Reference 0.60.4 supports float render targets (R16F, RG16F, RGBA16F, R32F, RG32F, RGBA32F).
 static bool rtFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
                          GLenum* type) {
     switch (format) {
@@ -1988,6 +2020,19 @@ static bool rtFormatToGL(uint32_t format, GLenum* internal, GLenum* fmt,
     case D3DFMT_A2B10G10R10:
         *internal = GL_RGB10_A2; *fmt = GL_RGBA;
         *type = GL_UNSIGNED_INT_2_10_10_10_REV; return true;
+    // Float render-target formats (reference 0.60.4)
+    case D3DFMT_R16F:        // 0x6f
+        *internal = 0x822d; *fmt = GL_RED; *type = GL_HALF_FLOAT; return true;
+    case D3DFMT_G16R16F:     // 0x70
+        *internal = 0x822f; *fmt = GL_RG; *type = GL_HALF_FLOAT; return true;
+    case D3DFMT_A16B16G16R16F: // 0x71
+        *internal = 0x881a; *fmt = GL_RGBA; *type = GL_HALF_FLOAT; return true;
+    case D3DFMT_R32F:        // 0x72
+        *internal = 0x822b; *fmt = GL_RED; *type = GL_FLOAT; return true;
+    case D3DFMT_G32R32F:     // 0x73
+        *internal = 0x8227; *fmt = GL_RG; *type = GL_FLOAT; return true;
+    case D3DFMT_A32B32G32R32F: // 0x74
+        *internal = 0x8814; *fmt = GL_RGBA; *type = GL_FLOAT; return true;
     default:
         return false;
     }

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <new>
 #include <dirent.h>
+#include <vector>
 #include "rt.h"
 #include <SDL.h>
 #include <EGL/egl.h>
@@ -326,6 +327,150 @@ bool GLES3Renderer::initialize(void* window, uint32_t width, uint32_t height) {
         uboFenceCapacity_ = 64;  // Initial capacity, grows as needed
         uboFenceRing_.reserve(uboFenceCapacity_);
         uboFenceEpoch_ = 1;
+    }
+
+    // Populate driverInfo_ capability blob (ref renderer+0x45b8 offsets)
+    // Offsets from 0.60.4 pseudoc_initialize.txt:
+    // +0x120: GL_MAX_TEXTURE_SIZE, +0x124: GL_MAX_CUBE_MAP_TEXTURE_SIZE
+    // +0x128: GL_MAX_VERTEX_ATTRIBS, +0x12c: 0x8cdf, +0x130: 0x8872
+    // +0x134: 0x8dfb, +0x138: 0x8dfd, +0x13c: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+    // +0x140: S3TC, +0x141: ASTC ext, +0x142: ASTC assumed
+    // +0x143: BGRA8888, +0x144: vertex_array_bgra, +0x145: clip_control
+    // +0x146: color_buffer_float, +0x147: color_buffer_half_float
+    // +0x148: float_linear, +0x149: anisotropic, +0x14a: buffer_storage
+    // +0x14b: UBO
+    {
+        unsigned char* caps = reinterpret_cast<unsigned char*>(driverInfo_ + 0x120);
+        int val = 0;
+        glGetIntegerv(0xd33, &val); caps[0x00] = static_cast<unsigned char>(val & 0xff);
+        caps[0x01] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x02] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x03] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x851c, &val); caps[0x04] = static_cast<unsigned char>(val & 0xff);
+        caps[0x05] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x06] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x07] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x8869, &val); caps[0x08] = static_cast<unsigned char>(val & 0xff);
+        caps[0x09] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x0a] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x0b] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x8cdf, &val); caps[0x0c] = static_cast<unsigned char>(val & 0xff);
+        caps[0x0d] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x0e] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x0f] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x8872, &val); caps[0x10] = static_cast<unsigned char>(val & 0xff);
+        caps[0x11] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x12] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x13] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x8dfb, &val); caps[0x14] = static_cast<unsigned char>(val & 0xff);
+        caps[0x15] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x16] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x17] = static_cast<unsigned char>((val >> 24) & 0xff);
+        glGetIntegerv(0x8dfd, &val); caps[0x18] = static_cast<unsigned char>(val & 0xff);
+        caps[0x19] = static_cast<unsigned char>((val >> 8) & 0xff);
+        caps[0x1a] = static_cast<unsigned char>((val >> 16) & 0xff);
+        caps[0x1b] = static_cast<unsigned char>((val >> 24) & 0xff);
+        float aniso = 1.0f;
+        glGetFloatv(0x84ff, &aniso);
+        uint32_t anisoBits = *reinterpret_cast<uint32_t*>(&aniso);
+        caps[0x1c] = static_cast<unsigned char>(anisoBits & 0xff);
+        caps[0x1d] = static_cast<unsigned char>((anisoBits >> 8) & 0xff);
+        caps[0x1e] = static_cast<unsigned char>((anisoBits >> 16) & 0xff);
+        caps[0x1f] = static_cast<unsigned char>((anisoBits >> 24) & 0xff);
+
+        // Extension feature flags
+        const char* extensions = reinterpret_cast<const char*>(glGetString(0x1f03));
+        bool hasS3TC = false;
+        if (extensions) {
+            hasS3TC = std::strstr(extensions, "GL_EXT_texture_compression_s3tc") != nullptr ||
+                      std::strstr(extensions, "GL_NV_texture_compression_s3tc") != nullptr ||
+                      (std::strstr(extensions, "GL_EXT_texture_compression_dxt1") != nullptr &&
+                       (std::strstr(extensions, "GL_ANGLE_texture_compression_dxt3") != nullptr ||
+                        std::strstr(extensions, "GL_ANGLE_texture_compression_dxt5") != nullptr));
+            // Also check compressed format enum 0x83f0
+            if (!hasS3TC) {
+                int numFormats = 0;
+                glGetIntegerv(0x86a2, &numFormats);
+                if (numFormats > 0) {
+                    std::vector<GLint> formats(numFormats);
+                    glGetIntegerv(0x86a3, formats.data());
+                    for (int f : formats) {
+                        if ((f & 0xfffffffc) == 0x83f0) { hasS3TC = true; break; }
+                    }
+                }
+            }
+        }
+        caps[0x20] = hasS3TC ? 1 : 0;  // +0x140 S3TC
+        caps[0x21] = SDL_GL_ExtensionSupported("GL_KHR_texture_compression_astc_ldr") == SDL_TRUE ? 1 : 0; // +0x141 ASTC ext
+        caps[0x22] = 1; // +0x142 ASTC assumed
+        caps[0x23] = SDL_GL_ExtensionSupported("GL_EXT_texture_format_BGRA8888") == SDL_TRUE ? 1 : 0; // +0x143 BGRA8888
+        caps[0x24] = SDL_GL_ExtensionSupported("GL_EXT_vertex_array_bgra") == SDL_TRUE ? 1 : 0; // +0x144 vertex_array_bgra
+        caps[0x25] = SDL_GL_ExtensionSupported("GL_EXT_clip_control") == SDL_TRUE ? 1 : 0; // +0x145 clip_control
+        caps[0x26] = SDL_GL_ExtensionSupported("GL_EXT_color_buffer_float") == SDL_TRUE ? 1 : 0; // +0x146 color_buffer_float
+        caps[0x27] = SDL_GL_ExtensionSupported("GL_EXT_color_buffer_half_float") == SDL_TRUE ? 1 : 0; // +0x147 color_buffer_half_float
+        caps[0x28] = SDL_GL_ExtensionSupported("GL_OES_texture_float_linear") == SDL_TRUE ? 1 : 0; // +0x148 float_linear
+        caps[0x29] = hasAnisoParam_ ? 1 : 0; // +0x149 anisotropic
+        caps[0x2a] = SDL_GL_ExtensionSupported("GL_EXT_buffer_storage") == SDL_TRUE ? 1 : 0; // +0x14a buffer_storage
+        caps[0x2b] = hasUBO_ ? 1 : 0; // +0x14b UBO
+
+        // Reference logs
+        const char* vendor = reinterpret_cast<const char*>(glGetString(0x1f00));
+        const char* rendererStr = reinterpret_cast<const char*>(glGetString(0x1f01));
+        const char* version = reinterpret_cast<const char*>(glGetString(0x1f02));
+        LOG("startup: context current: %s / %s / %s", vendor ? vendor : "?", rendererStr ? rendererStr : "?", version ? version : "?");
+        
+        int numFormats = 0;
+        glGetIntegerv(0x86a2, &numFormats);
+        LOG("compression extensions:%s; %d compressed formats%s",
+            hasS3TC ? " S3TC" : "", numFormats, "");
+        
+        // user clip planes log
+        int clipMode = glslClipMode();
+        const char* clipDesc = "off (0 reported to the game)";
+        if (clipMode != 0) {
+            bool hasClipExt = SDL_GL_ExtensionSupported("GL_EXT_clip_cull_distance") == SDL_TRUE;
+            clipDesc = hasClipExt ? "gl_ClipDistance (EXT_clip_cull_distance)" : "discard in the pixel shader variants drawn with planes on (no EXT_clip_cull_distance)";
+        }
+        LOG("user clip planes: %s", clipDesc);
+        
+        // caps log
+        unsigned char* caps = reinterpret_cast<unsigned char*>(driverInfo_ + 0x120);
+        int texSize = caps[0x00] | (caps[0x01] << 8) | (caps[0x02] << 16) | (caps[0x03] << 24);
+        int maxAttribs = caps[0x08] | (caps[0x09] << 8) | (caps[0x0a] << 16) | (caps[0x0b] << 24);
+        float aniso = *reinterpret_cast<float*>(&caps[0x1c]);
+        LOG("caps: tex=%d attribs=%d s3tc=%d astc=%d bgraTex=%d bgraVtx=%d clipCtl=%d cbFloat=%d floatLinear=%d aniso=%.0f",
+            texSize, maxAttribs,
+            caps[0x20], caps[0x21], caps[0x23], caps[0x24], caps[0x25],
+            caps[0x26], caps[0x28], (int)aniso);
+        
+        LOG("vertex input: %s%s", hasUBO_ ? "uniform blocks" : "uniform arrays", "");
+        LOG("indexed draws: %s", "supported");
+        LOG("shaders: %s (%d varying vectors)", "GLSL ES 3.10", caps[0x14]);
+        LOG("context ES %d.%d; DXT1 textures: %s", 3, 1, hasS3TC ? "yes" : "no");
+        LOG("HDR render targets (A16B16G16R16F): %s", caps[0x26] ? "yes" : "no");
+        LOG("DXT3/DXT5 textures: %s", hasS3TC ? "yes" : "no");
+        LOG("startup: back buffer %dx%d", width, height);
+        LOG("shader constants: %s", hasUBO_ ? "uniform blocks from the stream ring" : "uniform arrays");
+        LOG("stream ring: %s", hasUBO_ ? "enabled" : "disabled");
+    }
+
+    // Initialize glslClipMode from environment (ref 0.60.4)
+    // GFX_NO_CLIP_PLANES=1 -> 0, clears clip flag
+    // GFX_CLIP_PLANES=1 -> 1 if EXT_clip_cull_distance, else 2
+    // default -> 0
+    {
+        const char* noClip = std::getenv("GFX_NO_CLIP_PLANES");
+        const char* clipPlanes = std::getenv("GFX_CLIP_PLANES");
+        bool hasClipExt = SDL_GL_ExtensionSupported("GL_EXT_clip_cull_distance") == SDL_TRUE;
+        if (noClip) {
+            glslSetClipMode(0);
+        } else if (clipPlanes) {
+            glslSetClipMode(hasClipExt ? 1 : 2);
+        } else {
+            // Keep default (1) for 0.60.4 parity - TESV NiDX9Renderer::Initialize
+            // checks MaxUserClipPlanes >= 2 at 0xcd2d20
+            glslSetClipMode(1);
+        }
     }
 
     return true;
@@ -1750,9 +1895,62 @@ void GLES3Renderer::deleteTexture(uint32_t glTexture) {
 }
 
 void GLES3Renderer::present() {
-    if (window_ && glContext_) {
-        SDL_GL_SwapWindow(static_cast<SDL_Window*>(window_));
+    if (!window_ || !glContext_) return;
+
+    // Reference 0.60.4 FUN_078e9c20 (renderer vtable slot 7):
+    // - Query window drawable size and EGL surface size
+    // - Bind backbuffer FBO (renderer+0x830 = backbufferFbo_)
+    // - Blit from backbuffer FBO to default framebuffer with scaling
+    // - SDL_GL_SwapWindow
+
+    SDL_Window* sdlWindow = static_cast<SDL_Window*>(window_);
+
+    // Get drawable size (window size in pixels)
+    int drawW = 0, drawH = 0;
+    SDL_GL_GetDrawableSize(sdlWindow, &drawW, &drawH);
+
+    // Get EGL surface size as fallback
+    int eglW = 0, eglH = 0;
+    EGLDisplay display = eglGetCurrentDisplay();
+    EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
+        eglQuerySurface(display, surface, EGL_WIDTH, &eglW);
+        eglQuerySurface(display, surface, EGL_HEIGHT, &eglH);
     }
+    if (eglW < 1 || eglH < 1) {
+        eglW = drawW;
+        eglH = drawH;
+    }
+
+    // Use backbuffer FBO as source (created in initializeBackbufferFbo)
+    // backbufferFbo_ has color attachment at rtGlName_ and depth at dsGlName_
+    if (backbufferFbo_) {
+        // Bind default framebuffer as draw target
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+        // Clear default framebuffer (ref does glInvalidateFramebuffer or glClear)
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        // Bind backbuffer FBO as read source
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, backbufferFbo_);
+
+        // Blit full backbuffer to window (handles scaling/letterboxing)
+        // Backbuffer size is surfaceWidth_ x surfaceHeight_
+        int srcW = surfaceWidth_ > 0 ? surfaceWidth_ : eglW;
+        int srcH = surfaceHeight_ > 0 ? surfaceHeight_ : eglH;
+
+        // Reference computes source/dest rects with scaling
+        // For now, blit full backbuffer to full window
+        glBlitFramebuffer(0, 0, srcW, srcH,
+                          0, 0, drawW, drawH,
+                          GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+        // Restore default read framebuffer
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    }
+
+    SDL_GL_SwapWindow(sdlWindow);
 }
 
 // ---------------------------------------------------------------------------
@@ -2141,7 +2339,11 @@ void GLES3Renderer::syncFramebufferState() {
 
     uint32_t wantFbo = 0;
 
+    // Reference 0.60.4: rtGlName_ == 0 means backbuffer (slot23(0,0,0,0)).
+    // The backbuffer uses the internal backbufferFbo_ (renderer+0x830),
+    // not the default framebuffer. User render targets have rtGlName_ > 0.
     if (rtGlName_ != 0) {
+        // User render target - use FBO cache
         uint32_t fbo = 0;
         for (auto& entry : fboCache_) {
             if (entry.valid && entry.rtHandle == rtGlName_ &&
@@ -2187,6 +2389,14 @@ void GLES3Renderer::syncFramebufferState() {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         }
         wantFbo = fbo;
+    } else if (backbufferFbo_) {
+        // Backbuffer render target (rtGlName_ == 0) - use internal backbuffer FBO
+        wantFbo = backbufferFbo_;
+        if (currentFbo_ != wantFbo) {
+            glBindFramebuffer(GL_FRAMEBUFFER, wantFbo);
+            currentFbo_ = wantFbo;
+            lastFboId_ = wantFbo;
+        }
     }
 
     if (currentFbo_ != wantFbo) {
