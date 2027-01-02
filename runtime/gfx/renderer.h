@@ -134,6 +134,14 @@ public:
         return false;
     }
 
+    /* [P] Port extension: create backbuffer FBO (color texture + depth/stencil
+     * renderbuffer). Called from D3D9 initHelper1 (ref FUN_078c983c ->
+     * FUN_078f4ff8). Not a vtable slot in reference; port extension. */
+    virtual bool initializeBackbufferFbo(uint32_t width, uint32_t height) {
+        (void)width; (void)height;
+        return false;
+    }
+
     /* [V] Slot 3 (0x18): release all GL resources.
      * ST = 0x77e9554 (1516B: glDelete* of buffers/FBOs/programs/RBs/
      * samplers/syncs/VAOs; checks the SDL context at +0x45b0). Called
