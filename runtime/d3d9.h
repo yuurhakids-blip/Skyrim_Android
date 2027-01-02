@@ -1,5 +1,6 @@
 // Minimal D3D9 header for Skyrim Android port — replaces DXVK's d3d9.h
-// Only defines types/constants actually used by the port (no COM interfaces)
+// Provides types/constants + COM interface forward declarations & class definitions
+// that the ported code inherits from (D3D9Root, D3D9Device, etc.)
 
 #pragma once
 
@@ -91,6 +92,197 @@ typedef const void* LPCVOID;
 #define DECLSPEC_UUID(x)
 
 #endif // _WINDOWS_
+
+// Forward declarations for COM interfaces
+struct IDirect3D9;
+struct IDirect3DDevice9;
+struct IDirect3DSwapChain9;
+struct IDirect3DResource9;
+struct IDirect3DBaseTexture9;
+struct IDirect3DTexture9;
+struct IDirect3DCubeTexture9;
+struct IDirect3DVolumeTexture9;
+struct IDirect3DVolume9;
+struct IDirect3DSurface9;
+struct IDirect3DVertexBuffer9;
+struct IDirect3DIndexBuffer9;
+struct IDirect3DVertexDeclaration9;
+struct IDirect3DVertexShader9;
+struct IDirect3DPixelShader9;
+struct IDirect3DStateBlock9;
+struct IDirect3DQuery9;
+
+// IUnknown
+struct IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE QueryInterface(const struct _GUID& riid, void** ppvObj) = 0;
+    virtual ULONG STDMETHODCALLTYPE AddRef() = 0;
+    virtual ULONG STDMETHODCALLTYPE Release() = 0;
+};
+
+// Helper macros for interface definitions
+#define PURE = 0
+#define DECLARE_INTERFACE_(iface, base) struct iface : public base
+
+// GUID
+typedef struct _GUID {
+    DWORD Data1;
+    WORD Data2;
+    WORD Data3;
+    BYTE Data4[8];
+} GUID;
+
+#define IID_IDirect3D9 {0x81bdcbc0, 0x95c1, 0x11d2, {0xb8, 0x8e, 0x00, 0xc0, 0x4f, 0xd9, 0x30, 0xc5}}
+#define IID_IDirect3DDevice9 {0xd0223b96, 0xbf7a, 0x43fd, {0x92, 0xbd, 0xa4, 0x3a, 0x0d, 0x4e, 0x18, 0x45}}
+#define IID_IDirect3DSwapChain9 {0x93281572, 0x8c61, 0x4989, {0x94, 0x92, 0x94, 0x35, 0x5b, 0x71, 0x8e, 0x26}}
+
+// IDirect3D9
+DECLARE_INTERFACE_(IDirect3D9, IUnknown) {
+    STDMETHOD(QueryInterface)(THIS_ const GUID* riid, void** ppvObj) PURE;
+    STDMETHOD_(ULONG, AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG, Release)(THIS) PURE;
+    STDMETHOD(RegisterSoftwareDevice)(THIS_ void* pInitializeFunction) PURE;
+    STDMETHOD_(UINT, GetAdapterCount)(THIS) PURE;
+    STDMETHOD(GetAdapterIdentifier)(THIS_ UINT Adapter, DWORD Flags, struct _D3DADAPTER_IDENTIFIER9* pIdentifier) PURE;
+    STDMETHOD_(UINT, GetAdapterModeCount)(THIS_ UINT Adapter, int Format) PURE;
+    STDMETHOD(EnumAdapterModes)(THIS_ UINT Adapter, int Format, UINT Mode, struct _D3DDISPLAYMODE* pMode) PURE;
+    STDMETHOD(GetAdapterDisplayMode)(THIS_ UINT Adapter, struct _D3DDISPLAYMODE* pMode) PURE;
+    STDMETHOD(CheckDeviceType)(THIS_ UINT Adapter, int DevType, int DisplayFormat, int BackBufferFormat, BOOL Windowed) PURE;
+    STDMETHOD(CheckDeviceFormat)(THIS_ UINT Adapter, int DeviceType, int AdapterFormat, DWORD Usage, int RType, int CheckFormat) PURE;
+    STDMETHOD(CheckDeviceMultiSampleType)(THIS_ UINT Adapter, int DeviceType, int SurfaceFormat, BOOL Windowed, int MultiSampleType, DWORD* pQualityLevels) PURE;
+    STDMETHOD(CheckDepthStencilMatch)(THIS_ UINT Adapter, int DeviceType, int AdapterFormat, int RenderTargetFormat, int DepthStencilFormat) PURE;
+    STDMETHOD(CheckDeviceFormatConversion)(THIS_ UINT Adapter, int DeviceType, int SourceFormat, int TargetFormat) PURE;
+    STDMETHOD(GetDeviceCaps)(THIS_ UINT Adapter, int DeviceType, struct _D3DCAPS9* pCaps) PURE;
+    STDMETHOD_(HMONITOR, GetAdapterMonitor)(THIS_ UINT Adapter) PURE;
+    STDMETHOD(CreateDevice)(THIS_ UINT Adapter, int DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, struct _D3DPRESENT_PARAMETERS* pPresentationParameters, struct IDirect3DDevice9** ppReturnedDeviceInterface) PURE;
+};
+
+// IDirect3DDevice9
+DECLARE_INTERFACE_(IDirect3DDevice9, IUnknown) {
+    STDMETHOD(QueryInterface)(THIS_ const GUID* riid, void** ppvObj) PURE;
+    STDMETHOD_(ULONG, AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG, Release)(THIS) PURE;
+    STDMETHOD(TestCooperativeLevel)(THIS) PURE;
+    STDMETHOD_(UINT, GetAvailableTextureMem)(THIS) PURE;
+    STDMETHOD(EvictManagedResources)(THIS) PURE;
+    STDMETHOD(GetDirect3D)(THIS_ struct IDirect3D9** ppD3D9) PURE;
+    STDMETHOD(GetDeviceCaps)(THIS_ struct _D3DCAPS9* pCaps) PURE;
+    STDMETHOD(GetDisplayMode)(THIS_ UINT iSwapChain, struct _D3DDISPLAYMODE* pMode) PURE;
+    STDMETHOD(GetCreationParameters)(THIS_ struct _D3DDEVICE_CREATION_PARAMETERS* pParameters) PURE;
+    STDMETHOD(SetCursorProperties)(THIS_ UINT XHotSpot, UINT YHotSpot, struct IDirect3DSurface9* pCursorBitmap) PURE;
+    STDMETHOD_(void, SetCursorPosition)(THIS_ int X, int Y, DWORD Flags) PURE;
+    STDMETHOD_(BOOL, ShowCursor)(THIS_ BOOL bShow) PURE;
+    STDMETHOD(CreateAdditionalSwapChain)(THIS_ struct _D3DPRESENT_PARAMETERS* pPresentationParameters, struct IDirect3DSwapChain9** ppSwapChain) PURE;
+    STDMETHOD(GetSwapChain)(THIS_ UINT iSwapChain, struct IDirect3DSwapChain9** ppSwapChain) PURE.
+    STDMETHOD_(UINT, GetNumberOfSwapChains)(THIS) PURE.
+    STDMETHOD(Reset)(THIS_ struct _D3DPRESENT_PARAMETERS* pPresentationParameters) PURE;
+    STDMETHOD(Present)(THIS_ const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const struct _RGNDATA* pDirtyRegion) PURE;
+    STDMETHOD(GetBackBuffer)(THIS_ UINT iSwapChain, UINT iBackBuffer, int Type, struct IDirect3DSurface9** ppBackBuffer) PURE;
+    STDMETHOD(GetRasterStatus)(THIS_ UINT iSwapChain, struct _D3DRASTER_STATUS* pRasterStatus) PURE.
+    STDMETHOD(GetDialogBoxMode)(THIS_ BOOL* pbDialogBoxMode) PURE.
+    STDMETHOD(SetDialogBoxMode)(THIS_ BOOL bEnableDialogs) PURE.
+    STDMETHOD(SetGammaRamp)(THIS_ UINT iSwapChain, DWORD Flags, const struct _D3DGAMMARAMP* pGammaRamp) PURE.
+    STDMETHOD(GetGammaRamp)(THIS_ UINT iSwapChain, struct _D3DGAMMARAMP* pGammaRamp) PURE.
+    STDMETHOD(CreateTexture)(THIS_ UINT Width, UINT Height, UINT Levels, DWORD Usage, int Format, int Pool, struct IDirect3DTexture9** ppTexture, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateVolumeTexture)(THIS_ UINT Width, UINT Height, UINT Depth, UINT Levels, DWORD Usage, int Format, int Pool, struct IDirect3DVolumeTexture9** ppVolumeTexture, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateCubeTexture)(THIS_ UINT EdgeLength, UINT Levels, DWORD Usage, int Format, int Pool, struct IDirect3DCubeTexture9** ppCubeTexture, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateVertexBuffer)(THIS_ UINT Length, DWORD Usage, DWORD FVF, int Pool, struct IDirect3DVertexBuffer9** ppVertexBuffer, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateIndexBuffer)(THIS_ UINT Length, DWORD Usage, int Format, int Pool, struct IDirect3DIndexBuffer9** ppIndexBuffer, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateRenderTarget)(THIS_ UINT Width, UINT Height, int Format, int MultiSampleType, DWORD MultiSampleQuality, BOOL Lockable, struct IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(CreateDepthStencilSurface)(THIS_ UINT Width, UINT Height, int Format, int MultiSampleType, DWORD MultiSampleQuality, BOOL Discard, struct IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(UpdateSurface)(THIS_ struct IDirect3DSurface9* pSourceSurface, const RECT* pSourceRect, struct IDirect3DSurface9* pDestinationSurface, const POINT* pDestPoint) PURE.
+    STDMETHOD(UpdateTexture)(THIS_ struct IDirect3DBaseTexture9* pSourceTexture, struct IDirect3DBaseTexture9* pDestinationTexture) PURE.
+    STDMETHOD(GetRenderTargetData)(THIS_ struct IDirect3DSurface9* pRenderTarget, struct IDirect3DSurface9* pDestSurface) PURE.
+    STDMETHOD(GetFrontBufferData)(THIS_ UINT iSwapChain, struct IDirect3DSurface9* pDestSurface) PURE.
+    STDMETHOD(StretchRect)(THIS_ struct IDirect3DSurface9* pSourceSurface, const RECT* pSourceRect, struct IDirect3DSurface9* pDestSurface, const RECT* pDestRect, int Filter) PURE.
+    STDMETHOD(ColorFill)(THIS_ struct IDirect3DSurface9* pSurface, const RECT* pRect, DWORD color) PURE.
+    STDMETHOD(CreateOffscreenPlainSurface)(THIS_ UINT Width, UINT Height, int Format, int Pool, struct IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) PURE.
+    STDMETHOD(SetRenderTarget)(THIS_ DWORD RenderTargetIndex, struct IDirect3DSurface9* pRenderTarget) PURE.
+    STDMETHOD(GetRenderTarget)(THIS_ DWORD RenderTargetIndex, struct IDirect3DSurface9** ppRenderTarget) PURE.
+    STDMETHOD(SetDepthStencilSurface)(THIS_ struct IDirect3DSurface9* pNewZStencil) PURE.
+    STDMETHOD(GetDepthStencilSurface)(THIS_ struct IDirect3DSurface9** ppZStencilSurface) PURE.
+    STDMETHOD(BeginScene)(THIS) PURE.
+    STDMETHOD(EndScene)(THIS) PURE.
+    STDMETHOD(Clear)(THIS_ DWORD Count, const struct _D3DRECT* pRects, DWORD Flags, DWORD Color, FLOAT Z, DWORD Stencil) PURE.
+    STDMETHOD(SetTransform)(THIS_ int State, const FLOAT* pMatrix) PURE.
+    STDMETHOD(GetTransform)(THIS_ int State, FLOAT* pMatrix) PURE.
+    STDMETHOD(MultiplyTransform)(THIS_ int State, const FLOAT* pMatrix) PURE.
+    STDMETHOD(SetViewport)(THIS_ const struct _D3DVIEWPORT9* pViewport) PURE.
+    STDMETHOD(GetViewport)(THIS_ struct _D3DVIEWPORT9* pViewport) PURE.
+    STDMETHOD(SetMaterial)(THIS_ const struct _D3DMATERIAL9* pMaterial) PURE.
+    STDMETHOD(GetMaterial)(THIS_ struct _D3DMATERIAL9* pMaterial) PURE.
+    STDMETHOD(SetLight)(THIS_ DWORD Index, const struct _D3DLIGHT9* pLight) PURE.
+    STDMETHOD(LightEnable)(THIS_ DWORD Index, BOOL Enable) PURE.
+    STDMETHOD(GetLight)(THIS_ DWORD Index, struct _D3DLIGHT9* pLight) PURE.
+    STDMETHOD(SetClipPlane)(THIS_ DWORD Index, const FLOAT* pPlane) PURE.
+    STDMETHOD(GetClipPlane)(THIS_ DWORD Index, FLOAT* pPlane) PURE.
+    STDMETHOD(SetRenderState)(THIS_ int State, DWORD Value) PURE.
+    STDMETHOD(GetRenderState)(THIS_ int State, DWORD* pValue) PURE.
+    STDMETHOD(CreateStateBlock)(THIS_ int Type, struct IDirect3DStateBlock9** ppSB) PURE.
+    STDMETHOD(BeginStateBlock)(THIS) PURE.
+    STDMETHOD(EndStateBlock)(THIS_ struct IDirect3DStateBlock9** ppSB) PURE.
+    STDMETHOD(SetClipStatus)(THIS_ const struct _D3DCLIPSTATUS9* pClipStatus) PURE.
+    STDMETHOD(GetClipStatus)(THIS_ struct _D3DCLIPSTATUS9* pClipStatus) PURE.
+    STDMETHOD(GetTexture)(THIS_ DWORD Stage, struct IDirect3DBaseTexture9** ppTexture) PURE.
+    STDMETHOD(SetTexture)(THIS_ DWORD Stage, struct IDirect3DBaseTexture9* pTexture) PURE.
+    STDMETHOD(SetTextureStageState)(THIS_ DWORD Stage, int Type, DWORD Value) PURE.
+    STDMETHOD(GetTextureStageState)(THIS_ DWORD Stage, int Type, DWORD* pValue) PURE.
+    STDMETHOD(GetSamplerState)(THIS_ DWORD Sampler, int Type, DWORD* pValue) PURE.
+    STDMETHOD(SetSamplerState)(THIS_ DWORD Sampler, int Type, DWORD Value) PURE.
+    STDMETHOD(ValidateDevice)(THIS_ DWORD* pNumPasses) PURE.
+    STDMETHOD(SetPaletteEntries)(THIS_ UINT PaletteNumber, const PALETTEENTRY* pEntries) PURE.
+    STDMETHOD(GetPaletteEntries)(THIS_ UINT PaletteNumber, PALETTEENTRY* pEntries) PURE.
+    STDMETHOD(SetCurrentTexturePalette)(THIS_ UINT PaletteNumber) PURE.
+    STDMETHOD(GetCurrentTexturePalette)(THIS_ UINT* PaletteNumber) PURE.
+    STDMETHOD(SetScissorRect)(THIS_ const RECT* pRect) PURE.
+    STDMETHOD(GetScissorRect)(THIS_ RECT* pRect) PURE.
+    STDMETHOD(SetSoftwareVertexProcessing)(THIS_ BOOL bSoftwareVertexProcessing) PURE.
+    STDMETHOD_(BOOL, GetSoftwareVertexProcessing)(THIS) PURE.
+    STDMETHOD(SetNPatchMode)(THIS_ float nSegments) PURE.
+    STDMETHOD_(float, GetNPatchMode)(THIS) PURE.
+    STDMETHOD(DrawPrimitive)(THIS_ int PrimitiveType, UINT StartVertex, UINT PrimitiveCount) PURE.
+    STDMETHOD(DrawIndexedPrimitive)(THIS_ int PrimitiveType, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount) PURE.
+    STDMETHOD(DrawPrimitiveUP)(THIS_ int PrimitiveType, UINT PrimitiveCount, const void* pVertexStreamZeroData, UINT VertexStreamZeroStride) PURE.
+    STDMETHOD(DrawIndexedPrimitiveUP)(THIS_ int PrimitiveType, UINT PrimitiveCount, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, int IndexFormat, const void* pIndexData, UINT IndexStride, const void* pVertexStreamZeroData, UINT VertexStreamZeroStride) PURE.
+    STDMETHOD(ProcessVertices)(THIS_ UINT SrcStartIndex, UINT DestIndex, UINT VertexCount, struct IDirect3DVertexBuffer9* pDestBuffer, struct IDirect3DVertexDeclaration9* pVertexDecl, DWORD Flags) PURE.
+    STDMETHOD(CreateVertexDeclaration)(THIS_ const void* pVertexElements, struct IDirect3DVertexDeclaration9** ppVertexDecl) PURE.
+    STDMETHOD(SetVertexDeclaration)(THIS_ struct IDirect3DVertexDeclaration9* pVertexDecl) PURE.
+    STDMETHOD(GetVertexDeclaration)(THIS_ struct IDirect3DVertexDeclaration9** ppVertexDecl) PURE.
+    STDMETHOD(SetFVF)(THIS_ DWORD FVF) PURE.
+    STDMETHOD(GetFVF)(THIS_ DWORD* pFVF) PURE.
+    STDMETHOD(CreateVertexShader)(THIS_ const DWORD* pFunction, struct IDirect3DVertexShader9** ppShader) PURE.
+    STDMETHOD(SetVertexShader)(THIS_ struct IDirect3DVertexShader9* pShader) PURE.
+    STDMETHOD(GetVertexShader)(THIS_ struct IDirect3DVertexShader9** ppShader) PURE.
+    STDMETHOD(SetVertexShaderConstantF)(THIS_ UINT StartRegister, const float* pConstantData, UINT Vector4fCount) PURE.
+    STDMETHOD(GetVertexShaderConstantF)(THIS_ UINT StartRegister, float* pConstantData, UINT Vector4fCount) PURE.
+    STDMETHOD(SetVertexShaderConstantI)(THIS_ UINT StartRegister, const int* pConstantData, UINT Vector4iCount) PURE.
+    STDMETHOD(GetVertexShaderConstantI)(THIS_ UINT StartRegister, int* pConstantData, UINT Vector4iCount) PURE.
+    STDMETHOD(SetVertexShaderConstantB)(THIS_ UINT StartRegister, const BOOL* pConstantData, UINT BoolCount) PURE.
+    STDMETHOD(GetVertexShaderConstantB)(THIS_ UINT StartRegister, BOOL* pConstantData, UINT BoolCount) PURE.
+    STDMETHOD(SetPixelShaderConstantF)(THIS_ UINT StartRegister, const float* pConstantData, UINT Vector4fCount) PURE.
+    STDMETHOD(GetPixelShaderConstantF)(THIS_ UINT StartRegister, float* pConstantData, UINT Vector4fCount) PURE.
+    STDMETHOD(SetPixelShaderConstantI)(THIS_ UINT StartRegister, const int* pConstantData, UINT Vector4iCount) PURE.
+    STDMETHOD(GetPixelShaderConstantI)(THIS_ UINT StartRegister, int* pConstantData, UINT Vector4iCount) PURE.
+    STDMETHOD(SetPixelShaderConstantB)(THIS_ UINT StartRegister, const BOOL* pConstantData, UINT BoolCount) PURE.
+    STDMETHOD(GetPixelShaderConstantB)(THIS_ UINT StartRegister, BOOL* pConstantData, UINT BoolCount) PURE.
+    STDMETHOD(DrawRectPatch)(THIS_ UINT Handle, const float* pNumSegs, const struct _D3DRECT* pRect) PURE.
+    STDMETHOD(DrawTriPatch)(THIS_ UINT Handle, const float* pNumSegs, const struct _D3DRECT* pRect) PURE.
+    STDMETHOD(DeletePatch)(THIS_ UINT Handle) PURE.
+    STDMETHOD(CreateQuery)(THIS_ int Type, struct IDirect3DQuery9** ppQuery) PURE.
+};
+
+// IDirect3DSwapChain9
+DECLARE_INTERFACE_(IDirect3DSwapChain9, IUnknown) {
+    STDMETHOD(QueryInterface)(THIS_ const GUID* riid, void** ppvObj) PURE;
+    STDMETHOD_(ULONG, AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG, Release)(THIS) PURE;
+    STDMETHOD(Present)(THIS_ const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const struct _RGNDATA* pDirtyRegion) PURE.
+    STDMETHOD(GetFrontBufferData)(THIS_ struct IDirect3DSurface9* pDestSurface) PURE.
+    STDMETHOD(GetBackBuffer)(THIS_ UINT iBackBuffer, int Type, struct IDirect3DSurface9** ppBackBuffer) PURE.
+    STDMETHOD(GetRasterStatus)(THIS_ struct _D3DRASTER_STATUS* pRasterStatus) PURE.
+    STDMETHOD(GetDisplayMode)(THIS_ struct _D3DDISPLAYMODE* pMode) PURE.
+    STDMETHOD(GetDevice)(THIS_ struct IDirect3DDevice9** ppDevice) PURE.
+    STDMETHOD(GetPresentParameters)(THIS_ struct _D3DPRESENT_PARAMETERS* pPresentationParameters) PURE.
+};
 
 // D3D9 specific types
 typedef int D3DDEVTYPE;
@@ -614,6 +806,7 @@ typedef struct _GUID {
 #define D3DTSS_TEXTURETRANSFORMFLAGS 14
 #define D3DTSS_COLORARG0 15
 #define D3DTSS_ALPHAARG0 16
+#define D3DTSS_RESULTARG 17
 #define D3DTSS_CONSTANT 18
 
 #define D3DTOP_DISABLE 1
@@ -716,5 +909,25 @@ typedef struct _RGNDATA {
     RGNDATAHEADER rdh;
     char Buffer[1];
 } RGNDATA;
+
+// D3DSURFACE_DESC
+typedef struct _D3DSURFACE_DESC {
+    D3DFORMAT Format;
+    D3DRESOURCETYPE Type;
+    DWORD Usage;
+    D3DPOOL Pool;
+    UINT Size;
+    UINT Width;
+    UINT Height;
+} D3DSURFACE_DESC;
+
+// WINBOOL
+typedef BOOL WINBOOL;
+
+// REFIID
+typedef const GUID& REFIID;
+
+// HMONITOR
+typedef HANDLE HMONITOR;
 
 #endif // D3D9_H
