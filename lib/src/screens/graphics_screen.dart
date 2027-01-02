@@ -63,14 +63,6 @@ class GraphicsScreen extends StatelessWidget {
                 onNext: () => state.incSelector('fps'),
               ),
 
-              // Graphics API (only OpenGL now)
-              NordicSelectorRow(
-                label: 'Graphics API',
-                value: 'OpenGL',
-                onPrev: null,
-                onNext: null,
-              ),
-
               // Modified UI resolution
               NordicSelectorRow(
                 label: 'Modified UI resolution',
