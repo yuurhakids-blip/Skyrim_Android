@@ -31,11 +31,17 @@ void platform_init(void) {
     if (getenv("LB_WINDOW")) sscanf(getenv("LB_WINDOW"), "%dx%d", &w, &h);  /* desktop testing */
 #ifdef __ANDROID__
     flags |= SDL_WINDOW_FULLSCREEN;
-    // 0.60.4 parity: create window at 1.25x scale of game's 960x540 back buffer
-    // 0.60.4 reference creates window at 1200x540 (1.25x scale of 960x540)
-    // Game requests 960x540 device, we scale window to 1200x540 (1.25x)
-    w = 1200;
-    h = 540;
+    // 0.60.4 parity: create window at 1.25x scale of game's requested back buffer
+    // Read scale factor from env (default 1.25x for 960x540 -> 1200x540)
+    // Game requests 960x540 in CreateDevice; we scale window by LB_SCALE factor.
+    const char* scale_env = getenv("LB_SCALE");
+    float scale = scale_env ? atof(scale_env) : 1.25f;
+    SDL_DisplayMode dm;
+    if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+        // Base on game's requested 960x540 (Skyrim default), scaled by LB_SCALE
+        w = (int)(960 * scale);
+        h = (int)(540 * scale);
+    }
 #endif
     SKYRIM_LOG("platform_init(): calling SDL_CreateWindow %dx%d", w, h);
     g_window = SDL_CreateWindow(GAME_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
