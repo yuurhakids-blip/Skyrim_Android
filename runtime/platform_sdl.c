@@ -8,8 +8,8 @@
 #ifndef __ANDROID__
 #include <fcntl.h>
 #else
-#include <android/log.h>
-#define SKYRIM_LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyrimNative", __VA_ARGS__)
+/* 0.60.4 parity: all logs go to stderr (redirected to port/log.txt), not logcat */
+#define SKYRIM_LOG(...) LOG(__VA_ARGS__)
 #endif
 
 static SDL_Window *g_window;
