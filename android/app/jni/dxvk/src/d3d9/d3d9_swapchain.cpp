@@ -888,7 +888,7 @@ namespace dxvk {
       // Get backbuffer image and view (the D3D9 render target)
       auto backbufferSurface = m_backBuffers[0];
       VkImage backbufferImage = backbufferSurface->GetCommonTexture()->GetImage()->handle();
-      VkImageView backbufferImageView = backbufferSurface->GetRenderTargetView(false).handle();
+      VkImageView backbufferImageView = backbufferSurface->GetRenderTargetView(false)->handle();
 
       // Get active command buffer for custom present
       VkCommandBuffer activeCmdBuffer = m_context->getActiveCommandBuffer();
