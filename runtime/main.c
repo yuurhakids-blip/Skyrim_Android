@@ -445,7 +445,7 @@ int main(int argc, char **argv) {
         if (!env) g_log_level = 1;
         /* 0.60.4 exact log header */
         if (g_log_level > 0) {
-            fwrite("---- game (native) ----\n", 1, 23, stderr);
+            fwrite("---- game (native) ----\n", 1, 24, stderr);
             fprintf(stderr, "startup: native main entered (game folder %s)\n", g_game_dir);
             int pagesize = sysconf(_SC_PAGESIZE);
             fprintf(stderr, "startup: reserving 4 GB guest address space (host page size %d)\n", pagesize);
