@@ -810,18 +810,11 @@ SHIM(CreateFileA) {
     int bsa = fl == O_RDONLY && ext && !strcasecmp(ext, ".bsa"), bsa_first = 0;
     int fd = bsa ? bsa_open(host, &bsa_first) : open(host, fl, 0644);
     if (bsa && bsa_first < 0) bsa = 0;
-    TRACE("CreateFileA %s -> %s fd=%d", name, host, fd);
     if (fd >= 0 && (fl & O_ACCMODE) == O_RDONLY && strstr(host, "/CachedShaders/")) {
         static uint32_t s_cache_hits;
         if (++s_cache_hits % 100 == 1)
             LOG("shader cache: %u loaded (e.g. %s)", s_cache_hits, strrchr(host, '/') + 1);
     }
-    { const char *x = strrchr(host, '.');
-      if (x && (!strcasecmp(x, ".esm") || !strcasecmp(x, ".esp") || (!strcasecmp(x, ".bsa") && (!bsa || bsa_first))))
-          LOG("CreateFileA %s -> fd %d", host, fd); }
-    if (fl & (O_WRONLY | O_RDWR))
-        LOG("CreateFileA %s (write, disposition %u) -> fd %d%s%s", host, disp, fd,
-            fd < 0 ? " " : "", fd < 0 ? strerror(errno) : "");
     if (fd >= 0 && (fl & O_CREAT)) {
         char dir[1024];
         snprintf(dir, sizeof dir, "%s", host);
@@ -836,8 +829,7 @@ SHIM(CreateFileA) {
             snprintf(g_last_cache_miss, sizeof g_last_cache_miss, "%s", strrchr(host, '/') + 1);
             if (++s_cache_misses % 500 == 1)
                 LOG("shader cache: %u not cached yet (e.g. %s)", s_cache_misses, strrchr(host, '/') + 1);
-        } else
-            LOG("CreateFileA failed: %s (%s)", name, host);
+        }
         rt_set_last_error(c, errno == ENOENT ? ERROR_FILE_NOT_FOUND : ERROR_ACCESS_DENIED);
         RET(INVALID_HANDLE, 7);
     }
@@ -1085,7 +1077,6 @@ SHIM(FindFirstFileA) {
     resolve_ci(dir);
     snprintf(g->dir, sizeof g->dir, "%s", dir);
     g->d = opendir(g->dir);
-    LOG("FindFirstFileA %s -> %s/%s%s", GSTR(ARG(0)), g->dir, g->pat, g->d ? "" : " (no such folder)");
     if (!g->d || !find_next(g, ARG(1))) {
         if (g->d) closedir(g->d);
         free(g);
