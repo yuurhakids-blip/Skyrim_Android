@@ -97,6 +97,19 @@ namespace dxvk {
     }
     
     /**
+     * \brief Gets the underlying VkCommandBuffer
+     * 
+     * \param [in] cmdBuffer Which command buffer to retrieve
+     * \returns VkCommandBuffer handle or VK_NULL_HANDLE if invalid
+     */
+    VkCommandBuffer getCmdBuffer(DxvkCmdBuffer cmdBuffer) const {
+      if (cmdBuffer == DxvkCmdBuffer::ExecBuffer) return m_execBuffer;
+      if (cmdBuffer == DxvkCmdBuffer::InitBuffer) return m_initBuffer;
+      if (cmdBuffer == DxvkCmdBuffer::SdmaBuffer) return m_sdmaBuffer;
+      return VK_NULL_HANDLE;
+    }
+    
+    /**
      * \brief Increments a stat counter value
      * 
      * \param [in] ctr The counter to increment
@@ -796,13 +809,6 @@ namespace dxvk {
     DxvkGpuQueryTracker m_gpuQueryTracker;
     DxvkBufferTracker   m_bufferTracker;
     DxvkStatCounters    m_statCounters;
-
-    VkCommandBuffer getCmdBuffer(DxvkCmdBuffer cmdBuffer) const {
-      if (cmdBuffer == DxvkCmdBuffer::ExecBuffer) return m_execBuffer;
-      if (cmdBuffer == DxvkCmdBuffer::InitBuffer) return m_initBuffer;
-      if (cmdBuffer == DxvkCmdBuffer::SdmaBuffer) return m_sdmaBuffer;
-      return VK_NULL_HANDLE;
-    }
 
     VkResult submitToQueue(
             VkQueue               queue,

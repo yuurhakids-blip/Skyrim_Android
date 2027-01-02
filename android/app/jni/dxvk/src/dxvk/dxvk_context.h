@@ -65,7 +65,7 @@ namespace dxvk {
      * \returns Active VkCommandBuffer or VK_NULL_HANDLE if none
      */
     VkCommandBuffer getActiveCommandBuffer() const {
-      if (m_cmd) {
+      if (m_cmd != nullptr) {
         return m_cmd->getCmdBuffer(dxvk::DxvkCmdBuffer::ExecBuffer);
       }
       return VK_NULL_HANDLE;
