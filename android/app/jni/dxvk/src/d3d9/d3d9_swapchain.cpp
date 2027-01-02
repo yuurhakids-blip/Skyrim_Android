@@ -883,33 +883,33 @@ namespace dxvk {
 
       // Get swapchain image and view (the current frame's backbuffer)
       auto swapchainSurface = m_backBuffers[0];
-      VkImage swapImage = swapchainSurface->GetCommonTexture()->GetImage()->handle();
-      VkImageView swapImageView = swapchainSurface->GetImageView(false)->handle();
+      auto swapImage = swapchainSurface->GetCommonTexture()->GetImage();
+      auto swapImageView = swapchainSurface->GetImageView(false);
 
       // Get backbuffer image and view (the D3D9 render target)
       auto backbufferSurface = m_backBuffers[0];
-      VkImage backbufferImage = backbufferSurface->GetCommonTexture()->GetImage()->handle();
-      VkImageView backbufferImageView = backbufferSurface->GetRenderTargetView(false)->handle();
+      auto backbufferImage = backbufferSurface->GetCommonTexture()->GetImage();
+      auto backbufferImageView = backbufferSurface->GetRenderTargetView(false);
 
       // Get active command buffer for custom present
       VkCommandBuffer activeCmdBuffer = m_context->getActiveCommandBuffer();
       // Get DXVK device pointer for custom present
       void* dxvkDevice = m_parent->GetDXVKDevice().ptr();
 
-      // Pre-blit custom present callback
+      // Pre-blit custom present callback (pass handles)
       InvokeCustomPresent(true, srcRect, dstRect,
-                          swapImage, swapImageView,
-                          backbufferImage, backbufferImageView,
+                          swapImage->handle(), swapImageView->handle(),
+                          backbufferImage->handle(), backbufferImageView->handle(),
                           m_frameId, activeCmdBuffer, dxvkDevice);
 
       m_blitter->presentImage(m_context.ptr(),
         m_imageViews.at(imageIndex), dstRect,
-        swapImageView, srcRect);
+        swapImageView, srcRect); // srcView is swapchain, srcRect defines source region
 
-      // Post-blit custom present callback
+      // Post-blit custom present callback (pass handles)
       InvokeCustomPresent(false, srcRect, dstRect,
-                          swapImage, swapImageView,
-                          backbufferImage, backbufferImageView,
+                          swapImage->handle(), swapImageView->handle(),
+                          backbufferImage->handle(), backbufferImageView->handle(),
                           m_frameId, activeCmdBuffer, dxvkDevice);
 
       if (m_hud != nullptr)
