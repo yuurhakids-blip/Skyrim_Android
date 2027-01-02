@@ -469,6 +469,7 @@ class LauncherState extends ChangeNotifier {
         .where((f) => f.path.toLowerCase().endsWith('.esp') ||
                        f.path.toLowerCase().endsWith('.esm') ||
                        f.path.toLowerCase().endsWith('.esl'))
+        .cast<File>()
         .toList();
     // Reference: plugins are enabled by default. If a Plugins.txt already
     // exists (saved load order), respect it — a plugin is enabled iff it is
@@ -856,6 +857,7 @@ class LauncherState extends ChangeNotifier {
     if (await sksePluginsDir.exists()) {
       final names = (await sksePluginsDir.list()
           .where((e) => e is File)
+          .cast<File>()
           .where((f) => f.path.toLowerCase().endsWith('.dll'))
           .map((f) => f.path.split('/').last)
           .toList())
@@ -1457,7 +1459,7 @@ class ModInfo {
     // Unreadable folders are skipped, not fatal.
     List<File> files;
     try {
-      files = await dir.list().where((e) => e is File).toList();
+      files = await dir.list().where((e) => e is File).cast<File>().toList();
     } catch (_) {
       files = <File>[];
     }
