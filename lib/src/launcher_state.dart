@@ -418,11 +418,17 @@ class LauncherState extends ChangeNotifier {
 
     await saveDir.create(recursive: true);
     launcherIni.folder = config.folder;
-    // Compute resolution (WxH) from config.res index and screen size
+    // Compute window/swap chain size: max(1200x540, selected_resolution)
+    // 0.60.4 behavior: window is at least 1200x540, but larger if user selects higher res
     final resolutions = LauncherConfig.computeResolutions(config.aspect, screenW, screenH);
     if (resolutions.isNotEmpty) {
       final entry = resolutions[config.res.clamp(0, resolutions.length - 1)];
-      launcherIni.resolution = '${entry[0]}x${entry[1]}';
+      final int selectedW = entry[0];
+      final int selectedH = entry[1];
+      // Window = max(1200, selectedW) x max(540, selectedH)
+      final int windowW = selectedW > 1200 ? selectedW : 1200;
+      final int windowH = selectedH > 540 ? selectedH : 540;
+      launcherIni.resolution = '${windowW}x${windowH}';
     }
     await launcherIni.save(File('${saveDir.path}/launcher_ini.txt'));
     await advConfig.save(File('${saveDir.path}/adv.txt'));
