@@ -844,10 +844,6 @@ namespace dxvk {
   void D3D9SwapChainEx::PresentImage(UINT SyncInterval) {
     m_parent->Flush();
 
-    // Retrieve the image and image view to present
-    auto swapImage = m_backBuffers[0]->GetCommonTexture()->GetImage();
-    auto swapImageView = m_backBuffers[0]->GetImageView(false);
-
     // Bump our frame id.
     ++m_frameId;
 
@@ -884,6 +880,11 @@ namespace dxvk {
       VkRect2D dstRect = {
         {  int32_t(m_dstRect.left),                    int32_t(m_dstRect.top)                    },
         { uint32_t(m_dstRect.right - m_dstRect.left), uint32_t(m_dstRect.bottom - m_dstRect.top) } };
+
+      // Get swapchain image and view (the current frame's backbuffer)
+      auto swapchainSurface = m_backBuffers[0];
+      VkImage swapImage = swapchainSurface->GetCommonTexture()->GetImage()->handle();
+      VkImageView swapImageView = swapchainSurface->GetImageView(false)->handle();
 
       // Get backbuffer image and view (the D3D9 render target)
       auto backbufferSurface = m_backBuffers[0];
