@@ -1,6 +1,6 @@
 // Shared declarations for the guest<->host Direct3D 9 bridge (C++ side).
 #pragma once
-#include "d3d9.h"
+#include <d3d9.h>
 #include <cstdint>
 #include <cstring>
 
