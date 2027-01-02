@@ -84,6 +84,59 @@ class LauncherState extends ChangeNotifier {
       sksePluginOff.add(name);
     }
     notifyListeners();
+    _saveSksePluginState(name, on);
+  }
+
+  // Persist SKSE plugin tick state to launcher_ini.txt (port\tkey\tvalue)
+  // Key format: skse_plugin_<dll_name> = 0|1
+  Future<void> _saveSksePluginState(String name, bool on) async {
+    if (config.folder.isEmpty) return;
+    final saveDir = Directory('${config.folder}/port/save');
+    await saveDir.create(recursive: true);
+    final launcherIniFile = File('${saveDir.path}/launcher_ini.txt');
+    final key = 'skse_plugin_$name';
+    final value = on ? '1' : '0';
+    // Read existing lines
+    List<String> lines = <String>[];
+    if (await launcherIniFile.exists()) {
+      lines = await launcherIniFile.readAsLines();
+    }
+    // Update or add the key
+    bool found = false;
+    for (int i = 0; i < lines.length; i++) {
+      final parts = lines[i].split('\t');
+      if (parts.length >= 2 && parts[0] == 'port' && parts[1] == key) {
+        lines[i] = 'port\t$key\t$value';
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      lines.add('port\t$key\t$value');
+    }
+    await launcherIniFile.writeAsString(lines.join('\n') + '\n');
+    // Reload launcherIni to keep in-memory state in sync
+    launcherIni = await LauncherIni.load(launcherIniFile);
+  }
+
+  // Load SKSE plugin tick states from launcher_ini.txt
+  Future<void> _loadSksePluginStates() async {
+    if (config.folder.isEmpty) return;
+    final launcherIniFile = File('${config.folder}/port/save/launcher_ini.txt');
+    if (!await launcherIniFile.exists()) return;
+    final lines = await launcherIniFile.readAsLines();
+    for (final line in lines) {
+      final parts = line.split('\t');
+      if (parts.length >= 3 && parts[0] == 'port' && parts[1].startsWith('skse_plugin_')) {
+        final name = parts[1].substring('skse_plugin_'.length);
+        final value = parts[2];
+        if (value == '0') {
+          sksePluginOff.add(name);
+        } else {
+          sksePluginOff.remove(name);
+        }
+      }
+    }
   }
 
   // Plugin list cache (Data files)
@@ -351,6 +404,9 @@ class LauncherState extends ChangeNotifier {
 
     // Sync launcherIni from config
     launcherIni.syncFromConfig(config);
+
+    // Load SKSE plugin tick states from launcher_ini.txt
+    await _loadSksePluginStates();
 
     notifyListeners();
   }
