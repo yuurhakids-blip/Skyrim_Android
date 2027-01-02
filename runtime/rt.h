@@ -68,6 +68,10 @@ uint32_t h_new(int type, void *obj);
 void *h_get(uint32_t h, int type);
 void h_close(uint32_t h);
 
+/* ---- port config (launcher_ini.txt) ---- */
+int port_opt(const char *key, const char *filename, char *buf, size_t buflen);
+int port_flag(const char *key, int def);
+
 /* ---- threads ---- */
 CPU *rt_new_cpu(void);
 CPU *rt_current_cpu(void);

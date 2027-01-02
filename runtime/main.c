@@ -400,7 +400,6 @@ static void check_game_dir(void) {
 }
 
 int main(int argc, char **argv) {
-    SKYRIM_LOG("main() entered, argc=%d", argc);
     install_crash_handler();
     const char *env = getenv("LB_LOG");
     if (env) g_log_level = atoi(env);
@@ -408,54 +407,73 @@ int main(int argc, char **argv) {
     /* With the launcher (argv[1] = the Skyrim folder) everything the port
      * writes lives in <game>/port: log.txt, save/ (Documents, INIs, saves).
      * Without it, the app's external files folder is used as before. */
-    {
-        char base[1024] = "";
-        if (argc > 1) {
-            snprintf(g_game_dir, sizeof g_game_dir, "%s", argv[1]);
-            snprintf(base, sizeof base, "%s/port", argv[1]);
-            snprintf(g_save_dir, sizeof g_save_dir, "%s/save", base);
-        } else {
+    char base[1024] = "";
+    if (argc > 1) {
+        snprintf(g_game_dir, sizeof g_game_dir, "%s", argv[1]);
+        snprintf(base, sizeof base, "%s/port", argv[1]);
+        snprintf(g_save_dir, sizeof g_save_dir, "%s/save", base);
+    } else {
+        const char *ext = SDL_AndroidGetExternalStoragePath();
+        if (ext) {
+            snprintf(base, sizeof base, "%s", ext);
+            snprintf(g_game_dir, sizeof g_game_dir, "%s/game", ext);
+            snprintf(g_save_dir, sizeof g_save_dir, "%s/save", ext);
+            mkdir(g_game_dir, 0777);
+        }
+    }
+    if (base[0]) {
+        char logp[1100];
+        mkdir(base, 0777);
+        mkdir(g_save_dir, 0777);
+        snprintf(logp, sizeof logp, "%s/log.txt", base);
+        /* 0.60.4: argc < 2 => "w" (first run), argc >= 2 (launcher) => "a" */
+        const char *log_mode = (argc < 2) ? "w" : "a";
+        if (!freopen(logp, log_mode, stderr)) {
+            /* Fallback: SDL external storage path */
             const char *ext = SDL_AndroidGetExternalStoragePath();
             if (ext) {
-                snprintf(base, sizeof base, "%s", ext);
-                snprintf(g_game_dir, sizeof g_game_dir, "%s/game", ext);
-                snprintf(g_save_dir, sizeof g_save_dir, "%s/save", ext);
-                mkdir(g_game_dir, 0777);
+                snprintf(logp, sizeof logp, "%s/log.txt", ext);
+                freopen(logp, "a", stderr);
+                if (g_log_level > 0) {
+                    fprintf(stderr, "log: failed to open %s/port/log.txt, fell back to external storage\n", base);
+                }
             }
         }
-        if (base[0]) {
-            char logp[1100];
-            mkdir(base, 0777);
-            mkdir(g_save_dir, 0777);
-            snprintf(logp, sizeof logp, "%s/log.txt", base);
-            /* 0.60.4: use "w" for first run (launcher invoked), "a" for subsequent */
-            const char *log_mode = (argc > 1) ? "w" : "a";
-            if (freopen(logp, log_mode, stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
-            if (!env) g_log_level = 1;
-            /* 0.60.4 exact log header */
+        if (freopen(logp, log_mode, stderr)) {
+            setvbuf(stderr, NULL, _IOLBF, 0);
+        }
+        if (!env) g_log_level = 1;
+        /* 0.60.4 exact log header */
+        if (g_log_level > 0) {
             fwrite("---- game (native) ----\n", 1, 23, stderr);
             fprintf(stderr, "startup: native main entered (game folder %s)\n", g_game_dir);
+            int pagesize = sysconf(_SC_PAGESIZE);
+            fprintf(stderr, "startup: reserving 4 GB guest address space (host page size %d)\n", pagesize);
         }
-        argc = 1;  /* consumed */
+        fflush(stderr);
     }
+    argc = 1;  /* consumed */
 #endif
     if (argc > 1) snprintf(g_game_dir, sizeof g_game_dir, "%s", argv[1]);
     if (argc > 2) snprintf(g_save_dir, sizeof g_save_dir, "%s", argv[2]);
-    SKYRIM_LOG("main(): mmap 4GB");
+
+    /* mmap 4GB guest address space */
     MEM = mmap(NULL, 1ull << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (MEM == MAP_FAILED) {
-        SKYRIM_LOG("main(): mmap FAILED, errno=%d", errno);
-        rt_fatal("cannot reserve guest address space");
+        int err = errno;
+        if (g_log_level > 0) fprintf(stderr, "startup: mmap FAILED, errno=%d\n", err);
+        rt_fatal("cannot reserve guest address space (errno %d)", err);
     }
-    SKYRIM_LOG("main(): mmap OK, MEM=%p", MEM);
+    if (g_log_level > 0) fprintf(stderr, "startup: guest memory at %p\n", MEM);
     /* keep the null page inaccessible to catch null derefs */
-    mprotect(MEM, 0x10000, PROT_NONE);
+    if (mprotect(MEM, 0x10000, PROT_NONE) != 0) {
+        if (g_log_level > 0) fprintf(stderr, "startup: mprotect of the guest null page failed: errno %d\n", errno);
+    }
     rt_init_shims();
+    if (g_log_level > 0) fprintf(stderr, "startup: shims\n");
     { extern void rt_watchdog_start(void); rt_watchdog_start(); }
-    /* DXVK removed — ported host D3D9 replaces DXVK D3D9 implementation (Phase 5).
-     * These env vars are harmless fallbacks if DXVK is loaded by another module. */
-    if (!getenv("DXVK_STATE_CACHE_PATH")) setenv("DXVK_STATE_CACHE_PATH", g_save_dir, 1);
-    /* 0.2.6: no compile status HUD (as in 0.1.5); DXVK_HUD=portstatus enables it. */
+    if (g_log_level > 0) fprintf(stderr, "startup: watchdog\n");
+    if (g_log_level > 0) fprintf(stderr, "startup: checking the game folder\n");
     check_game_dir();
     /* F55: load the launcher-written controller remap (<game>/port/save/
      * padmap.cfg) before the input shims go live. */
@@ -465,10 +483,31 @@ int main(int argc, char **argv) {
 #ifdef GAME_MARVEL
     { extern void port_restore_defaults(void); port_restore_defaults(); }
 #endif
+    if (!getenv("DXVK_STATE_CACHE_PATH")) setenv("DXVK_STATE_CACHE_PATH", g_save_dir, 1);
+    /* 0.60.4 parity: config block from launcher_ini.txt (port_opt/port_flag) */
+    if (g_log_level > 0) {
+        const char *cfg[] = {
+            "compat_gfx", "no_gl_errors", "vsync", "gpu_timing",
+            "cull_px", "simplify", "cube_every", "trilinear",
+            "water_depth", "potato", "flat", "no_gl_thread",
+            "fp16", "full_precision_post", "fp16_post", "log_effect_lights",
+            "no_bloom", "no_post", "show_depth", "old_depth_pass",
+            "no_pass_hints", "hdr_r11", "hdr_rgba16f", "no_astc_alpha",
+            "no_target_clear", "split_ds", "old_rel_consts",
+            "no_hdr_clamp", "no_invariant", "no_occlusion_queries",
+            "async", "checkerboard", "framegen", "shader_preload",
+        };
+        extern int port_flag(const char *key, int def);
+        for (size_t i = 0; i < sizeof(cfg)/sizeof(cfg[0]); i++) {
+            int v = port_flag(cfg[i], 0);
+            if (v) {
+                fprintf(stderr, "config: %s = %d\n", cfg[i], v);
+            }
+        }
+    }
     extern void platform_init(void);
-    SKYRIM_LOG("main(): calling platform_init()");
+    if (g_log_level > 0) fprintf(stderr, "startup: SDL, audio and window (platform_init)\n");
     platform_init();
-    SKYRIM_LOG("main(): platform_init() returned");
 #ifdef GAME_SKYRIM
     {
         extern void skyrim_seed_prefs(int, int);
@@ -481,27 +520,78 @@ int main(int argc, char **argv) {
     CPU *c = rt_new_cpu();
     rt_thread_init(c);
     { extern void prof_start(void); prof_start(); }
+    if (g_log_level > 0) fprintf(stderr, "startup: main guest thread\n");
     if (argc > 4 && !strcmp(argv[3], "--bink-test")) return bink_test(c, argv[4], argc > 5 ? argv[5] : ".");
     /* DLLs first so the exe's imports bind to their exports */
     extern const char *const g_dll_modules[];
     extern const uint32_t g_dll_bases[];
     uint32_t dll_entries[8];
     int ndll = 0;
-    for (; g_dll_modules[ndll]; ndll++)
+    for (; g_dll_modules[ndll]; ndll++) {
         dll_entries[ndll] = load_pe(g_dll_modules[ndll], g_dll_bases[ndll], g_dll_modules[ndll]);
+        if (g_log_level > 0) fprintf(stderr, "startup: loading %s\n", g_dll_modules[ndll]);
+    }
     load_pe(GAME_EXE, 0, GAME_EXE);
+    if (g_log_level > 0) fprintf(stderr, "startup: loading TESV.exe\n");
     extern void touch_setup_guest(void);
     touch_setup_guest();
     { extern void hud_screen_setup_guest(void); hud_screen_setup_guest(); }
+    if (g_log_level > 0) fprintf(stderr, "startup: UI resolution and controller set-up\n");
     for (int i = 0; i < ndll; i++) {
+        if (g_log_level > 0) fprintf(stderr, "startup: DllMain of %s\n", g_dll_modules[i]);
         uint32_t args[3] = {g_dll_bases[i], 1, 0};
         if (dll_entries[i] && !rt_invoke(c, dll_entries[i], 3, args))
             rt_fatal("DllMain of %s failed", g_dll_modules[i]);
     }
+    { extern void plus_guards_init(void); plus_guards_init(); }
+    /* SKSE block (0.60.4 parity) */
+    if (port_flag("skse", 0)) {
+        if (g_log_level > 0) fprintf(stderr, "SKSE: enabled\n");
+        /* Check for skse_1_9_32.dll */
+        char skse_path[1100];
+        snprintf(skse_path, sizeof skse_path, "%s/skse_1_9_32.dll", g_game_dir);
+        FILE *skse_f = fopen(skse_path, "rb");
+        if (!skse_f) {
+            if (g_log_level > 0) fprintf(stderr, "SKSE: enabled but skse_1_9_32.dll is not in the game folder\n");
+        } else {
+            fclose(skse_f);
+            if (g_log_level > 0) fprintf(stderr, "SKSE: loads when WinMain (00f56831) is entered\n");
+            /* Read skse.ini memory settings */
+            char ini_path[1100];
+            snprintf(ini_path, sizeof ini_path, "%s/skse.ini", g_game_dir);
+            FILE *ini = fopen(ini_path, "r");
+            unsigned default_heap = 512, scrap_heap = 256;
+            if (ini) {
+                char line[256];
+                while (fgets(line, sizeof line, ini)) {
+                    if (strncmp(line, "DefaultHeapInitialAllocMB", 25) == 0) {
+                        sscanf(line + 25, "=%u", &default_heap);
+                        if (default_heap > 1280) default_heap = 1280;
+                    }
+                    if (strncmp(line, "ScrapHeapSizeMB", 15) == 0) {
+                        sscanf(line + 15, "=%u", &scrap_heap);
+                        if (scrap_heap > 512) scrap_heap = 512;
+                    }
+                }
+                fclose(ini);
+                if (default_heap != 512 || scrap_heap != 256) {
+                    if (g_log_level > 0) fprintf(stderr, "SKSE: skse.ini memory: default heap %u MB, scrap heap %u MB\n", default_heap, scrap_heap);
+                }
+            }
+        }
+    }
+    /* set shader cache path */
+    char cache_path[1100];
+    snprintf(cache_path, sizeof cache_path, "%s/shadercache.bin", g_save_dir);
+    setenv("GFX_SHADER_CACHE", cache_path, 1);
+    if (port_flag("no_shader_cache", 0)) {
+        if (g_log_level > 0) fprintf(stderr, "config: no_shader_cache = 1\n");
+    }
+    if (g_log_level > 0) fprintf(stderr, "startup: entering the game (TESV.exe entry point %08x); graphics start when it first asks for Direct3D\n", g_entry);
     /* push a return address that ends the process when main returns */
     c->r[4] -= 4;
     M32(c->r[4]) = 0;
     rt_call(c, g_entry);
-    LOG("entry returned eax=%u", c->r[0]);
+    if (g_log_level > 0) fprintf(stderr, "entry returned eax=%u\n", c->r[0]);
     return (int)c->r[0];
 }
