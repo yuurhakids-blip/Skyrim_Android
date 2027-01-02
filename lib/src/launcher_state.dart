@@ -981,10 +981,15 @@ class LauncherState extends ChangeNotifier {
       // (archive-only or nested-folder mods) — set the flag directly so the
       // toggle has a visible effect.
       mod.enabled = enabled;
+      // For nested/archive-only mods, persist to Plugins.txt immediately
+      saveLoadOrder();
       return;
     }
     // Re-derive mod enabled state from the updated plugin states.
     _deriveModEnabledFromPlugins();
+    // Persist plugin states to Plugins.txt immediately (0.60.4 only saves on
+    // explicit "Save load order", but users expect instant save when toggling).
+    saveLoadOrder();
   }
 
   // Reference 0.60.4: mod tick state is DERIVED from plugin states.
