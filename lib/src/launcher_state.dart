@@ -96,6 +96,9 @@ class LauncherState extends ChangeNotifier {
   // unticked" / "X needs Y, which is unticked"), shown in the Data files tab.
   List<String> loadOrderMessages = <String>[];
 
+  // Temporary map to hold enabled state from Plugins.txt while loading
+  final Map<String, bool> _pluginsTxtEnabledState = <String, bool>{};
+
   // Language list
   List<LanguageInfo> languages = <LanguageInfo>[];
   bool languagesLoaded = false;
@@ -455,6 +458,7 @@ class LauncherState extends ChangeNotifier {
     final dataDir = Directory('${config.folder}/Data');
     if (!await dataDir.exists()) {
       plugins = <PluginInfo>[];
+      pluginsScannedFolder = config.folder; // F87: empty-Data state is cacheable for the folder too.
       pluginsLoaded = true;
       notifyListeners();
       return;
@@ -473,17 +477,23 @@ class LauncherState extends ChangeNotifier {
         '${config.folder}/port/save/AppData/Local/Skyrim/Plugins.txt');
     Set<String>? enabledSet;
     // F87: Plugins.txt line order IS the saved load order (saveLoadOrder
-    // writes one enabled filename per line in load order) — capture it so
-    // the sort below restores the saved order instead of falling back to
-    // alphabetical. Matching is case-insensitive.
+    // writes ALL plugins in load order, disabled prefixed with '*') — capture
+    // it so the sort below restores the saved order including disabled plugins'
+    // positions. Matching is case-insensitive.
     final savedOrder = <String>[];
     if (await pluginsTxt.exists()) {
       final set = <String>{};
       for (final line in await pluginsTxt.readAsLines()) {
         final t = line.trim();
         if (t.isNotEmpty && !t.startsWith('#')) {
-          set.add(t);
-          savedOrder.add(t);
+          // Handle '*' prefix for disabled plugins (ref 0.60.4 format)
+          final filename = t.startsWith('*') ? t.substring(1) : t;
+          final isEnabled = !t.startsWith('*');
+          set.add(filename);
+          savedOrder.add(filename);
+          // Pre-set enabled state for plugins listed in Plugins.txt
+          // (will be applied after PluginInfo objects are created)
+          _pluginsTxtEnabledState[filename.toLowerCase()] = isEnabled;
         }
       }
       // F74: an empty/whitespace-only Plugins.txt carries no user choice
@@ -504,8 +514,10 @@ class LauncherState extends ChangeNotifier {
         if (enabledSet == null) {
           p.enabled = true; // first run: everything on
         } else {
-          p.enabled = enabledSet.contains(p.filename) ||
-              p.filename.toLowerCase() == 'skyrim.esm';
+          // Use enabled state from Plugins.txt (handles '*' prefix for disabled)
+          final fromTxt = _pluginsTxtEnabledState[p.filename.toLowerCase()];
+          p.enabled = fromTxt ?? (enabledSet.contains(p.filename) ||
+              p.filename.toLowerCase() == 'skyrim.esm');
         }
         // Parse this plugin's masters from its TES4 header (reference
         // FUN_078b1c38). Only the file head is read, so this stays fast.
@@ -514,6 +526,8 @@ class LauncherState extends ChangeNotifier {
       }));
       list.addAll(built); // Future.wait preserves the chunk order
     }
+    // Keep _pluginsTxtEnabledState for _deriveModEnabledFromPlugins() to use
+    // for nested mods whose plugins are not in Data-root plugin list.
     if (savedOrder.isNotEmpty) {
       // F87: restore the saved load order. rank(p) = index of p.filename in
       // Plugins.txt (case-insensitive); Skyrim.esm always first; plugins not
@@ -730,25 +744,34 @@ class LauncherState extends ChangeNotifier {
     final pluginsTxt = File('${saveDir.path}/Plugins.txt');
     final loadorderTxt = File('${saveDir.path}/loadorder.txt');
 
-    final enabled = plugins.where((p) => p.enabled).toList()
+    // Reference 0.60.4: Plugins.txt contains ALL plugins in load order,
+    // disabled plugins prefixed with '*'. This preserves the full order
+    // including disabled plugins' positions.
+    final allPlugins = List<PluginInfo>.from(plugins)
       ..sort((a, b) => a.loadOrder.compareTo(b.loadOrder));
 
     final buffer = StringBuffer();
-    for (final p in enabled) {
-      buffer.writeln(p.filename);
+    for (final p in allPlugins) {
+      buffer.writeln('${p.enabled ? '' : '*'}${p.filename}');
     }
     await pluginsTxt.writeAsString(buffer.toString());
 
     final loBuffer = StringBuffer();
     loBuffer.writeln('# written by the Skyrim launcher');
-    for (final p in enabled) {
-      loBuffer.writeln(p.filename);
+    for (final p in allPlugins) {
+      loBuffer.writeln('${p.enabled ? '' : '*'}${p.filename}');
     }
     await loadorderTxt.writeAsString(loBuffer.toString());
 
-    // Touch mtimes in 60s increments
+    // Keep _pluginsTxtEnabledState in sync for nested mod derivation.
+    _pluginsTxtEnabledState.clear();
+    for (final p in allPlugins) {
+      _pluginsTxtEnabledState[p.filename.toLowerCase()] = p.enabled;
+    }
+
+    // Touch mtimes in 60s increments (all plugins, matching ref behavior)
     int mtime = DateTime.now().millisecondsSinceEpoch;
-    for (final p in enabled) {
+    for (final p in allPlugins) {
       await FsService.setMtime('${config.folder}/Data/${p.filename}', mtime);
       mtime += 60000;
     }
@@ -792,9 +815,12 @@ class LauncherState extends ChangeNotifier {
     final entries = await dataDir.list().toList();
 
     // 1) Mod folders (subdirectories containing plugins/archives/scripts).
-    for (final e in entries) {
-      if (e is Directory) {
-        final mod = await ModInfo.fromDirectory(e);
+    // Process in chunks of 8 to avoid blocking UI (like loadPlugins).
+    final dirEntries = entries.whereType<Directory>().toList();
+    for (int i = 0; i < dirEntries.length; i += 8) {
+      final chunk = dirEntries.sublist(i, i + 8 > dirEntries.length ? dirEntries.length : i + 8);
+      final built = await Future.wait(chunk.map((d) async => await ModInfo.fromDirectory(d)));
+      for (final mod in built) {
         if (mod != null) mods.add(mod);
       }
     }
@@ -837,12 +863,11 @@ class LauncherState extends ChangeNotifier {
     // from the mod rows — kept in sksePlugins, not in mods.
     final sksePluginsDir = Directory('${config.folder}/Data/SKSE/Plugins');
     if (await sksePluginsDir.exists()) {
-      final names = sksePluginsDir
-          .listSync()
+      final names = (await sksePluginsDir.list()
           .whereType<File>()
           .where((f) => f.path.toLowerCase().endsWith('.dll'))
           .map((f) => f.path.split('/').last)
-          .toList()
+          .toList())
         ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       sksePlugins.addAll(names);
     }
@@ -891,10 +916,10 @@ class LauncherState extends ChangeNotifier {
   // A mod is "enabled" if any of its plugins are enabled in the plugins list.
   // This matches the reference behavior where toggling a mod toggles its
   // plugins in the Data Files screen.
-  // F87: mods whose plugins exist in the Data-root list derive from plugin
-  // states (0.60.4 parity); mods with no plugins in that list keep their own
-  // in-memory flag (session-only — ponytail: Plugins.txt cannot carry
-  // non-plugin entries without breaking the game loader).
+  // For mods whose plugins are in Data-root list, derive from plugin states.
+  // For nested mods (plugins not in Data-root), derive from Plugins.txt
+  // (_pluginsTxtEnabledState) which contains enabled state for all plugins
+  // listed in Plugins.txt (including those not in Data-root).
   void _deriveModEnabledFromPlugins() {
     final pluginEnabled = <String, bool>{};
     for (final p in plugins) {
@@ -904,10 +929,19 @@ class LauncherState extends ChangeNotifier {
       final present = m.plugins
           .where((pf) => pluginEnabled.containsKey(pf.toLowerCase()))
           .toList();
-      // F87: none of this mod's plugins is in the Data-root list — keep the
-      // mod's own enabled flag instead of forcing one.
-      if (present.isEmpty) continue;
-      m.enabled = present.any((pf) => pluginEnabled[pf.toLowerCase()]!);
+      if (present.isNotEmpty) {
+        // Mod has plugins in Data-root list: derive from their states.
+        m.enabled = present.any((pf) => pluginEnabled[pf.toLowerCase()]!);
+      } else {
+        // Nested mod: check Plugins.txt for its plugins' enabled state.
+        final fromTxt = m.plugins
+            .where((pf) => _pluginsTxtEnabledState.containsKey(pf.toLowerCase()))
+            .toList();
+        if (fromTxt.isNotEmpty) {
+          m.enabled = fromTxt.any((pf) => _pluginsTxtEnabledState[pf.toLowerCase()]!);
+        }
+        // If none in Plugins.txt either, keep mod's own flag (default true).
+      }
     }
   }
 
@@ -1428,15 +1462,12 @@ class ModInfo {
   });
 
   static Future<ModInfo?> fromDirectory(Directory dir) async {
-    // F87: shallow single-level listing (the recursive walk froze the UI on
-    // large mod folders) and unreadable folders are skipped, not fatal.
-    // ponytail: shallow scan fixes the UI freeze; upgrade path is bounded-depth recursion if users report nested mod folders not appearing.
+    // Async shallow listing to avoid blocking UI thread on large mod folders.
+    // Unreadable folders are skipped, not fatal.
     List<File> files;
     try {
-      files = dir.listSync().whereType<File>().toList();
+      files = await dir.list().whereType<File>().toList();
     } catch (_) {
-      // Unreadable folder: treat as empty so the plugins/archives-empty
-      // check below skips it instead of crashing the whole scan.
       files = <File>[];
     }
     final plugins = files.where((f) => f.path.toLowerCase().endsWith('.esp') ||
