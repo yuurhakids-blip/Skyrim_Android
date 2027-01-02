@@ -418,6 +418,12 @@ class LauncherState extends ChangeNotifier {
 
     await saveDir.create(recursive: true);
     launcherIni.folder = config.folder;
+    // Compute resolution (WxH) from config.res index and screen size
+    final resolutions = LauncherConfig.computeResolutions(config.aspect, screenW, screenH);
+    if (resolutions.isNotEmpty) {
+      final entry = resolutions[config.res.clamp(0, resolutions.length - 1)];
+      launcherIni.resolution = '${entry[0]}x${entry[1]}';
+    }
     await launcherIni.save(File('${saveDir.path}/launcher_ini.txt'));
     await advConfig.save(File('${saveDir.path}/adv.txt'));
     await _writeDxvkConfig(saveDir);
