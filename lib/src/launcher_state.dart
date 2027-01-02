@@ -465,7 +465,7 @@ class LauncherState extends ChangeNotifier {
     }
     // F87: async listing keeps the UI responsive while the directory is read.
     final files = await dataDir.list()
-        .whereType<File>()
+        .where((e) => e is File)
         .where((f) => f.path.toLowerCase().endsWith('.esp') ||
                        f.path.toLowerCase().endsWith('.esm') ||
                        f.path.toLowerCase().endsWith('.esl'))
@@ -509,7 +509,7 @@ class LauncherState extends ChangeNotifier {
     for (int i = 0; i < files.length; i += 8) {
       final chunk =
           files.sublist(i, i + 8 > files.length ? files.length : i + 8);
-      final built = await Future.wait(chunk.map((f) async {
+      final built = await Future.wait(chunk.map<Future<PluginInfo>>((f) async {
         final p = PluginInfo.fromFile(f);
         if (enabledSet == null) {
           p.enabled = true; // first run: everything on
@@ -825,8 +825,10 @@ class LauncherState extends ChangeNotifier {
       }
     }
 
-    // 2) Loose files directly in Data: each .esp/.esm/.esl/.bsa is its own
+    // 2) Loose plugin files directly in Data: each .esp/.esm/.esl is its own
     // mod entry (reference 0.60.4 lists them individually, not grouped).
+    // BSA archives are NOT shown as separate mods — they're asset containers
+    // without plugins, and the reference doesn't list them as toggleable mods.
     for (final e in entries) {
       if (e is! File) continue;
       final lower = e.path.toLowerCase();
@@ -842,17 +844,6 @@ class LauncherState extends ChangeNotifier {
           hasSKSEPlugin: false,
           isSEArchive: false,
         ));
-      } else if (lower.endsWith('.bsa')) {
-        mods.add(ModInfo(
-          name: name,
-          path: dataDir.path,
-          plugins: const <String>[],
-          archives: [name],
-          needsSKSE: false,
-          hasSKSEPlugin: false,
-          isSEArchive: name.toLowerCase().contains('se') ||
-              name.toLowerCase().contains('special'),
-        ));
       } else if (lower.endsWith('.dll')) {
         sksePlugins.add(name);
       }
@@ -864,7 +855,7 @@ class LauncherState extends ChangeNotifier {
     final sksePluginsDir = Directory('${config.folder}/Data/SKSE/Plugins');
     if (await sksePluginsDir.exists()) {
       final names = (await sksePluginsDir.list()
-          .whereType<File>()
+          .where((e) => e is File)
           .where((f) => f.path.toLowerCase().endsWith('.dll'))
           .map((f) => f.path.split('/').last)
           .toList())
@@ -1466,7 +1457,7 @@ class ModInfo {
     // Unreadable folders are skipped, not fatal.
     List<File> files;
     try {
-      files = await dir.list().whereType<File>().toList();
+      files = await dir.list().where((e) => e is File).toList();
     } catch (_) {
       files = <File>[];
     }
