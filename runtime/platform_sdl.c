@@ -12,6 +12,9 @@
 #define SKYRIM_LOG(...) LOG(__VA_ARGS__)
 #endif
 
+// DXVK WSI: register main SDL window for Vulkan surface creation
+extern void dxvk_set_window_override(void*);
+
 static SDL_Window *g_window;
 static int g_frames;
 static int g_window_w = 1280, g_window_h = 720;
@@ -41,6 +44,11 @@ void platform_init(void) {
     user32_set_screen(w, h);
     LOG("platform: window %dx%d", w, h);
     load_key_script();
+
+    // Register main SDL window with DXVK WSI for Vulkan surface creation
+    extern void dxvk_set_window_override(void*);
+    dxvk_set_window_override(g_window);
+    LOG("dxvk: registered main SDL window %p with WSI", g_window);
 }
 
 void *platform_window(void) { return g_window; }
