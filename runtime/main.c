@@ -18,7 +18,8 @@
 #ifdef __ANDROID__
 #include <SDL2/SDL.h>
 #include <android/log.h>
-#define SKYRIM_LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyrimNative", __VA_ARGS__)
+/* 0.60.4 parity: all logs go to stderr (redirected to port/log.txt), not logcat */
+#define SKYRIM_LOG(...) LOG(__VA_ARGS__)
 #else
 #define SKYRIM_LOG(...) do {} while (0)
 #endif
@@ -427,8 +428,13 @@ int main(int argc, char **argv) {
             mkdir(base, 0777);
             mkdir(g_save_dir, 0777);
             snprintf(logp, sizeof logp, "%s/log.txt", base);
-            if (freopen(logp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+            /* 0.60.4: use "w" for first run (launcher invoked), "a" for subsequent */
+            const char *log_mode = (argc > 1) ? "w" : "a";
+            if (freopen(logp, log_mode, stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
             if (!env) g_log_level = 1;
+            /* 0.60.4 exact log header */
+            fwrite("---- game (native) ----\n", 1, 23, stderr);
+            fprintf(stderr, "startup: native main entered (game folder %s)\n", g_game_dir);
         }
         argc = 1;  /* consumed */
     }
