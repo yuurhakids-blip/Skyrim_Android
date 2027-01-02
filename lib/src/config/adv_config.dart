@@ -1,5 +1,6 @@
 // 0.60.4 adv.txt model — Advanced tab options, compat table, preservation.
 // Source: FUN_078ad96c (save), FUN_078b38f0 (parse), compat pairs at 0x7af2a40.
+// Reference format: ALL keys written with "port\t" prefix (including compat keys).
 import 'dart:io';
 
 class AdvConfig {
@@ -10,7 +11,7 @@ class AdvConfig {
   int singlecore = 0;     // Pin everything to one fastest core
   String gpuVendor = 'keep'; // keep|intel|nvidia|amd
 
-  // Compat flags (compat\tkey\tvalue) — 40 keys from pointer table
+  // Compat flags (also port\tkey\tvalue) — 40 keys from pointer table 0x7af2a40
   final Map<String, int> compat = {};
 
   // Unknown lines preserved under "# other options (typed by hand)"
@@ -19,6 +20,7 @@ class AdvConfig {
   static const List<String> _portKeys = ['prof', 'fastcores', 'allcores', 'singlecore', 'gpu_vendor'];
 
   // Compat keys in order from 0x7af2a40 (40 pairs, key|description)
+  // Reference: FUN_078ad96c iterates this table and writes "port\t%s\t%d"
   static const List<String> compatKeys = [
     'compat_gfx', 'old_core_placement', 'no_d3d_thread', 'more_task_threads',
     'more_physics_threads', 'join_help', 'no_gl_errors', 'no_shader_cache',
@@ -26,9 +28,9 @@ class AdvConfig {
     'hdr_rgba16f', 'no_gl_thread', 'no_invariant', 'bilinear', 'lod',
     'light_lod', 'mesh simplify', 'shader_preload', 'stockaudio', 'framegen',
     'checkerboard', 'potato', 'fps_cap', 'no_bloom', 'cube_every',
-    'no_target_clear', 'fp16', 'fp16_post', 'no_pass_hints', 'hdr_r11', // dup
-    'shader_preload', 'show_depth', 'filelog', 'log_effect_lights',
-    // note: last 4 are env/options from launcher init (FUN_078a5730)
+    'no_target_clear', 'fp16', 'fp16_post', 'no_pass_hints',
+    'show_depth', 'filelog', 'log_effect_lights',
+    // note: last 2 (filelog, log_effect_lights) are also handled by launcher init
   ];
 
   // Descriptions for UI tooltips (from pointer table second column)
@@ -92,15 +94,14 @@ class AdvConfig {
         config.otherLines.add(line);
         continue;
       }
-      // Parse tab-separated: section\tkey\tvalue
+      // Parse tab-separated: port\tkey\tvalue (ALL keys use "port" section)
       final parts = line.split('\t');
-      if (parts.length >= 3) {
-        final section = parts[0];
+      if (parts.length >= 3 && parts[0] == 'port') {
         final key = parts[1];
         final value = parts[2];
-        if (section == 'port') {
+        if (_portKeys.contains(key)) {
           config._setPort(key, value);
-        } else if (section == 'compat') {
+        } else if (compatKeys.contains(key)) {
           config.compat[key] = int.tryParse(value) ?? 0;
         }
       }
@@ -120,7 +121,7 @@ class AdvConfig {
     }
   }
 
-  // Save to adv.txt with exact format
+  // Save to adv.txt with exact reference format (FUN_078ad96c)
   Future<void> save(File file) async {
     final buffer = StringBuffer();
     buffer.writeln('# Advanced options (launcher Advanced tab). Delete this file to hide the tab and switch them all off.');
@@ -128,12 +129,12 @@ class AdvConfig {
     buffer.writeln('port\tfastcores\t$fastcores');
     buffer.writeln('port\tallcores\t$allcores');
     buffer.writeln('port\tsinglecore\t$singlecore');
-    buffer.writeln('port\tgpu_vendor\t$gpuVendor');
-    // Write compat keys in defined order
+    // Write compat keys in defined order (from 0x7af2a40 table)
     for (final key in compatKeys) {
       final value = compat[key] ?? 0;
-      buffer.writeln('compat\t$key\t$value');
+      buffer.writeln('port\t$key\t$value');
     }
+    buffer.writeln('port\tgpu_vendor\t$gpuVendor');
     // Preserve unknown lines
     if (otherLines.isNotEmpty) {
       buffer.writeln('# other options (typed by hand)');
