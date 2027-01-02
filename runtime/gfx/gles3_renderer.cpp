@@ -90,7 +90,11 @@ static void gfxLog(const char* fmt, ...) {
 // ---------------------------------------------------------------------------
 char g_initError[0x100] = {};
 unsigned char g_constantsUBO = 0;
-static int g_clipMode = 0;
+// Reference 0.60.4 parity: glslClipMode must return non-zero by default
+// so that MaxUserClipPlanes = 6 in D3DCAPS9 (fillCaps dw[0x29]).
+// TESV's NiDX9Renderer::Initialize (0xcd2d20) checks MaxUserClipPlanes >= 2
+// as part of "single-pass multi-texture" device validation.
+static int g_clipMode = 1;
 
 /* R2 0x7817288: (fmt&0xff)==0xe || (fmt&0xfe)==0xc */
 bool formatIsCompressed(unsigned fmt) {
