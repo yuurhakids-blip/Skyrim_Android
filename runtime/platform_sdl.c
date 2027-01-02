@@ -28,19 +28,43 @@ void platform_init(void) {
     SKYRIM_LOG("platform_init(): SDL_Init OK");
     int w = 1280, h = 720;
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
-    if (getenv("LB_WINDOW")) sscanf(getenv("LB_WINDOW"), "%dx%d", &w, &h);  /* desktop testing */
+
+    // 0.60.4 parity: read window resolution from launcher_ini.txt (port\tkey\tvalue)
+    // Key: "resolution" = "WxH" (default 1200x540).
+    // Game's back buffer (960x540) is separate, from SkyrimPrefs.ini.
+    // Present stretches game back buffer -> window.
+    char res_buf[32] = "";
+    extern int port_opt(const char *key, const char *filename, char *buf, size_t buflen);
+    if (port_opt("resolution", NULL, res_buf, sizeof(res_buf))) {
+        // launcher_ini.txt has resolution=WxH
+        int parsed_w = 0, parsed_h = 0;
+        if (sscanf(res_buf, "%dx%d", &parsed_w, &parsed_h) == 2 && parsed_w > 0 && parsed_h > 0) {
+            w = parsed_w;
+            h = parsed_h;
+            SKYRIM_LOG("platform_init(): resolution from launcher_ini.txt: %dx%d", w, h);
+        }
+    } else if (getenv("LB_WINDOW")) {
+        // Fallback: LB_WINDOW env var (desktop testing, or launcher sets it)
+        sscanf(getenv("LB_WINDOW"), "%dx%d", &w, &h);
+        SKYRIM_LOG("platform_init(): resolution from LB_WINDOW: %dx%d", w, h);
+    }
 #ifdef __ANDROID__
     flags |= SDL_WINDOW_FULLSCREEN;
-    // 0.60.4 parity: create window at 1.25x scale of game's requested back buffer
-    // Read scale factor from env (default 1.25x for 960x540 -> 1200x540)
-    // Game requests 960x540 in CreateDevice; we scale window by LB_SCALE factor.
-    const char* scale_env = getenv("LB_SCALE");
-    float scale = scale_env ? atof(scale_env) : 1.25f;
-    SDL_DisplayMode dm;
-    if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
-        // Base on game's requested 960x540 (Skyrim default), scaled by LB_SCALE
-        w = (int)(960 * scale);
-        h = (int)(540 * scale);
+    // If no config/env, use display mode as reference but cap at 1200x540 default
+    // (0.60.4 default window is 1200x540, not full display resolution)
+    if (w == 1280 && h == 720) {  // still at defaults
+        SDL_DisplayMode dm;
+        if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+            // Default window: 1200x540 (1.25x of game's 960x540)
+            // If display is smaller, use display size.
+            // If display is larger, cap at 1200x540 unless user configured higher.
+            w = dm.w < 1200 ? dm.w : 1200;
+            h = dm.h < 540 ? dm.h : 540;
+            SKYRIM_LOG("platform_init(): using display mode %dx%d, capped to %dx%d", dm.w, dm.h, w, h);
+        } else {
+            w = 1200;
+            h = 540;
+        }
     }
 #endif
     SKYRIM_LOG("platform_init(): calling SDL_CreateWindow %dx%d", w, h);
