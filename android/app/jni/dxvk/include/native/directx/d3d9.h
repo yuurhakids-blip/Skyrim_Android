@@ -2219,20 +2219,10 @@ void WINAPI D3DPERF_SetRegion(D3DCOLOR color, const WCHAR *name);
 IDirect3D9 * WINAPI Direct3DCreate9(UINT sdk_version);
 #ifndef D3D_DISABLE_9EX
 HRESULT WINAPI Direct3DCreate9Ex(UINT sdk_version, IDirect3D9Ex **d3d9ex);
+#endif
 
-// Custom present callback for hybrid Vulkan present
-// Called from D3D9SwapChainEx::PresentImage before/after blit
-// Parameters:
-//   device - VkDevice handle
-//   presenter - VkPresenter handle (dxvk::Presenter*)
-//   swapchain_image - VkImage of current swapchain image
-//   swapchain_image_view - VkImageView of swapchain image
-//   backbuffer_image - VkImage of D3D9 backbuffer
-//   backbuffer_image_view - VkImageView of backbuffer
-//   src_rect - source rect (backbuffer)
-//   dst_rect - destination rect (swapchain)
-//   frame_id - frame counter
-//   is_pre_blit - true before blit, false after blit
+// Custom present callback for hybrid DXVK + custom present
+// Registered with DXVK_RegisterCustomPresent from dxvk
 //   cmd_buffer - active VkCommandBuffer for recording custom blit commands
 typedef void (*PFN_DXVK_CUSTOM_PRESENT)(
     void* device,
@@ -2251,11 +2241,6 @@ typedef void (*PFN_DXVK_CUSTOM_PRESENT)(
 // Register custom present callback
 // Returns previously registered callback (or nullptr)
 PFN_DXVK_CUSTOM_PRESENT DXVK_RegisterCustomPresent(PFN_DXVK_CUSTOM_PRESENT callback);
-
-#ifdef __cplusplus
-}
-#endif
-#endif
 
 #ifdef __cplusplus
 } /* extern "C" */
