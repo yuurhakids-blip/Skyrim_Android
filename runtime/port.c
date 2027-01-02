@@ -121,3 +121,12 @@ int port_flag(const char *key, int def) {
     }
     return def;
 }
+/* plus_guards_init — stub for reference 0.60.4 parity.
+ * Called after all DllMain invocations and before SKSE handling.
+ * Reference: FUN_07766f9c (likely). No 0.60.4 decompile available.
+ * Purpose: likely sets up guard pages or memory protection.
+ */
+void plus_guards_init(void) {
+    /* TODO: implement guard page initialization if needed.
+     * For now, no-op to satisfy linker. */
+}
