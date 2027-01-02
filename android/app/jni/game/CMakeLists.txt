@@ -3,11 +3,12 @@ get_filename_component(PORT ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
 file(GLOB GEN_SRC ${PORT}/gen/*.c)
 # Exclude custom D3D9 implementation (using DXVK instead)
 # Keep bridge files for COM shim functions (com_host, com_QueryInterface, etc.)
+# Keep BC emulation (d3d9_bcemu.cpp) for texture locking/unlocking
 file(GLOB RT_SRC ${PORT}/runtime/*.c)
 file(GLOB RT_CXX ${PORT}/runtime/*.cpp)
 list(FILTER RT_CXX EXCLUDE REGEX ".*d3d9_device\\.cpp")
-list(FILTER RT_CXX EXCLUDE REGEX ".*d3d9_bcemu\\.cpp")
 # Keep d3d9_bridge.cpp for COM shim functions needed by generated bridge
+# Keep d3d9_bcemu.cpp for BC emulation (texture locking/unlocking)
 # Reconstructed gfx:: engine (runtime/gfx) — partial GLES3 implementation.
 file(GLOB GFX_SRC ${PORT}/runtime/gfx/*.cpp)
 list(FILTER GFX_SRC EXCLUDE REGEX ".*gles3_renderer\\.cpp")
