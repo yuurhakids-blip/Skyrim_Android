@@ -483,6 +483,7 @@ private:
     uint32_t backbufferFbo_ = 0;                  /* initial backbuffer FBO */
 
     // Accessors for D3D9 device (ref FUN_078c983c -> 0x78c983c)
+    public:
     uint32_t rtGlName() const { return rtGlName_; }
     uint32_t dsGlName() const { return dsGlName_; }
     struct RtSlotState {
