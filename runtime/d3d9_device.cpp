@@ -675,10 +675,10 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
 
     device->bbSurface_ = new D3D9Surface();
     device->bbSurface_->refCount = 0; // wrapper ctor bumps to 1
-    device->bbSurface_->glTexture = 0; // backbuffer = default framebuffer
+    device->bbSurface_->glTexture = device->renderer_ ? device->renderer_->rtGlName_ : 0; // backbuffer color texture
     device->bbSurface_->renderer = device->renderer_;
-    device->bbSurface_->width = (uint32_t)w;
-    device->bbSurface_->height = (uint32_t)h;
+    device->bbSurface_->width = pp->BackBufferWidth;
+    device->bbSurface_->height = pp->BackBufferHeight;
     device->bbSurface_->format = pp->BackBufferFormat ? pp->BackBufferFormat : D3DFMT_X8R8G8B8;
     device->bbSurface_->type = 1; // ref field40: 1 = color
     device->bbSurface_->isBackbuffer = true;
@@ -686,9 +686,10 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
 
     device->bbWrapper_ = new D3D9SurfaceWrapper(device, device->bbSurface_);
 
-    // Create backbuffer FBO with color texture + depth/stencil renderbuffer
+    // Create backbuffer FBO with color texture + depth/stencil renderbuffer (ref FUN_078f4ff8)
+    // Use presentation parameters' backbuffer size, not window size
     if (device->renderer_) {
-        if (!device->renderer_->initializeBackbufferFbo(w, h)) {
+        if (!device->renderer_->initializeBackbufferFbo(pp->BackBufferWidth, pp->BackBufferHeight)) {
             LOG("initHelper1: backbuffer FBO creation failed");
         }
     }
@@ -696,10 +697,10 @@ inline void initHelper1_BuildSurfaces(D3D9Device* device, const D3DPRESENT_PARAM
     if (pp->EnableAutoDepthStencil) {
         device->dsSurface_ = new D3D9Surface();
         device->dsSurface_->refCount = 0; // wrapper ctor bumps to 1
-        device->dsSurface_->glTexture = 0; // auto DS = window depth (default FBO)
+        device->dsSurface_->glTexture = device->renderer_ ? device->renderer_->dsGlName_ : 0; // depth-stencil renderbuffer
         device->dsSurface_->renderer = device->renderer_;
-        device->dsSurface_->width = (uint32_t)w;
-        device->dsSurface_->height = (uint32_t)h;
+        device->dsSurface_->width = pp->BackBufferWidth;
+        device->dsSurface_->height = pp->BackBufferHeight;
         device->dsSurface_->format = pp->AutoDepthStencilFormat;
         device->dsSurface_->type = 2; // ref field40: 2 = depth-stencil
         device->dsSurface_->deviceOwned = true;

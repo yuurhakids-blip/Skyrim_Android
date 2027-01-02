@@ -369,6 +369,11 @@ bool GLES3Renderer::initializeBackbufferFbo(uint32_t width, uint32_t height) {
         return false;
     }
 
+    // Update surface size to match backbuffer for getSurfaceSize()
+    surfaceWidth_ = static_cast<int>(width);
+    surfaceHeight_ = static_cast<int>(height);
+    surfaceSizeValid_ = true;
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return true;
 }
