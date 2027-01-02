@@ -5,7 +5,14 @@
 
 namespace dxvk::wsi {
 
+  // Port: the real SDL window, set by dxvk_set_window_override() from
+  // platform_init(). The game passes a fake guest HWND to CreateDevice, so
+  // fromHwnd() would return garbage; use the override instead.
+  extern SDL_Window* portWindowOverride;
+
   inline SDL_Window* fromHwnd(HWND hWindow) {
+    // Port: use the override when set (game passes fake guest HWND).
+    if (portWindowOverride) return portWindowOverride;
     return reinterpret_cast<SDL_Window*>(hWindow);
   }
 

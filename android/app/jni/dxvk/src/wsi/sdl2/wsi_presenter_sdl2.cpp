@@ -40,6 +40,8 @@ namespace dxvk::wsi {
       return create(vki->instance(), &info, nullptr, pSurface);
     }
 #endif
+    // Port: fromHwnd() uses portWindowOverride when set (game passes fake
+    // guest HWND to CreateDevice).
     SDL_Window* window = fromHwnd(hWindow);
 
 #ifdef __ANDROID__
