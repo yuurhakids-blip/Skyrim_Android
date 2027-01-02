@@ -1017,7 +1017,6 @@ SHIM(GetFileAttributesExA) {
     struct stat st;
     uint32_t out = ARG(2);
     if (!rt_host_path(GSTR(ARG(0)), host, sizeof host) || stat(host, &st)) {
-        LOG("GetFileAttributesExA failed: %s (%s): %s", GSTR(ARG(0)), host, strerror(errno));
         rt_set_last_error(c, ERROR_FILE_NOT_FOUND);
         RET(0, 3);
     }
