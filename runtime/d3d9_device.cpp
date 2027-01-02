@@ -22,6 +22,12 @@ extern "C" void plus_present_tick(void);
 #ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 #define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
 #endif
+#ifndef GL_COMPRESSED_RED_RGTC1
+#define GL_COMPRESSED_RED_RGTC1 0x8DBB
+#endif
+#ifndef GL_COMPRESSED_RG_RGTC2
+#define GL_COMPRESSED_RG_RGTC2 0x8DBD
+#endif
 
 extern "C" {
 #include "rt.h"
@@ -306,10 +312,38 @@ static bool isCompressedD3DFormat(uint32_t format) {
     case D3DFMT_DXT5:
     case 0x34324644: // ATI2
     case 0x36314644: // INST
-    case 0x5a544e49: // INTZ
         return true;
     default:
         return false;
+    }
+}
+
+static uint32_t compressedBlockBytes(uint32_t format) {
+    return format == D3DFMT_DXT1 ? 8 : 16;
+}
+
+static uint32_t compressedPitch(uint32_t format, uint32_t w) {
+    uint32_t bw = (w + 3) / 4;
+    if (!bw) bw = 1;
+    return bw * compressedBlockBytes(format);
+}
+
+static uint32_t compressedLevelSize(uint32_t format, uint32_t w, uint32_t h) {
+    uint32_t bh = (h + 3) / 4;
+    if (!bh) bh = 1;
+    return compressedPitch(format, w) * bh;
+}
+
+static GLenum compressedGLFormat(uint32_t format) {
+    switch (format) {
+    case D3DFMT_DXT1: return GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+    case D3DFMT_DXT2:
+    case D3DFMT_DXT3: return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+    case D3DFMT_DXT4:
+    case D3DFMT_DXT5: return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+    case 0x34324644: return GL_COMPRESSED_RG_RGTC2;
+    case 0x36314644: return GL_COMPRESSED_RED_RGTC1;
+    default: return 0;
     }
 }
 
@@ -323,11 +357,20 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
     if (surface_->locked) return D3DERR_INVALIDCALL;
     if (surface_->type == 2) return D3DERR_NOTAVAILABLE; // depth-stencil
 
+    bool compressed = isCompressedD3DFormat(surface_->format);
     uint32_t bpp = surfaceBytesPerPixel(surface_->format);
-    uint32_t pitch = surface_->width * bpp;
+    uint32_t pitch, imageSize;
+    if (compressed) {
+        pitch = compressedPitch(surface_->format, surface_->width);
+        imageSize = compressedLevelSize(surface_->format, surface_->width, surface_->height);
+        bpp = compressedBlockBytes(surface_->format);
+    } else {
+        pitch = surface_->width * bpp;
+        imageSize = pitch * surface_->height;
+    }
     if (!surface_->mirror || surface_->mirrorPitch != pitch) {
         free(surface_->mirror);
-        surface_->mirror = (uint8_t*)calloc((size_t)pitch * surface_->height, 1);
+        surface_->mirror = (uint8_t*)calloc((size_t)imageSize, 1);
         if (!surface_->mirror) return D3DERR_OUTOFVIDEOMEMORY;
         surface_->mirrorPitch = pitch;
         surface_->mirrorValid = false;
@@ -386,7 +429,12 @@ HRESULT D3D9SurfaceWrapper::LockRect(D3DLOCKED_RECT* locked_rect,
         if (top >= surface_->height) top = surface_->height ? surface_->height - 1 : 0;
     }
     locked_rect->Pitch = (int)pitch;
-    locked_rect->pBits = surface_->mirror + (size_t)top * pitch + (size_t)left * bpp;
+    if (compressed) {
+        locked_rect->pBits = surface_->mirror +
+            (size_t)(top / 4) * pitch + (size_t)(left / 4) * bpp;
+    } else {
+        locked_rect->pBits = surface_->mirror + (size_t)top * pitch + (size_t)left * bpp;
+    }
     surface_->locked = true;
     return D3D_OK;
 }
@@ -399,7 +447,29 @@ HRESULT D3D9SurfaceWrapper::UnlockRect() {
         surface_->mirror && surface_->mirrorValid) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-        if (surface_->glCube) {
+        if (isCompressedD3DFormat(surface_->format)) {
+            GLenum glFmt = compressedGLFormat(surface_->format);
+            uint32_t imageSize = compressedLevelSize(surface_->format,
+                surface_->width, surface_->height);
+            if (glFmt) {
+                if (surface_->glCube) {
+                    glBindTexture(GL_TEXTURE_CUBE_MAP, surface_->glTexture);
+                    glCompressedTexSubImage2D(
+                        GL_TEXTURE_CUBE_MAP_POSITIVE_X + surface_->face,
+                        (GLint)surface_->level, 0, 0,
+                        (GLsizei)surface_->width, (GLsizei)surface_->height,
+                        glFmt, (GLsizei)imageSize, surface_->mirror);
+                    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+                } else {
+                    glBindTexture(GL_TEXTURE_2D, surface_->glTexture);
+                    glCompressedTexSubImage2D(
+                        GL_TEXTURE_2D, (GLint)surface_->level, 0, 0,
+                        (GLsizei)surface_->width, (GLsizei)surface_->height,
+                        glFmt, (GLsizei)imageSize, surface_->mirror);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                }
+            }
+        } else if (surface_->glCube) {
             // F56: cube face upload (faces are sequential from POSITIVE_X)
             glBindTexture(GL_TEXTURE_CUBE_MAP, surface_->glTexture);
             glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + surface_->face,
@@ -554,27 +624,32 @@ HRESULT D3D9Texture::LockRect(UINT Level, D3DLOCKED_RECT* locked_rect,
 
     unsigned lw = width_ > Level ? (width_ >> Level) : 1;
     unsigned lh = height_ > Level ? (height_ >> Level) : 1;
-    uint32_t pitch = lw * 4; // RGBA mirror
+    bool compressed = isCompressedD3DFormat(format_);
+    uint32_t pitch = compressed ? compressedPitch(format_, lw) : lw * 4;
+    uint32_t imageSize = compressed ? compressedLevelSize(format_, lw, lh)
+                                    : pitch * lh;
     if (!mirror_ || mirrorPitch_ != pitch) {
         free(mirror_);
-        mirror_ = (uint8_t*)malloc((size_t)pitch * lh);
+        mirror_ = (uint8_t*)calloc((size_t)imageSize, 1);
         if (!mirror_) return D3DERR_OUTOFVIDEOMEMORY;
         mirrorPitch_ = pitch;
     }
 
-    GLint prevFbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-    GLuint fbo = 0;
-    glGenFramebuffers(1, &fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                           glTexture_, (GLint)Level);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        glReadPixels(0, 0, (GLsizei)lw, (GLsizei)lh, GL_RGBA, GL_UNSIGNED_BYTE,
-                     mirror_);
+    if (!compressed) {
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               glTexture_, (GLint)Level);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glReadPixels(0, 0, (GLsizei)lw, (GLsizei)lh, GL_RGBA, GL_UNSIGNED_BYTE,
+                         mirror_);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        glDeleteFramebuffers(1, &fbo);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
-    glDeleteFramebuffers(1, &fbo);
 
     uint32_t left = 0, top = 0;
     if (rect) {
@@ -584,7 +659,12 @@ HRESULT D3D9Texture::LockRect(UINT Level, D3DLOCKED_RECT* locked_rect,
         if (top >= lh) top = lh ? lh - 1 : 0;
     }
     locked_rect->Pitch = (int)pitch;
-    locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    if (compressed) {
+        locked_rect->pBits = mirror_ +
+            (size_t)(top / 4) * pitch + (size_t)(left / 4) * compressedBlockBytes(format_);
+    } else {
+        locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    }
     locked_ = true;
     return D3D_OK;
 }
@@ -597,8 +677,20 @@ HRESULT D3D9Texture::UnlockRect(UINT Level) {
     if (!locked_) return D3DERR_INVALIDCALL;
     unsigned lw = width_ > Level ? (width_ >> Level) : 1;
     unsigned lh = height_ > Level ? (height_ >> Level) : 1;
-    uploadMirror(glTexture_, mirror_, mirrorPitch_, lw, lh, GL_TEXTURE_2D,
-                 GL_TEXTURE_2D, (GLint)Level, uploadFmt_, uploadType_);
+    if (isCompressedD3DFormat(format_)) {
+        GLenum glFmt = compressedGLFormat(format_);
+        if (glFmt) {
+            uint32_t imageSize = compressedLevelSize(format_, lw, lh);
+            glBindTexture(GL_TEXTURE_2D, glTexture_);
+            glCompressedTexSubImage2D(GL_TEXTURE_2D, (GLint)Level, 0, 0,
+                                      (GLsizei)lw, (GLsizei)lh,
+                                      glFmt, (GLsizei)imageSize, mirror_);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+    } else {
+        uploadMirror(glTexture_, mirror_, mirrorPitch_, lw, lh, GL_TEXTURE_2D,
+                     GL_TEXTURE_2D, (GLint)Level, uploadFmt_, uploadType_);
+    }
     locked_ = false;
     return D3D_OK;
 }
@@ -668,27 +760,32 @@ HRESULT D3D9CubeTexture::LockRect(D3DCUBEMAP_FACES face, UINT Level,
     if (Level >= levels_ || (unsigned)face > 5) return D3DERR_INVALIDCALL;
 
     unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
-    uint32_t pitch = d * 4; // RGBA mirror
+    bool compressed = isCompressedD3DFormat(format_);
+    uint32_t pitch = compressed ? compressedPitch(format_, d) : d * 4;
+    uint32_t imageSize = compressed ? compressedLevelSize(format_, d, d)
+                                    : pitch * d;
     if (!mirror_ || mirrorPitch_ != pitch) {
         free(mirror_);
-        mirror_ = (uint8_t*)malloc((size_t)pitch * d);
+        mirror_ = (uint8_t*)calloc((size_t)imageSize, 1);
         if (!mirror_) return D3DERR_OUTOFVIDEOMEMORY;
         mirrorPitch_ = pitch;
     }
 
-    GLint prevFbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-    GLuint fbo = 0;
-    glGenFramebuffers(1, &fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, glTexture_,
-                              (GLint)face, (GLint)Level);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        glReadPixels(0, 0, (GLsizei)d, (GLsizei)d, GL_RGBA, GL_UNSIGNED_BYTE,
-                     mirror_);
+    if (!compressed) {
+        GLint prevFbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, glTexture_,
+                                  (GLint)face, (GLint)Level);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glReadPixels(0, 0, (GLsizei)d, (GLsizei)d, GL_RGBA, GL_UNSIGNED_BYTE,
+                         mirror_);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        glDeleteFramebuffers(1, &fbo);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
-    glDeleteFramebuffers(1, &fbo);
 
     uint32_t left = 0, top = 0;
     if (rect) {
@@ -698,7 +795,12 @@ HRESULT D3D9CubeTexture::LockRect(D3DCUBEMAP_FACES face, UINT Level,
         if (top >= d) top = d ? d - 1 : 0;
     }
     locked_rect->Pitch = (int)pitch;
-    locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    if (compressed) {
+        locked_rect->pBits = mirror_ +
+            (size_t)(top / 4) * pitch + (size_t)(left / 4) * compressedBlockBytes(format_);
+    } else {
+        locked_rect->pBits = mirror_ + (size_t)top * pitch + (size_t)left * 4;
+    }
     locked_ = true;
     return D3D_OK;
 }
@@ -707,9 +809,22 @@ HRESULT D3D9CubeTexture::UnlockRect(D3DCUBEMAP_FACES FaceType, UINT Level) {
     if (Level >= levels_ || (unsigned)FaceType > 5) return D3DERR_INVALIDCALL;
     if (!locked_) return D3DERR_INVALIDCALL;
     unsigned d = edgeLength_ > Level ? (edgeLength_ >> Level) : 1;
-    uploadMirror(glTexture_, mirror_, mirrorPitch_, d, d, GL_TEXTURE_CUBE_MAP,
-                 GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)FaceType,
-                 (GLint)Level, uploadFmt_, uploadType_);
+    if (isCompressedD3DFormat(format_)) {
+        GLenum glFmt = compressedGLFormat(format_);
+        if (glFmt) {
+            uint32_t imageSize = compressedLevelSize(format_, d, d);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, glTexture_);
+            glCompressedTexSubImage2D(
+                GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)FaceType,
+                (GLint)Level, 0, 0, (GLsizei)d, (GLsizei)d,
+                glFmt, (GLsizei)imageSize, mirror_);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        }
+    } else {
+        uploadMirror(glTexture_, mirror_, mirrorPitch_, d, d, GL_TEXTURE_CUBE_MAP,
+                     GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)FaceType,
+                     (GLint)Level, uploadFmt_, uploadType_);
+    }
     locked_ = false;
     return D3D_OK;
 }
@@ -1488,8 +1603,27 @@ HRESULT D3D9Device::CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Us
     }
 
     if (gfx::formatIsCompressed(internalFmt)) {
-        // Compressed textures - will be uploaded later via UpdateTexture
-        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        // Compressed textures: allocate storage for every mip level so
+        // LockRect/UnlockRect can upload raw blocks with
+        // glCompressedTexSubImage2D.
+        uint32_t w = Width;
+        uint32_t h = Height;
+        uint32_t actualLevels = Levels > 0 ? Levels : 1;
+        GLenum glCompressedFmt = compressedGLFormat(Format);
+        if (glCompressedFmt) {
+            for (uint32_t level = 0; level < actualLevels; ++level) {
+                if (w == 0) w = 1;
+                if (h == 0) h = 1;
+                uint32_t size = compressedLevelSize(Format, w, h);
+                glCompressedTexImage2D(target, (GLint)level, glCompressedFmt,
+                                       (GLsizei)w, (GLsizei)h, 0,
+                                       (GLsizei)size, nullptr);
+                w >>= 1;
+                h >>= 1;
+            }
+        }
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
+                        actualLevels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
