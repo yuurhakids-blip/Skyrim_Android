@@ -23,7 +23,8 @@ static void InvokeCustomPresent(bool isPreBlit,
                                 VkImage backbufferImage,
                                 VkImageView backbufferImageView,
                                 uint64_t frameId,
-                                VkCommandBuffer cmdBuffer) {
+                                VkCommandBuffer cmdBuffer,
+                                void* dxvkDevice) {
     std::lock_guard<dxvk::mutex> lock(g_customPresentMutex);
     if (g_customPresentCallback) {
         int32_t src[4] = { (int32_t)srcRect.offset.x, (int32_t)srcRect.offset.y,
@@ -31,8 +32,8 @@ static void InvokeCustomPresent(bool isPreBlit,
         int32_t dst[4] = { (int32_t)dstRect.offset.x, (int32_t)dstRect.offset.y,
                            (int32_t)dstRect.extent.width, (int32_t)dstRect.extent.height };
         g_customPresentCallback(
-            nullptr, // device - filled by caller if needed
-            nullptr, // presenter
+            dxvkDevice, // device
+            nullptr,    // presenter
             (void*)swapchainImage,
             (void*)swapchainImageView,
             (void*)backbufferImage,
@@ -885,18 +886,20 @@ namespace dxvk {
         { uint32_t(m_dstRect.right - m_dstRect.left), uint32_t(m_dstRect.bottom - m_dstRect.top) } };
 
       // Get backbuffer image and view (the D3D9 render target)
-      auto backbufferTexture = m_backBuffers[0]->GetCommonTexture();
-      VkImage backbufferImage = backbufferTexture->GetImage();
-      VkImageView backbufferImageView = backbufferTexture->GetImageView(false);
+      auto backbufferSurface = m_backBuffers[0];
+      VkImage backbufferImage = backbufferSurface->GetCommonTexture()->GetImage()->handle();
+      VkImageView backbufferImageView = backbufferSurface->GetRenderTargetView(false).handle();
 
       // Get active command buffer for custom present
       VkCommandBuffer activeCmdBuffer = m_context->getActiveCommandBuffer();
+      // Get DXVK device pointer for custom present
+      void* dxvkDevice = m_parent->GetDXVKDevice().ptr();
 
       // Pre-blit custom present callback
       InvokeCustomPresent(true, srcRect, dstRect,
                           swapImage, swapImageView,
                           backbufferImage, backbufferImageView,
-                          m_frameId, activeCmdBuffer);
+                          m_frameId, activeCmdBuffer, dxvkDevice);
 
       m_blitter->presentImage(m_context.ptr(),
         m_imageViews.at(imageIndex), dstRect,
@@ -906,7 +909,7 @@ namespace dxvk {
       InvokeCustomPresent(false, srcRect, dstRect,
                           swapImage, swapImageView,
                           backbufferImage, backbufferImageView,
-                          m_frameId, activeCmdBuffer);
+                          m_frameId, activeCmdBuffer, dxvkDevice);
 
       if (m_hud != nullptr)
         m_hud->render(m_context, info.format, info.imageExtent);
